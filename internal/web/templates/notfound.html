@@ -1,0 +1,12 @@
+{{define "title"}}{{.T "meta.notfound.title"}}{{end}}
+
+{{define "content"}}
+<section class="page-head center">
+  <div class="container narrow">
+    <p class="big-code" aria-hidden="true">404</p>
+    <h1>{{.T "notfound.title"}}</h1>
+    <p class="lead">{{.T "notfound.body"}}</p>
+    <p><a class="button button-primary" href="/">{{.T "notfound.back"}}</a></p>
+  </div>
+</section>
+{{end}}

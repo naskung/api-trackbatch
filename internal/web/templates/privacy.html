@@ -1,0 +1,52 @@
+{{define "title"}}{{.T "meta.privacy.title"}}{{end}}
+
+{{define "content"}}
+<section class="page-head">
+  <div class="container narrow">
+    <h1>{{.T "privacy.title"}}</h1>
+    <p class="muted">{{.T "privacy.updated"}}</p>
+    <p class="lead">{{.T "privacy.lead"}}</p>
+  </div>
+</section>
+
+<section class="section">
+  <div class="container narrow prose">
+    <h2>{{.T "privacy.files.title"}}</h2>
+    <p>{{.T "privacy.files.body"}}</p>
+
+    <h2>{{.T "privacy.sent.title"}}</h2>
+    <p>{{.T "privacy.sent.body"}}</p>
+
+    <h2>{{.T "privacy.providers.title"}}</h2>
+    <p>{{.T "privacy.providers.body"}}</p>
+
+    <h2>{{.T "privacy.cache.title"}}</h2>
+    <p>{{.T "privacy.cache.body" "ttl" .Privacy.CacheTTL "ttlDelivered" .Privacy.TTLDelivered "ttlNotFound" .Privacy.TTLNotFound}}</p>
+
+    <h2>{{.T "privacy.quota.title"}}</h2>
+    <p>{{.T "privacy.quota.body"}}</p>
+
+    <h2>{{.T "privacy.logs.title"}}</h2>
+    <p>{{.T "privacy.logs.body"}}</p>
+
+    <h2>{{.T "privacy.ads.title"}}</h2>
+    <p>{{.T "privacy.ads.body"}}</p>
+
+    <h2>{{.T "privacy.cookies.title"}}</h2>
+    <p>{{.T "privacy.cookies.body"}}</p>
+
+    <h2>{{.T "privacy.fonts.title"}}</h2>
+    <p>{{.T "privacy.fonts.body"}}</p>
+
+    <h2>{{.T "privacy.links.title"}}</h2>
+    <p>{{.T "privacy.links.body"}}</p>
+
+    <h2>{{.T "privacy.contact.title"}}</h2>
+    {{- if .Privacy.Contact}}
+    <p>{{.T "privacy.contact.body" "contact" .Privacy.Contact}}</p>
+    {{- else}}
+    <p>{{.T "privacy.contact.missing"}}</p>
+    {{- end}}
+  </div>
+</section>
+{{end}}

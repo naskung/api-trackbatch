@@ -1,0 +1,161 @@
+package seventeentrack
+
+import (
+	"context"
+	"encoding/json"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/naskung/api-trackbatch/internal/carrier"
+	"github.com/naskung/api-trackbatch/internal/provider"
+	"github.com/naskung/api-trackbatch/internal/shipment"
+)
+
+const deliveredInfo = `{
+  "latest_status": {"status": "Delivered", "sub_status": "Delivered_Other"},
+  "latest_event": {"time_iso": "2026-12-06T14:05:00+07:00", "time_utc": "2026-12-06T07:05:00Z", "description": "Delivered to recipient", "location": "Sample District", "stage": "Delivered"},
+  "tracking": {"providers": [{"latest_sync_status": "Success", "events": [
+    {"time_iso": "2026-12-06T14:05:00+07:00", "time_utc": "2026-12-06T07:05:00Z", "description": "Delivered to recipient", "location": "Sample District", "stage": "Delivered"},
+    {"time_iso": "2026-12-05T09:00:00+07:00", "time_utc": "2026-12-05T02:00:00Z", "description": "Picked up", "location": "Sample Hub", "stage": "PickedUp"}
+  ]}]}
+}`
+
+const transitInfo = `{
+  "latest_status": {"status": "InTransit", "sub_status": "InTransit_Other"},
+  "tracking": {"providers": [{"latest_sync_status": "Success", "events": [
+    {"time_iso": "2026-12-06T10:00:00+07:00", "description": "Arrived at hub", "location": "Sample Hub", "stage": "Arrival"}
+  ]}]}
+}`
+
+type fakeServer struct {
+	mu         sync.Mutex
+	registered map[string]bool
+	calls      []string
+}
+
+func (f *fakeServer) handler(t *testing.T) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		if r.Header.Get("17token") != "key" {
+			w.WriteHeader(http.StatusUnauthorized)
+			return
+		}
+		var refs []numberRef
+		if err := json.NewDecoder(r.Body).Decode(&refs); err != nil {
+			t.Errorf("decode request: %v", err)
+			w.WriteHeader(http.StatusBadRequest)
+			return
+		}
+		for _, ref := range refs {
+			if ref.Carrier != 100235 {
+				t.Errorf("flash carrier key = %d, want 100235", ref.Carrier)
+			}
+		}
+		f.mu.Lock()
+		defer f.mu.Unlock()
+		f.calls = append(f.calls, r.URL.Path)
+
+		var accepted, rejected []string
+		switch r.URL.Path {
+		case "/register":
+			for _, ref := range refs {
+				f.registered[ref.Number] = true
+				accepted = append(accepted, `{"number":"`+ref.Number+`","carrier":100235}`)
+			}
+		case "/gettrackinfo":
+			for _, ref := range refs {
+				switch {
+				case !f.registered[ref.Number]:
+					rejected = append(rejected, `{"number":"`+ref.Number+`","error":{"code":-18019902,"message":"does not register"}}`)
+				case ref.Number == "TH0000000001AA":
+					accepted = append(accepted, `{"number":"`+ref.Number+`","carrier":100235,"track_info":`+deliveredInfo+`}`)
+				default:
+					accepted = append(accepted, `{"number":"`+ref.Number+`","carrier":100235,"track_info":`+transitInfo+`}`)
+				}
+			}
+		default:
+			w.WriteHeader(http.StatusNotFound)
+			return
+		}
+		w.Write([]byte(`{"code":0,"data":{"accepted":[` + strings.Join(accepted, ",") + `],"rejected":[` + strings.Join(rejected, ",") + `]}}`))
+	}
+}
+
+func TestTrackRegistersUnknownNumbersThenReadsResults(t *testing.T) {
+	fake := &fakeServer{registered: map[string]bool{"TH0000000001AA": true}}
+	server := httptest.NewServer(fake.handler(t))
+	defer server.Close()
+
+	client := New(Config{BaseURL: server.URL, APIKey: "key", PollInterval: time.Millisecond})
+	outcomes, err := client.Track(context.Background(), carrier.Flash, []string{"TH0000000001AA", "TH0000000002AA"})
+	if err != nil {
+		t.Fatalf("track: %v", err)
+	}
+
+	delivered := outcomes["TH0000000001AA"].Report
+	if delivered == nil || delivered.Status != shipment.StatusDelivered || len(delivered.Events) != 2 {
+		t.Fatalf("unexpected delivered outcome: %+v", outcomes["TH0000000001AA"])
+	}
+	if delivered.Events[0].Description != "Delivered to recipient" {
+		t.Errorf("newest event first, got %q", delivered.Events[0].Description)
+	}
+	transit := outcomes["TH0000000002AA"].Report
+	if transit == nil || transit.Status != shipment.StatusInTransit {
+		t.Fatalf("unexpected transit outcome: %+v", outcomes["TH0000000002AA"])
+	}
+	want := []string{"/gettrackinfo", "/register", "/gettrackinfo"}
+	if len(fake.calls) != len(want) {
+		t.Fatalf("calls = %v, want %v", fake.calls, want)
+	}
+}
+
+func TestTrackReportsPendingWhenNoDataYet(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Write([]byte(`{"code":0,"data":{"accepted":[{"number":"TH0000000003AA","carrier":100235,"track_info":{"latest_status":{"status":"NotFound"},"tracking":{"providers":[]}}}],"rejected":[]}}`))
+	}))
+	defer server.Close()
+
+	client := New(Config{BaseURL: server.URL, APIKey: "key", PollAttempts: 2, PollInterval: time.Millisecond})
+	outcomes, err := client.Track(context.Background(), carrier.Flash, []string{"TH0000000003AA"})
+	if err != nil {
+		t.Fatalf("track: %v", err)
+	}
+	if outcomes["TH0000000003AA"].Error != shipment.ErrProviderPending {
+		t.Fatalf("got %+v, want provider_pending", outcomes["TH0000000003AA"])
+	}
+}
+
+func TestTrackMapsAuthFailureToNotConfigured(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusUnauthorized)
+	}))
+	defer server.Close()
+	client := New(Config{BaseURL: server.URL, APIKey: "bad"})
+	_, err := client.Track(context.Background(), carrier.Flash, []string{"TH0000000001AA"})
+	if got := provider.ErrorCodeOf(err); got != shipment.ErrNotConfigured {
+		t.Fatalf("got %q, want not_configured", got)
+	}
+}
+
+func TestMapStatus(t *testing.T) {
+	cases := map[string]shipment.Status{
+		"InfoReceived":       shipment.StatusInfoReceived,
+		"InTransit":          shipment.StatusInTransit,
+		"OutForDelivery":     shipment.StatusOutForDelivery,
+		"AvailableForPickup": shipment.StatusAwaitingPickup,
+		"Delivered":          shipment.StatusDelivered,
+		"DeliveryFailure":    shipment.StatusDeliveryFailed,
+		"Exception":          shipment.StatusException,
+		"Expired":            shipment.StatusExpired,
+		"NotFound":           shipment.StatusNotFound,
+		"Weird":              shipment.StatusUnknown,
+	}
+	for in, want := range cases {
+		if got := MapStatus(in); got != want {
+			t.Errorf("MapStatus(%q) = %q, want %q", in, got, want)
+		}
+	}
+}

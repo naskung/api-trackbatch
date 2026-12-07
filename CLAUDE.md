@@ -1,0 +1,40 @@
+# CLAUDE.md — api-trackbatch
+
+Go server for the site "เช็กยกบิล": public pages (`/`, `/guide`, `/privacy`), the Flutter app at `/track/` (served from `FLUTTER_WEB_DIR`), and the tracking API. The Flutter repo is `../trackbatch`.
+
+Read before changing things: `README.md` (setup, env, API), `docs/ARCHITECTURE.md`, `docs/PROVIDERS.md`, `docs/WORK_LOG.md`.
+
+## Commands
+
+```sh
+gofmt -l .          # must print nothing
+go vet ./...
+go test ./...
+go run ./cmd/server # reads .env from the working directory
+```
+
+Browser tests live in `../trackbatch/e2e` (`node run.mjs`); they build this server and run it against mock providers.
+
+## Hard rules
+
+- No explanatory comments in Go, HTML, CSS or JS source. Only directives such as `//go:embed` are allowed. Put explanations in `docs/`.
+- Never commit `.env`, real API keys, real bills or customer data. `.env.example` keeps secrets blank.
+- The API accepts only `carrier` and `trackingNumber`. Do not add fields that carry bill data.
+- Never log tracking numbers, request bodies, query strings, or provider messages that might echo numbers. Errors returned by providers must use fixed text.
+- No parcel data in URLs of this site.
+- `/track/` must never load ad scripts. Ads appear only on `/` and `/guide`, carry the "โฆษณา" label, hide when empty, and never block or pop up.
+- The privacy page (`internal/web/locales/*.json`, `privacy.*` keys) must describe actual behaviour. Update it in all three languages when behaviour changes.
+- Every user-visible string on the site goes into all three locale files (`th`, `en`, `zh-Hans`); `TestEveryLocaleHasEveryKey` enforces it.
+- Without a provider key the API answers `not_configured`. Never fake statuses.
+- Carrier links and number patterns exist in two places that must match: `internal/carrier/carrier.go` and `../trackbatch/lib/core/carriers/carrier_catalog.dart`.
+
+## Where things go
+
+- New provider: follow `.claude/skills/go-tracking-provider/SKILL.md`.
+- New env var: `internal/config/config.go` + test, `.env.example`, README table.
+- Schema change: append to `internal/storage/migrations.go`; never edit an applied migration.
+- New site text: all locale files; new page: template + route in `internal/web/site.go` + test.
+
+## After each subtask
+
+Append to `docs/WORK_LOG.md`: what changed, files, why, commands run with their real results, problems and fixes, and what is still pending. Update README/ARCHITECTURE when behaviour or configuration changes.

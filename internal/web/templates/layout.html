@@ -1,0 +1,75 @@
+{{define "layout"}}<!DOCTYPE html>
+<html lang="{{.HTMLLang}}" data-lang="{{.Lang}}">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{{template "title" .}}</title>
+  <meta name="description" content="{{.T "meta.home.description"}}">
+  <link rel="icon" href="/static/favicon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="/static/site.css">
+  <script src="/static/site.js" defer></script>
+  {{- if .Ad}}
+  <script src="/static/ads.js" defer></script>
+  {{- end}}
+</head>
+<body class="page-{{.Page}}">
+  <header class="site-header">
+    <div class="container header-row">
+      <a class="brand" href="/">
+        <span class="brand-mark" aria-hidden="true">
+          <svg viewBox="0 0 24 24" width="22" height="22"><path d="M3 7.5 12 3l9 4.5v9L12 21l-9-4.5z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/><path d="m3 7.5 9 4.5 9-4.5M12 12v9" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/></svg>
+        </span>
+        <span class="brand-name">{{.T "site.name"}}</span>
+      </a>
+      <nav class="site-nav" aria-label="{{.T "nav.menu"}}">
+        <a href="/"{{if eq .Page "home"}} aria-current="page"{{end}}>{{.T "nav.home"}}</a>
+        <a href="/guide"{{if eq .Page "guide"}} aria-current="page"{{end}}>{{.T "nav.guide"}}</a>
+        <a href="/privacy"{{if eq .Page "privacy"}} aria-current="page"{{end}}>{{.T "nav.privacy"}}</a>
+      </nav>
+      <form class="lang-switch" method="get" action="{{.Path}}">
+        <label class="visually-hidden" for="lang-select">{{.T "lang.label"}}</label>
+        <svg class="lang-icon" viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><circle cx="12" cy="12" r="9" fill="none" stroke="currentColor" stroke-width="1.6"/><path d="M3 12h18M12 3c2.5 2.6 3.8 5.6 3.8 9s-1.3 6.4-3.8 9c-2.5-2.6-3.8-5.6-3.8-9S9.5 5.6 12 3z" fill="none" stroke="currentColor" stroke-width="1.6"/></svg>
+        <select id="lang-select" name="lang" data-lang-select>
+          {{- range .Languages}}
+          <option value="{{.Code}}"{{if .Current}} selected{{end}}>{{.Label}}</option>
+          {{- end}}
+        </select>
+        <noscript><button type="submit" class="button button-ghost">OK</button></noscript>
+      </form>
+      <a class="button button-primary header-cta" href="/track/">{{.T "nav.start"}}</a>
+    </div>
+  </header>
+
+  <main id="main">
+    {{template "content" .}}
+  </main>
+
+  <footer class="site-footer">
+    <div class="container footer-row">
+      <div>
+        <strong>{{.T "footer.copy"}}</strong>
+        <p>{{.T "footer.free"}}</p>
+      </div>
+      <nav class="footer-nav" aria-label="{{.T "nav.menu"}}">
+        <a href="/track/">{{.T "nav.start"}}</a>
+        <a href="/guide">{{.T "nav.guide"}}</a>
+        <a href="/privacy">{{.T "nav.privacy"}}</a>
+      </nav>
+    </div>
+  </footer>
+</body>
+</html>
+{{end}}
+
+{{define "ad"}}
+{{- if .Ad}}
+<aside class="ad-slot" data-ad-slot data-ad-unit="{{.Ad.Unit}}" data-desktop-size="{{.Ad.Desktop}}" data-mobile-size="{{.Ad.Mobile}}" data-npa="{{if .Ad.NPA}}1{{else}}0{{end}}" data-gpt-src="{{.Ad.ScriptURL}}" aria-label="{{.T "ad.label"}}">
+  <div class="container">
+    <div class="ad-box">
+      <span class="ad-label">{{.T "ad.label"}}</span>
+      <div class="ad-frame" id="ad-frame-{{.Page}}"></div>
+    </div>
+  </div>
+</aside>
+{{- end}}
+{{end}}

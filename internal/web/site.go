@@ -1,0 +1,254 @@
+package web
+
+import (
+	"bytes"
+	"embed"
+	"fmt"
+	"html/template"
+	"io/fs"
+	"log/slog"
+	"mime"
+	"net/http"
+	"os"
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/naskung/api-trackbatch/internal/config"
+)
+
+//go:embed templates/*.html
+var templateFiles embed.FS
+
+//go:embed static
+var staticFiles embed.FS
+
+type Options struct {
+	Ads           config.AdsConfig
+	FlutterWebDir string
+	ContactEmail  string
+	CacheTTL      time.Duration
+	TTLDelivered  time.Duration
+	TTLNotFound   time.Duration
+	Logger        *slog.Logger
+}
+
+type Site struct {
+	adsTxt  []byte
+	catalog Catalog
+	pages   map[string]*template.Template
+	options Options
+	logger  *slog.Logger
+	mux     *http.ServeMux
+}
+
+var pageNames = []string{"home", "guide", "privacy", "notfound", "appmissing"}
+
+const xlsxMIME = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+
+func NewSite(options Options) (*Site, error) {
+	if err := mime.AddExtensionType(".xlsx", xlsxMIME); err != nil {
+		return nil, err
+	}
+	catalog, err := LoadCatalog()
+	if err != nil {
+		return nil, err
+	}
+	pages := make(map[string]*template.Template, len(pageNames))
+	for _, name := range pageNames {
+		tmpl, err := template.ParseFS(templateFiles, "templates/layout.html", "templates/"+name+".html")
+		if err != nil {
+			return nil, fmt.Errorf("parse template %s: %w", name, err)
+		}
+		pages[name] = tmpl
+	}
+	logger := options.Logger
+	if logger == nil {
+		logger = slog.Default()
+	}
+	site := &Site{catalog: catalog, pages: pages, options: options, logger: logger}
+	if options.Ads.TxtPath != "" {
+		content, err := os.ReadFile(options.Ads.TxtPath)
+		if err != nil {
+			return nil, fmt.Errorf("read ADS_TXT_PATH: %w", err)
+		}
+		site.adsTxt = content
+	}
+
+	staticRoot, err := fs.Sub(staticFiles, "static")
+	if err != nil {
+		return nil, err
+	}
+	app := &FlutterApp{Dir: options.FlutterWebDir, NotReady: http.HandlerFunc(site.serveAppMissing)}
+
+	mux := http.NewServeMux()
+	mux.HandleFunc("GET /{$}", site.page("home", http.StatusOK))
+	mux.HandleFunc("GET /guide", site.page("guide", http.StatusOK))
+	mux.HandleFunc("GET /privacy", site.page("privacy", http.StatusOK))
+	mux.HandleFunc("GET /ads.txt", site.serveAdsTxt)
+	mux.Handle("GET /static/", cacheFor(time.Hour, http.StripPrefix("/static/", http.FileServerFS(staticRoot))))
+	mux.Handle("GET /track", http.RedirectHandler("/track/", http.StatusMovedPermanently))
+	mux.Handle("GET /track/", app)
+	mux.HandleFunc("/", site.page("notfound", http.StatusNotFound))
+	site.mux = mux
+	return site, nil
+}
+
+func (s *Site) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	s.mux.ServeHTTP(w, r)
+}
+
+func (s *Site) Catalog() Catalog {
+	return s.catalog
+}
+
+type languageOption struct {
+	Code    string
+	Label   string
+	Current bool
+}
+
+type adSlot struct {
+	Unit      string
+	Desktop   string
+	Mobile    string
+	NPA       bool
+	ScriptURL string
+}
+
+type privacyFacts struct {
+	CacheTTL     string
+	TTLDelivered string
+	TTLNotFound  string
+	Contact      string
+}
+
+type pageData struct {
+	Lang      string
+	HTMLLang  string
+	Page      string
+	Path      string
+	Languages []languageOption
+	Ad        *adSlot
+	Privacy   privacyFacts
+	catalog   Catalog
+}
+
+func (d pageData) T(key string, args ...any) string {
+	return d.catalog.Translate(d.Lang, key, args...)
+}
+
+func (s *Site) page(name string, status int) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		if raw := r.URL.Query().Get("lang"); raw != "" && status == http.StatusOK {
+			if lang, ok := NormalizeLanguage(raw); ok {
+				setLanguageCookie(w, lang)
+			}
+			http.Redirect(w, r, r.URL.Path, http.StatusSeeOther)
+			return
+		}
+		s.render(w, r, name, status)
+	}
+}
+
+func (s *Site) serveAdsTxt(w http.ResponseWriter, r *http.Request) {
+	if s.adsTxt == nil {
+		s.render(w, r, "notfound", http.StatusNotFound)
+		return
+	}
+	h := w.Header()
+	h.Set("Content-Type", "text/plain; charset=utf-8")
+	h.Set("Cache-Control", "public, max-age=3600")
+	w.Write(s.adsTxt)
+}
+
+func (s *Site) serveAppMissing(w http.ResponseWriter, r *http.Request) {
+	s.render(w, r, "appmissing", http.StatusServiceUnavailable)
+}
+
+func (s *Site) render(w http.ResponseWriter, r *http.Request, name string, status int) {
+	lang := LanguageFromRequest(r)
+	data := pageData{
+		Lang:     lang,
+		HTMLLang: HTMLLang(lang),
+		Page:     name,
+		Path:     r.URL.Path,
+		catalog:  s.catalog,
+		Privacy: privacyFacts{
+			CacheTTL:     s.humanDuration(lang, s.options.CacheTTL),
+			TTLDelivered: s.humanDuration(lang, s.options.TTLDelivered),
+			TTLNotFound:  s.humanDuration(lang, s.options.TTLNotFound),
+			Contact:      s.options.ContactEmail,
+		},
+	}
+	for _, code := range SupportedLanguages {
+		data.Languages = append(data.Languages, languageOption{
+			Code: code, Label: s.catalog.Translate(code, "lang."+code), Current: code == lang,
+		})
+	}
+	if unit, ok := s.options.Ads.UnitFor(name); ok {
+		data.Ad = &adSlot{
+			Unit:      unit,
+			Desktop:   sizeText(s.options.Ads.DesktopSize),
+			Mobile:    sizeText(s.options.Ads.MobileSize),
+			NPA:       s.options.Ads.NonPersonalized,
+			ScriptURL: s.options.Ads.GPTScriptURL,
+		}
+	}
+
+	var buf bytes.Buffer
+	if err := s.pages[name].ExecuteTemplate(&buf, "layout", data); err != nil {
+		s.logger.Error("render page failed", "page", name, "error", err)
+		http.Error(w, "internal error", http.StatusInternalServerError)
+		return
+	}
+	h := w.Header()
+	h.Set("Content-Type", "text/html; charset=utf-8")
+	h.Set("Cache-Control", "no-cache")
+	h.Set("Content-Language", data.HTMLLang)
+	h.Set("Vary", "Cookie")
+	h.Set("X-Frame-Options", "DENY")
+	h.Set("Referrer-Policy", "strict-origin-when-cross-origin")
+	if data.Ad == nil {
+		h.Set("Content-Security-Policy", "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'")
+	}
+	w.WriteHeader(status)
+	w.Write(buf.Bytes())
+}
+
+func (s *Site) humanDuration(lang string, d time.Duration) string {
+	switch {
+	case d >= 24*time.Hour && d%(24*time.Hour) == 0:
+		return s.catalog.Translate(lang, "duration.days", "n", int(d/(24*time.Hour)))
+	case d >= time.Hour && d%time.Hour == 0:
+		return s.catalog.Translate(lang, "duration.hours", "n", int(d/time.Hour))
+	default:
+		return s.catalog.Translate(lang, "duration.minutes", "n", max(int(d.Round(time.Minute)/time.Minute), 1))
+	}
+}
+
+func setLanguageCookie(w http.ResponseWriter, lang string) {
+	http.SetCookie(w, &http.Cookie{
+		Name:     LanguageCookie,
+		Value:    lang,
+		Path:     "/",
+		MaxAge:   365 * 24 * 3600,
+		SameSite: http.SameSiteLaxMode,
+	})
+}
+
+func sizeText(size config.AdSize) string {
+	return strconv.Itoa(size.Width) + "x" + strconv.Itoa(size.Height)
+}
+
+func cacheFor(d time.Duration, next http.Handler) http.Handler {
+	value := "public, max-age=" + strconv.Itoa(int(d.Seconds()))
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if strings.HasSuffix(r.URL.Path, "/") {
+			http.NotFound(w, r)
+			return
+		}
+		w.Header().Set("Cache-Control", value)
+		next.ServeHTTP(w, r)
+	})
+}

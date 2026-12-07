@@ -1,0 +1,11 @@
+{{define "title"}}{{.T "appmissing.title"}} — {{.T "site.name"}}{{end}}
+
+{{define "content"}}
+<section class="page-head center">
+  <div class="container narrow">
+    <h1>{{.T "appmissing.title"}}</h1>
+    <p class="lead">{{.T "appmissing.body"}}</p>
+    <p><a class="button button-ghost" href="/guide">{{.T "nav.guide"}}</a></p>
+  </div>
+</section>
+{{end}}

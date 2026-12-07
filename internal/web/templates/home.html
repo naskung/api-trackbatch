@@ -1,0 +1,84 @@
+{{define "title"}}{{.T "meta.home.title"}}{{end}}
+
+{{define "content"}}
+<section class="hero">
+  <div class="container hero-grid">
+    <div class="hero-copy">
+      <p class="eyebrow">{{.T "site.tagline"}}</p>
+      <h1>{{.T "home.hero.title"}}</h1>
+      <p class="lead">{{.T "home.hero.lead"}}</p>
+      <div class="hero-actions">
+        <a class="button button-primary button-large" href="/track/">{{.T "home.hero.cta"}}</a>
+        <a class="button button-ghost button-large" href="/guide">{{.T "home.hero.secondary"}}</a>
+      </div>
+      <p class="hero-note">
+        <svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><path d="M12 3 5 6v5c0 4.4 3 8.4 7 10 4-1.6 7-5.6 7-10V6z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/><path d="m9 12 2 2 4-4" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>
+        {{.T "home.hero.note"}}
+      </p>
+    </div>
+    <div class="hero-visual" aria-hidden="true">
+      <div class="mock-card">
+        <div class="mock-head">
+          <span class="mock-file">2315.pdf</span>
+          <span class="mock-count">27</span>
+        </div>
+        <div class="mock-bar"><span class="mock-bar-delivered"></span><span class="mock-bar-transit"></span></div>
+        <ul class="mock-rows">
+          <li><span class="mock-dot dot-delivered"></span><code>TH01234ABCDE5F</code><span class="mock-tag tag-delivered">✓</span></li>
+          <li><span class="mock-dot dot-transit"></span><code>TH05678FGHIJ1K</code><span class="mock-tag tag-transit">→</span></li>
+          <li><span class="mock-dot dot-delivered"></span><code>EF123456789TH</code><span class="mock-tag tag-delivered">✓</span></li>
+          <li><span class="mock-dot dot-attention"></span><code>TH09876KLMNO2P</code><span class="mock-tag tag-attention">!</span></li>
+        </ul>
+      </div>
+    </div>
+  </div>
+</section>
+
+<section class="section">
+  <div class="container">
+    <h2>{{.T "home.steps.title"}}</h2>
+    <ol class="steps">
+      <li><span class="step-number">1</span><h3>{{.T "home.step1.title"}}</h3><p>{{.T "home.step1.body"}}</p></li>
+      <li><span class="step-number">2</span><h3>{{.T "home.step2.title"}}</h3><p>{{.T "home.step2.body"}}</p></li>
+      <li><span class="step-number">3</span><h3>{{.T "home.step3.title"}}</h3><p>{{.T "home.step3.body"}}</p></li>
+      <li><span class="step-number">4</span><h3>{{.T "home.step4.title"}}</h3><p>{{.T "home.step4.body"}}</p></li>
+    </ol>
+  </div>
+</section>
+
+{{template "ad" .}}
+
+<section class="section section-muted">
+  <div class="container">
+    <h2>{{.T "home.features.title"}}</h2>
+    <div class="feature-grid">
+      <article class="feature"><h3>{{.T "home.feature1.title"}}</h3><p>{{.T "home.feature1.body"}}</p></article>
+      <article class="feature"><h3>{{.T "home.feature2.title"}}</h3><p>{{.T "home.feature2.body"}}</p></article>
+      <article class="feature"><h3>{{.T "home.feature3.title"}}</h3><p>{{.T "home.feature3.body"}}</p></article>
+      <article class="feature"><h3>{{.T "home.feature4.title"}}</h3><p>{{.T "home.feature4.body"}}</p></article>
+    </div>
+  </div>
+</section>
+
+<section class="section">
+  <div class="container split">
+    <div class="panel">
+      <h2>{{.T "home.carriers.title"}}</h2>
+      <p>{{.T "home.carriers.body"}}</p>
+      <div class="carrier-chips"><span class="chip">Flash Express</span><span class="chip">Thailand Post · EMS</span></div>
+    </div>
+    <div class="panel panel-accent">
+      <h2>{{.T "home.privacy.title"}}</h2>
+      <p>{{.T "home.privacy.body"}}</p>
+      <a href="/privacy">{{.T "home.privacy.link"}} →</a>
+    </div>
+  </div>
+</section>
+
+<section class="section cta-band">
+  <div class="container cta-row">
+    <h2>{{.T "home.hero.title"}}</h2>
+    <a class="button button-light button-large" href="/track/">{{.T "home.hero.cta"}}</a>
+  </div>
+</section>
+{{end}}

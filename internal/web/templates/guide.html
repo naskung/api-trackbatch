@@ -1,0 +1,82 @@
+{{define "title"}}{{.T "meta.guide.title"}}{{end}}
+
+{{define "content"}}
+<section class="page-head">
+  <div class="container">
+    <h1>{{.T "guide.title"}}</h1>
+    <p class="lead">{{.T "guide.lead"}}</p>
+  </div>
+</section>
+
+<section class="section">
+  <div class="container narrow">
+    <h2>{{.T "guide.steps.title"}}</h2>
+    <ol class="numbered">
+      <li>{{.T "guide.step1"}}</li>
+      <li>{{.T "guide.step2"}}</li>
+      <li>{{.T "guide.step3"}}</li>
+      <li>{{.T "guide.step4"}}</li>
+      <li>{{.T "guide.step5"}}</li>
+    </ol>
+    <p><a class="button button-primary" href="/track/">{{.T "nav.start"}}</a></p>
+  </div>
+</section>
+
+<section class="section section-muted">
+  <div class="container narrow">
+    <h2>{{.T "guide.pdf.title"}}</h2>
+    <p>{{.T "guide.pdf.body"}}</p>
+    <pre class="sample-bill" aria-label="{{.T "guide.pdf.title"}}"><span>1. TH01234ABCDE5F        FLASH</span>
+<span>2. TH05678FGHIJ1K   FLASH</span>
+<span>3. EF123456789TH             EMS</span>
+<span class="skipped">4. 8850000000001  กล่องพัสดุ 2B   10.00</span></pre>
+    <p>{{.T "guide.pdf.skip_note"}}</p>
+    <p class="hint">{{.T "guide.pdf.patterns"}}</p>
+
+    <h2>{{.T "guide.excel.title"}}</h2>
+    <p>{{.T "guide.excel.body"}}</p>
+    <div class="table-wrap">
+      <table class="sample-table">
+        <thead>
+          <tr><th>{{.T "guide.excel.col_no"}}</th><th>{{.T "guide.excel.col_order"}}</th><th>{{.T "guide.excel.col_tracking"}}</th><th>{{.T "guide.excel.col_carrier"}}</th></tr>
+        </thead>
+        <tbody>
+          <tr><td>1</td><td>A-1001</td><td>TH01234ABCDE5F</td><td>Flash</td></tr>
+          <tr><td>2</td><td>A-1002</td><td>EF123456789TH</td><td>EMS</td></tr>
+          <tr><td>3</td><td>A-1003</td><td>TH05678FGHIJ1K</td><td>Flash Express</td></tr>
+        </tbody>
+      </table>
+    </div>
+    <p class="hint">{{.T "guide.excel.export_note"}}</p>
+  </div>
+</section>
+
+<section class="section">
+  <div class="container narrow">
+    <h2>{{.T "guide.samples.title"}}</h2>
+    <p>{{.T "guide.samples.body"}}</p>
+    <div class="download-row">
+      <a class="button button-ghost" href="/static/samples/sample-bill.pdf" download>{{.T "guide.samples.pdf"}} (.pdf)</a>
+      <a class="button button-ghost" href="/static/samples/sample-orders.xlsx" download>{{.T "guide.samples.xlsx"}} (.xlsx)</a>
+    </div>
+  </div>
+</section>
+
+{{template "ad" .}}
+
+<section class="section section-muted">
+  <div class="container narrow">
+    <h2>{{.T "guide.trouble.title"}}</h2>
+    <div class="faq">
+      <details><summary>{{.T "guide.trouble.q1"}}</summary><p>{{.T "guide.trouble.a1"}}</p></details>
+      <details><summary>{{.T "guide.trouble.q2"}}</summary><p>{{.T "guide.trouble.a2"}}</p></details>
+      <details><summary>{{.T "guide.trouble.q3"}}</summary><p>{{.T "guide.trouble.a3"}}</p></details>
+      <details><summary>{{.T "guide.trouble.q4"}}</summary><p>{{.T "guide.trouble.a4"}}</p></details>
+      <details><summary>{{.T "guide.trouble.q5"}}</summary><p>{{.T "guide.trouble.a5"}}</p></details>
+      <details><summary>{{.T "guide.trouble.q6"}}</summary><p>{{.T "guide.trouble.a6"}}</p></details>
+      <details><summary>{{.T "guide.trouble.q7"}}</summary><p>{{.T "guide.trouble.a7"}}</p></details>
+      <details><summary>{{.T "guide.trouble.q8"}}</summary><p>{{.T "guide.trouble.a8"}}</p></details>
+    </div>
+  </div>
+</section>
+{{end}}
