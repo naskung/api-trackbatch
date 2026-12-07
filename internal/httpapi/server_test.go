@@ -34,9 +34,13 @@ func (p stubProvider) Track(ctx context.Context, code carrier.Code, numbers []st
 			out[n] = shipment.Failed(shipment.ErrProviderRejected)
 			continue
 		}
-		out[n] = shipment.Found(shipment.NewReport([]shipment.Event{{
+		report := shipment.NewReport([]shipment.Event{{
 			Time: time.Date(2026, 12, 6, 8, 0, 0, 0, time.UTC), Status: shipment.StatusInTransit, Description: "hub scan", Location: "Sample Hub",
-		}}, ""))
+		}}, "")
+		if code == carrier.Other {
+			report.DetectedCarrier = carrier.Flash
+		}
+		out[n] = shipment.Found(report)
 	}
 	return out, nil
 }
@@ -55,6 +59,7 @@ func newTestEnv(t *testing.T, limiter *ratelimit.Limiter, dailyLimit int) testEn
 	t.Cleanup(func() { store.Close() })
 	router := provider.NewRouter()
 	router.Assign(carrier.Flash, stubProvider{failing: map[string]bool{"TH0000000009ZZ": true}})
+	router.Assign(carrier.Other, stubProvider{})
 	service := tracking.NewService(store, router, tracking.Settings{
 		CacheTTL: time.Hour, CacheTTLDelivered: time.Hour, CacheTTLNotFound: time.Hour,
 		DailyLookupLimit: dailyLimit, ClientDailyLookupLimit: 100, ProviderTimeout: time.Second,
@@ -109,6 +114,21 @@ func TestCheckReturnsPartialResultsInInputOrder(t *testing.T) {
 	}
 	if body.Quota.UsedToday != 2 {
 		t.Errorf("quota used %d, want 2 unique provider lookups", body.Quota.UsedToday)
+	}
+}
+
+func TestCheckReturnsTheDetectedCarrierForOtherCarriers(t *testing.T) {
+	env := newTestEnv(t, nil, 100)
+	rec := postJSON(env.handler, `{"items":[{"carrier":"other","trackingNumber":"SYN00000001"},{"carrier":"other","trackingNumber":"ABCDEFGH"}]}`)
+	var body checkResponse
+	if err := json.Unmarshal(rec.Body.Bytes(), &body); err != nil {
+		t.Fatalf("decode: %v", err)
+	}
+	if !body.Results[0].OK || body.Results[0].DetectedCarrier != "flash" {
+		t.Errorf("unexpected result: %+v", body.Results[0])
+	}
+	if body.Results[1].ErrorCode != "invalid_number" {
+		t.Errorf("numbers without digits must be rejected: %+v", body.Results[1])
 	}
 }
 
@@ -184,10 +204,16 @@ func TestMetaListsCarriersWithOfficialLinks(t *testing.T) {
 	if err := json.Unmarshal(rec.Body.Bytes(), &body); err != nil {
 		t.Fatalf("decode: %v", err)
 	}
-	if !body.TrackingConfigured || body.MaxItemsPerRequest != 5 || len(body.Carriers) != 2 {
+	if !body.TrackingConfigured || body.MaxItemsPerRequest != 5 || len(body.Carriers) != len(carrier.All()) {
 		t.Fatalf("unexpected meta: %+v", body)
 	}
 	for _, c := range body.Carriers {
+		if c.Code == "other" {
+			if c.OfficialSearchURL != "" || !c.TrackingAvailable {
+				t.Errorf("other carrier should have no link and be available here: %+v", c)
+			}
+			continue
+		}
 		if !strings.HasPrefix(c.OfficialSearchURL, "https://"+c.OfficialDomain) {
 			t.Errorf("%s search url %q not on %s", c.Code, c.OfficialSearchURL, c.OfficialDomain)
 		}

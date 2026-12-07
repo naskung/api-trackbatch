@@ -20,39 +20,67 @@ func TestNormalizeNumberStripsSeparatorsAndUppercases(t *testing.T) {
 }
 
 func TestValidNumberPerCarrier(t *testing.T) {
-	flash, _ := Lookup(Flash)
-	post, _ := Lookup(ThailandPost)
-
-	if !flash.ValidNumber("TH0123456789AB") {
-		t.Error("flash number should be valid")
+	cases := []struct {
+		code   Code
+		number string
+		valid  bool
+	}{
+		{Flash, "TH0123456789AB", true},
+		{Flash, "EF123456789TH", false},
+		{ThailandPost, "EF123456789TH", true},
+		{ThailandPost, "EF12345678TH", false},
+		{KEX, "KEXSYN000000001", true},
+		{JT, "800000000001", true},
+		{SPX, "THSYN0000000001A", true},
+		{Other, "SYN00000001", true},
+		{Other, "1234567", false},
+		{Other, "ABCDEFGHIJ", false},
+		{Other, "AB12CDEF", false},
+		{Other, strings.Repeat("1", 31), false},
 	}
-	if flash.ValidNumber("EF123456789TH") {
-		t.Error("thailand post number should not be a flash number")
-	}
-	if !post.ValidNumber("EF123456789TH") {
-		t.Error("thailand post S10 number should be valid")
-	}
-	if post.ValidNumber("EF12345678TH") {
-		t.Error("short S10 number should be invalid")
+	for _, tc := range cases {
+		c, ok := Lookup(tc.code)
+		if !ok {
+			t.Fatalf("carrier %s is missing", tc.code)
+		}
+		if got := c.ValidNumber(tc.number); got != tc.valid {
+			t.Errorf("%s.ValidNumber(%q) = %v, want %v", tc.code, tc.number, got, tc.valid)
+		}
 	}
 }
 
-func TestDirectTrackingURLUsesOfficialDomain(t *testing.T) {
+func TestOfficialLinksStayOnOfficialDomains(t *testing.T) {
 	for _, c := range All() {
+		if c.Code == Other {
+			if c.OfficialSearchURL != "" || c.DirectTrackingURL("SYN00000001") != "" {
+				t.Errorf("other carrier must not link anywhere")
+			}
+			continue
+		}
+		search, err := url.Parse(c.OfficialSearchURL)
+		if err != nil || search.Scheme != "https" || search.Host != c.OfficialDomain {
+			t.Errorf("%s: search url %q is not https on %s", c.Code, c.OfficialSearchURL, c.OfficialDomain)
+		}
 		link := c.DirectTrackingURL("TH0123456789AB")
+		if link == "" {
+			continue
+		}
 		parsed, err := url.Parse(link)
-		if err != nil {
-			t.Fatalf("%s: invalid url %q: %v", c.Code, link, err)
-		}
-		if parsed.Scheme != "https" || parsed.Host != c.OfficialDomain {
+		if err != nil || parsed.Scheme != "https" || parsed.Host != c.OfficialDomain {
 			t.Errorf("%s: link %q is not on official domain %s", c.Code, link, c.OfficialDomain)
-		}
-		search, _ := url.Parse(c.OfficialSearchURL)
-		if search.Host != c.OfficialDomain {
-			t.Errorf("%s: search url %q is not on official domain", c.Code, c.OfficialSearchURL)
 		}
 		if !strings.Contains(link, "TH0123456789AB") {
 			t.Errorf("%s: link %q does not contain the number", c.Code, link)
+		}
+	}
+}
+
+func TestOnlyVerifiedCarriersHaveDirectLinks(t *testing.T) {
+	for _, c := range All() {
+		hasLink := c.DirectURLTemplate() != ""
+		verified := c.Code == Flash || c.Code == ThailandPost
+		if hasLink != verified {
+			t.Errorf("%s: direct link present = %v, verified = %v", c.Code, hasLink, verified)
 		}
 	}
 }

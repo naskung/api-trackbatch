@@ -31,15 +31,16 @@ type checkResponse struct {
 }
 
 type resultBody struct {
-	Carrier        string           `json:"carrier"`
-	TrackingNumber string           `json:"trackingNumber"`
-	OK             bool             `json:"ok"`
-	ErrorCode      string           `json:"errorCode,omitempty"`
-	Status         string           `json:"status,omitempty"`
-	StatusText     string           `json:"statusText,omitempty"`
-	Events         []shipment.Event `json:"events,omitempty"`
-	CheckedAt      *time.Time       `json:"checkedAt,omitempty"`
-	Cached         bool             `json:"cached"`
+	Carrier         string           `json:"carrier"`
+	TrackingNumber  string           `json:"trackingNumber"`
+	OK              bool             `json:"ok"`
+	ErrorCode       string           `json:"errorCode,omitempty"`
+	Status          string           `json:"status,omitempty"`
+	StatusText      string           `json:"statusText,omitempty"`
+	Events          []shipment.Event `json:"events,omitempty"`
+	DetectedCarrier string           `json:"detectedCarrier,omitempty"`
+	CheckedAt       *time.Time       `json:"checkedAt,omitempty"`
+	Cached          bool             `json:"cached"`
 }
 
 type quotaBody struct {
@@ -139,6 +140,7 @@ func toResultBody(result tracking.Result) resultBody {
 	body.Status = string(result.Report.Status)
 	body.StatusText = result.Report.StatusText
 	body.Events = result.Report.Events
+	body.DetectedCarrier = string(result.Report.DetectedCarrier)
 	if body.Events == nil {
 		body.Events = []shipment.Event{}
 	}
@@ -156,8 +158,8 @@ type carrierBody struct {
 	Code              string `json:"code"`
 	Name              string `json:"name"`
 	TrackingAvailable bool   `json:"trackingAvailable"`
-	OfficialDomain    string `json:"officialDomain"`
-	OfficialSearchURL string `json:"officialSearchUrl"`
+	OfficialDomain    string `json:"officialDomain,omitempty"`
+	OfficialSearchURL string `json:"officialSearchUrl,omitempty"`
 	DirectURLTemplate string `json:"directUrlTemplate,omitempty"`
 }
 

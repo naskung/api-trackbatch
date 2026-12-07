@@ -9,8 +9,16 @@ import (
 type Code string
 
 const (
-	Flash        Code = "flash"
 	ThailandPost Code = "thailandpost"
+	Flash        Code = "flash"
+	KEX          Code = "kex"
+	JT           Code = "jt"
+	SPX          Code = "spx"
+	LEX          Code = "lex"
+	NinjaVan     Code = "ninjavan"
+	Best         Code = "best"
+	Nim          Code = "nim"
+	Other        Code = "other"
 )
 
 type Carrier struct {
@@ -22,9 +30,22 @@ type Carrier struct {
 	directURLTemplate string
 }
 
-const numberPlaceholder = "{number}"
+const (
+	numberPlaceholder = "{number}"
+	minDigits         = 4
+)
+
+var genericNumber = regexp.MustCompile(`^[A-Z0-9]{8,30}$`)
 
 var registry = []Carrier{
+	{
+		Code:              ThailandPost,
+		Name:              "Thailand Post",
+		OfficialDomain:    "track.thailandpost.co.th",
+		OfficialSearchURL: "https://track.thailandpost.co.th/",
+		numberPattern:     regexp.MustCompile(`^[A-Z]{2}[0-9]{9}[A-Z]{2}$`),
+		directURLTemplate: "https://track.thailandpost.co.th/?trackNumber=" + numberPlaceholder,
+	},
 	{
 		Code:              Flash,
 		Name:              "Flash Express",
@@ -34,12 +55,58 @@ var registry = []Carrier{
 		directURLTemplate: "https://www.flashexpress.co.th/fle/tracking?se=" + numberPlaceholder,
 	},
 	{
-		Code:              ThailandPost,
-		Name:              "Thailand Post",
-		OfficialDomain:    "track.thailandpost.co.th",
-		OfficialSearchURL: "https://track.thailandpost.co.th/",
-		numberPattern:     regexp.MustCompile(`^[A-Z]{2}[0-9]{9}[A-Z]{2}$`),
-		directURLTemplate: "https://track.thailandpost.co.th/?trackNumber=" + numberPlaceholder,
+		Code:              KEX,
+		Name:              "KEX Express (Kerry)",
+		OfficialDomain:    "th.kex-express.com",
+		OfficialSearchURL: "https://th.kex-express.com/th/track/",
+		numberPattern:     genericNumber,
+	},
+	{
+		Code:              JT,
+		Name:              "J&T Express",
+		OfficialDomain:    "www.jtexpress.co.th",
+		OfficialSearchURL: "https://www.jtexpress.co.th/service/track",
+		numberPattern:     genericNumber,
+	},
+	{
+		Code:              SPX,
+		Name:              "Shopee Express (SPX)",
+		OfficialDomain:    "spx.co.th",
+		OfficialSearchURL: "https://spx.co.th/track",
+		numberPattern:     genericNumber,
+	},
+	{
+		Code:              LEX,
+		Name:              "Lazada Express (LEX)",
+		OfficialDomain:    "lex.th",
+		OfficialSearchURL: "https://lex.th/tracking",
+		numberPattern:     genericNumber,
+	},
+	{
+		Code:              NinjaVan,
+		Name:              "Ninja Van",
+		OfficialDomain:    "www.ninjavan.co",
+		OfficialSearchURL: "https://www.ninjavan.co/th-th/tracking",
+		numberPattern:     genericNumber,
+	},
+	{
+		Code:              Best,
+		Name:              "BEST Express",
+		OfficialDomain:    "www.best-inc.co.th",
+		OfficialSearchURL: "https://www.best-inc.co.th/track",
+		numberPattern:     genericNumber,
+	},
+	{
+		Code:              Nim,
+		Name:              "Nim Express",
+		OfficialDomain:    "www.nimexpress.com",
+		OfficialSearchURL: "https://www.nimexpress.com/web/p/tracking",
+		numberPattern:     genericNumber,
+	},
+	{
+		Code:          Other,
+		Name:          "Other carrier",
+		numberPattern: genericNumber,
 	},
 }
 
@@ -74,7 +141,16 @@ func NormalizeNumber(raw string) string {
 }
 
 func (c Carrier) ValidNumber(number string) bool {
-	return c.numberPattern.MatchString(number)
+	if !c.numberPattern.MatchString(number) {
+		return false
+	}
+	digits := 0
+	for _, r := range number {
+		if r >= '0' && r <= '9' {
+			digits++
+		}
+	}
+	return digits >= minDigits
 }
 
 func (c Carrier) DirectTrackingURL(number string) string {

@@ -23,7 +23,7 @@ func TestLoadDefaults(t *testing.T) {
 	if cfg.Addr != ":8080" || cfg.MaxItemsPerRequest != 50 || cfg.CacheTTL != 30*time.Minute {
 		t.Fatalf("unexpected defaults: %+v", cfg)
 	}
-	if cfg.Providers.FlashProvider != ProviderSeventeenTrack || cfg.Providers.ThailandPostProvider != ProviderThailandPost {
+	if cfg.Providers.OthersProvider != ProviderSeventeenTrack || cfg.Providers.ThailandPostProvider != ProviderThailandPost {
 		t.Fatalf("unexpected provider defaults: %+v", cfg.Providers)
 	}
 	if _, ok := cfg.Ads.UnitFor("home"); ok {
@@ -33,9 +33,9 @@ func TestLoadDefaults(t *testing.T) {
 
 func TestLoadRejectsInvalidValues(t *testing.T) {
 	_, err := Load(lookupFrom(map[string]string{
-		"MAX_ITEMS_PER_REQUEST":   "abc",
-		"CACHE_TTL":               "forever",
-		"TRACKING_PROVIDER_FLASH": "carrier-pigeon",
+		"MAX_ITEMS_PER_REQUEST":    "abc",
+		"CACHE_TTL":                "forever",
+		"TRACKING_PROVIDER_OTHERS": "carrier-pigeon",
 	}))
 	if err == nil {
 		t.Fatal("expected error")
@@ -46,9 +46,14 @@ func TestLoadRejectsInvalidValues(t *testing.T) {
 		}
 	}
 
-	_, err = Load(lookupFrom(map[string]string{"TRACKING_PROVIDER_FLASH": "carrier-pigeon"}))
-	if err == nil || !strings.Contains(err.Error(), "TRACKING_PROVIDER_FLASH") {
+	_, err = Load(lookupFrom(map[string]string{"TRACKING_PROVIDER_OTHERS": "carrier-pigeon"}))
+	if err == nil || !strings.Contains(err.Error(), "TRACKING_PROVIDER_OTHERS") {
 		t.Fatalf("unknown provider should be rejected, got %v", err)
+	}
+
+	_, err = Load(lookupFrom(map[string]string{"TRACKING_PROVIDER_OTHERS": "thailandpost"}))
+	if err == nil || !strings.Contains(err.Error(), "TRACKING_PROVIDER_OTHERS cannot be thailandpost") {
+		t.Fatalf("thailandpost cannot track other carriers, got %v", err)
 	}
 }
 

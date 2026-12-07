@@ -30,8 +30,8 @@ type Config struct {
 }
 
 type ProvidersConfig struct {
-	FlashProvider        string
 	ThailandPostProvider string
+	OthersProvider       string
 	ThailandPostAPIToken string
 	ThailandPostLanguage string
 	ThailandPostBaseURL  string
@@ -83,8 +83,8 @@ func Load(lookup Lookup) (Config, error) {
 		CacheTTLNotFound:       r.duration("CACHE_TTL_NOT_FOUND", 10*time.Minute),
 		ProviderTimeout:        r.duration("PROVIDER_TIMEOUT", 20*time.Second),
 		Providers: ProvidersConfig{
-			FlashProvider:        strings.ToLower(r.str("TRACKING_PROVIDER_FLASH", ProviderSeventeenTrack)),
 			ThailandPostProvider: strings.ToLower(r.str("TRACKING_PROVIDER_THAILANDPOST", ProviderThailandPost)),
+			OthersProvider:       strings.ToLower(r.str("TRACKING_PROVIDER_OTHERS", ProviderSeventeenTrack)),
 			ThailandPostAPIToken: r.str("THAILANDPOST_API_TOKEN", ""),
 			ThailandPostLanguage: r.str("THAILANDPOST_LANGUAGE", "TH"),
 			ThailandPostBaseURL:  r.str("THAILANDPOST_BASE_URL", ""),
@@ -127,8 +127,8 @@ func (c Config) validate() error {
 		errs = append(errs, errors.New("RATE_LIMIT_PER_MINUTE must be at least 1"))
 	}
 	for _, setting := range []struct{ name, value string }{
-		{"TRACKING_PROVIDER_FLASH", c.Providers.FlashProvider},
 		{"TRACKING_PROVIDER_THAILANDPOST", c.Providers.ThailandPostProvider},
+		{"TRACKING_PROVIDER_OTHERS", c.Providers.OthersProvider},
 	} {
 		switch setting.value {
 		case ProviderThailandPost, ProviderSeventeenTrack, ProviderNone:
@@ -136,8 +136,8 @@ func (c Config) validate() error {
 			errs = append(errs, fmt.Errorf("%s has unknown provider %q", setting.name, setting.value))
 		}
 	}
-	if c.Providers.FlashProvider == ProviderThailandPost {
-		errs = append(errs, errors.New("TRACKING_PROVIDER_FLASH cannot be thailandpost"))
+	if c.Providers.OthersProvider == ProviderThailandPost {
+		errs = append(errs, errors.New("TRACKING_PROVIDER_OTHERS cannot be thailandpost"))
 	}
 	if c.Ads.Enabled && c.Ads.Provider != AdsProviderGAM {
 		errs = append(errs, fmt.Errorf("ADS_PROVIDER %q is not supported", c.Ads.Provider))

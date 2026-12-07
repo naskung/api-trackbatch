@@ -156,8 +156,13 @@ func buildRouter(cfg config.Config, logger *slog.Logger) *provider.Router {
 		router.Assign(code, chosen)
 		logger.Info("tracking provider ready", "carrier", code, "provider", chosen.Name())
 	}
-	assign(carrier.Flash, cfg.Providers.FlashProvider)
-	assign(carrier.ThailandPost, cfg.Providers.ThailandPostProvider)
+	for _, c := range carrier.All() {
+		choice := cfg.Providers.OthersProvider
+		if c.Code == carrier.ThailandPost {
+			choice = cfg.Providers.ThailandPostProvider
+		}
+		assign(c.Code, choice)
+	}
 	return router
 }
 

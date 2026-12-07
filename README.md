@@ -102,8 +102,8 @@ SQLite ใช้ไลบรารี `modernc.org/sqlite` ที่เขีย
 | `CACHE_TTL_DELIVERED` | `12h` | อายุแคชของพัสดุที่ส่งถึงแล้ว |
 | `CACHE_TTL_NOT_FOUND` | `10m` | อายุแคชของเลขที่ไม่พบข้อมูล |
 | `PROVIDER_TIMEOUT` | `20s` | เวลารอบริการติดตามต่อชุด |
-| `TRACKING_PROVIDER_FLASH` | `17track` | `17track` หรือ `none` |
-| `TRACKING_PROVIDER_THAILANDPOST` | `thailandpost` | `thailandpost`, `17track` หรือ `none` |
+| `TRACKING_PROVIDER_THAILANDPOST` | `thailandpost` | ผู้ให้บริการของไปรษณีย์ไทย: `thailandpost`, `17track` หรือ `none` |
+| `TRACKING_PROVIDER_OTHERS` | `17track` | ผู้ให้บริการของขนส่งอื่นทุกเจ้า รวมถึง `other` (ให้ระบบหาขนส่ง): `17track` หรือ `none` |
 | `THAILANDPOST_API_TOKEN` | ว่าง | Token จาก https://track.thailandpost.co.th/developerGuide |
 | `THAILANDPOST_LANGUAGE` | `TH` | ภาษาของข้อความเหตุการณ์ `TH`, `EN` หรือ `CN` |
 | `THAILANDPOST_BASE_URL` | ว่าง | เว้นว่างเพื่อใช้ API จริง (ใช้แทนด้วย mock ตอนทดสอบ) |
@@ -191,7 +191,9 @@ SQLite ใช้ไลบรารี `modernc.org/sqlite` ที่เขีย
 }
 ```
 
-รหัสขนส่ง: `flash`, `thailandpost`
+รหัสขนส่ง: `thailandpost`, `flash`, `kex`, `jt`, `spx`, `lex`, `ninjavan`, `best`, `nim`, `other`
+
+`other` คือ "ให้ระบบหาขนส่ง" ใช้กับเลขที่บิลไม่บอกขนส่งหรือเป็นขนส่งที่ไม่อยู่ในรายการ เซิร์ฟเวอร์ส่งเลขไป 17TRACK โดยไม่ระบุขนส่งให้ 17TRACK หาเอง ถ้าหาเจอและเป็นขนส่งในรายการ ผลลัพธ์จะมี `"detectedCarrier": "flash"` (หรือรหัสอื่น) แอปใช้ค่านี้แสดงชื่อขนส่งและลิงก์ ถ้าหาไม่เจอจะตอบ `carrier_not_detected`
 
 รหัสสถานะ (`status`): `info_received`, `in_transit`, `out_for_delivery`, `awaiting_pickup`, `delivered`, `delivery_failed`, `returning`, `exception`, `expired`, `not_found`, `unknown` แอปแปลรหัสเหล่านี้เป็นภาษาของผู้ใช้เอง ส่วน `statusText` และ `description` เป็นข้อความจากขนส่งที่แสดงตามจริง
 
@@ -201,6 +203,7 @@ SQLite ใช้ไลบรารี `modernc.org/sqlite` ที่เขีย
 | --- | --- |
 | `invalid_number` | เลขไม่ตรงรูปแบบของขนส่งนั้น |
 | `unsupported_carrier` | ไม่รู้จักรหัสขนส่ง |
+| `carrier_not_detected` | 17TRACK หาขนส่งของเลข `other` ไม่เจอ ให้ผู้ใช้เลือกขนส่งเอง |
 | `not_configured` | ยังไม่ได้ตั้งค่าบริการติดตามของขนส่งนี้ หรือคีย์ถูกปฏิเสธ |
 | `quota_exceeded` | เกินโควตาของวันนี้ |
 | `provider_unavailable` | บริการติดตามล่มหรือตอบผิดรูปแบบ |

@@ -89,6 +89,21 @@
 - ไฟล์: `README.md`, `CLAUDE.md`, `docs/ARCHITECTURE.md`, `docs/PROVIDERS.md`, `docs/WORK_LOG.md`, `.claude/skills/go-tracking-provider/SKILL.md`
 - ตรวจข้อความในเอกสารกับโค้ดจริง แก้ 2 จุดที่เขียนผิดตอนร่าง: ชื่อหน้า "แอปเช็กพัสดุยังไม่พร้อม" และรหัส `-18019907/-18019908` ของ 17TRACK ที่ระบบแปลงเป็น `quota_exceeded`
 
+## 13. รองรับทุกขนส่ง
+
+- ที่มา: ผู้ใช้ต้องการให้เช็กได้ทุกขนส่ง ไม่ใช่แค่ไปรษณีย์ไทยกับ Flash
+- ไฟล์: `internal/carrier/carrier.go` + test, `internal/shipment/shipment.go`, `internal/provider/seventeentrack/client.go` + test, `internal/config/config.go` + test, `cmd/server/main.go`, `internal/httpapi/tracking_handlers.go`, `internal/httpapi/server_test.go`, `internal/web/locales/{th,en,zh-Hans}.json`, `.env.example`, `README.md`, `docs/ARCHITECTURE.md`, `docs/PROVIDERS.md`, `.claude/skills/go-tracking-provider/SKILL.md`
+- ทำ
+  - ขนส่งในระบบ: `thailandpost`, `flash`, `kex`, `jt`, `spx`, `lex`, `ninjavan`, `best`, `nim`, `other` ขนส่งใหม่รับเลข 8–30 ตัวที่มีตัวเลข ≥ 4 ตัว มีหน้าค้นหาทางการ (เปิดได้จริง) แต่ไม่มีลิงก์ตรง `other` ไม่มีลิงก์
+  - รหัส 17TRACK ของแต่ละขนส่งมาจากรายชื่อทางการ `apicarrier.all.json` (ตารางใน `docs/PROVIDERS.md`) `other` ไม่ส่ง `carrier` ให้ 17TRACK หาเอง แล้วตอบ `detectedCarrier` ใน API ถ้าหาไม่เจอ (`-18019903`) ตอบ `carrier_not_detected` ผลที่หาเจอเก็บในแคชพร้อม `detectedCarrier`
+  - `TRACKING_PROVIDER_FLASH` เปลี่ยนเป็น `TRACKING_PROVIDER_OTHERS` (ค่าเริ่มต้น `17track`) ใช้กับทุกขนส่งยกเว้นไปรษณีย์ไทย
+  - ข้อความหน้าแรก คู่มือ และหน้าความเป็นส่วนตัวทั้งสามภาษาบอกรายชื่อขนส่ง และบอกว่า 17TRACK ได้รับเลขของทุกขนส่งยกเว้นไปรษณีย์ไทย
+- เทสต์ที่เพิ่ม: `TestOnlyVerifiedCarriersHaveDirectLinks`, `TestEveryCarrierHasA17TrackKey`, `TestOtherCarrierLets17TrackDetectAndReportsTheCarrier`, `TestUndetectableCarrierIsReported`, `TestKnownCarrierDoesNotSetDetectedCarrier`, `TestCheckReturnsTheDetectedCarrierForOtherCarriers`
+- ปัญหาและการแก้
+  - แก้ไฟล์ locale ด้วยการแปลง JSON แล้วบรรทัดว่างหาย จึงทำใหม่แบบแก้ทีละบรรทัดให้ diff เหลือแค่ข้อความที่เปลี่ยน
+  - `gofmt -l` เจอไฟล์ที่จัดรูปไม่ตรงหลังแก้ รัน `gofmt -w` แล้ว
+  - เทสต์ `/api/meta` เดิมคาด 2 ขนส่ง แก้ให้เทียบกับ `carrier.All()`
+
 ## ผลการทดสอบล่าสุด (2026-12-07)
 
 ```text
@@ -99,10 +114,10 @@ $ go vet ./...
 $ go test -count=1 ./...
 ok  internal/carrier, internal/config, internal/httpapi, internal/provider/seventeentrack,
     internal/provider/thailandpost, internal/ratelimit, internal/storage, internal/tracking, internal/web
-51 test functions ผ่าน 0 ล้มเหลว
+57 test functions ผ่าน 0 ล้มเหลว
 ```
 
-E2E ในเบราว์เซอร์จริง (รันจาก `../trackbatch/e2e`, build เซิร์ฟเวอร์นี้แล้วรัน 4 ชุดค่า: ไม่ตั้งค่า, ตั้งค่ากับ mock, โควตา 3, rate limit 20/นาที burst 1): **13/13 ผ่าน** รายละเอียดอยู่ใน WORK_LOG ของ `trackbatch`
+E2E ในเบราว์เซอร์จริง (รันจาก `../trackbatch/e2e`, build เซิร์ฟเวอร์นี้แล้วรัน 4 ชุดค่า: ไม่ตั้งค่า, ตั้งค่ากับ mock, โควตา 3, rate limit 20/นาที burst 1): **14/14 ผ่าน** รายละเอียดอยู่ใน WORK_LOG ของ `trackbatch`
 
 ## งานค้าง
 
@@ -111,4 +126,5 @@ E2E ในเบราว์เซอร์จริง (รันจาก `../
 - สมัคร Google Ad Manager สร้าง ad unit ใส่ ads.txt แล้วตั้ง `ADS_ENABLED=true` ตรวจเรื่อง CMP ถ้ามีผู้ใช้จากยุโรป
 - ตั้ง `SITE_CONTACT_EMAIL` ให้หน้า privacy มีช่องทางติดต่อ
 - deploy: HTTPS ผ่าน reverse proxy, `TRUST_PROXY_HEADERS`, service ที่รีสตาร์ตเอง
-- repo ยังไม่มี commit แรก
+- ยืนยันรูปแบบลิงก์ตรงของขนส่งใหม่จากเว็บทางการก่อนเพิ่ม `directUrlTemplate`
+- ทุกเลขที่ไม่ใช่ไปรษณีย์ไทยใช้โควตา 17TRACK ตรวจว่าโควตาพอกับจำนวนเลขต่อวันก่อนเปิดจริง

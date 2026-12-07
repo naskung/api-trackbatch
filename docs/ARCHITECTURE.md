@@ -22,11 +22,11 @@
 | --- | --- |
 | `cmd/server` | อ่าน `.env` และ config, เปิด SQLite, ประกอบ provider router, service, เว็บ และ HTTP server, ลบข้อมูลหมดอายุทุกชั่วโมง, ปิดอย่างนุ่มนวล |
 | `internal/config` | อ่านและตรวจตัวแปรทั้งหมด (`Load`) และอ่านไฟล์ `.env` (`LoadDotEnv`) |
-| `internal/carrier` | รายชื่อขนส่งที่รองรับ รูปแบบเลข ลิงก์ทางการ และ `NormalizeNumber` |
+| `internal/carrier` | รายชื่อขนส่ง (ไปรษณีย์ไทย, Flash, KEX, J&T, SPX, LEX, Ninja Van, BEST, Nim และ `other`) รูปแบบเลข ลิงก์ทางการ และ `NormalizeNumber` |
 | `internal/shipment` | รหัสสถานะกลาง รหัสข้อผิดพลาด และโครง `Report`/`Event` |
 | `internal/provider` | interface `Provider`, `Router` (ขนส่ง → ผู้ให้บริการ) และ `provider.Error` |
 | `internal/provider/thailandpost` | client ของ API ไปรษณีย์ไทย |
-| `internal/provider/seventeentrack` | client ของ 17TRACK v2.4 |
+| `internal/provider/seventeentrack` | client ของ 17TRACK v2.4 ใช้กับทุกขนส่งยกเว้นไปรษณีย์ไทย สำหรับ `other` ให้ 17TRACK หาขนส่งเองแล้วตอบ `detectedCarrier` |
 | `internal/storage` | SQLite: migration, แคช, โควตา, salt |
 | `internal/tracking` | `Service.Check` รวมตรรกะแคช โควตา ตัดเลขซ้ำ และแบ่งชุด |
 | `internal/ratelimit` | token bucket ต่อผู้ใช้ในหน่วยความจำ |

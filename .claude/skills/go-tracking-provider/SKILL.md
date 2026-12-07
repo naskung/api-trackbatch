@@ -32,8 +32,9 @@ Background: `docs/ARCHITECTURE.md` (section ผู้ให้บริการ
    - Build reports with `shipment.NewReport(events, statusText)`; map the provider's statuses in an exported `MapStatus` function.
    - Drop recipient names, signatures, phone numbers and similar fields; do not put them into `Event`.
    - Limit response size (`io.LimitReader`) and respect `ctx`.
-3. Add config: provider name constant, `TRACKING_PROVIDER_<CARRIER>` accepted values, key and base URL env vars, validation, defaults. Update `config_test.go`, `.env.example` (blank secrets) and the README env table.
-4. Wire it in `cmd/server/main.go` `buildRouter`: create the client only when its key is set.
+3. Add config: provider name constant, accepted values for `TRACKING_PROVIDER_THAILANDPOST` or `TRACKING_PROVIDER_OTHERS` (or a new `TRACKING_PROVIDER_<CARRIER>` if one carrier needs its own choice), key and base URL env vars, validation, defaults. Update `config_test.go`, `.env.example` (blank secrets) and the README env table.
+4. Wire it in `cmd/server/main.go` `buildRouter`: create the client only when its key is set. Thailand Post uses `ThailandPostProvider`; every other carrier, including `other`, uses `OthersProvider`.
+   - A provider that cannot detect carriers must answer `shipment.ErrUnsupportedCarrier` for `carrier.Other`, or `other` must stay on a provider that can.
 5. Tests in `internal/provider/<name>/client_test.go` with `httptest.Server`:
    - happy path with several numbers, mixed found / not found;
    - status mapping table;
@@ -47,9 +48,10 @@ Background: `docs/ARCHITECTURE.md` (section ผู้ให้บริการ
 ## Steps: new carrier
 
 1. Add the carrier to `internal/carrier/carrier.go`: code, name, official domain, official search URL, number pattern, and a direct URL template only if verified from the carrier's own site.
-2. Mirror it in Flutter: `lib/core/carriers/carrier.dart`, `carrier_catalog.dart`, label rules in `carrier_label.dart`, inference in `tracking_number.dart`, names in all ARB files. Follow the Flutter repo skill `flutter-feature`.
-3. Add provider support (above) or leave the carrier unconfigured; the API answers `not_configured`.
-4. Update the carrier list in README, `docs/PROVIDERS.md` and the guide page text.
+2. Add its 17TRACK key to `carrierKeys` in `internal/provider/seventeentrack/client.go` (from the official `apicarrier.all.json`); add older keys of the same carrier to `detectedCarriers`. `TestEveryCarrierHasA17TrackKey` fails until this is done.
+3. Mirror it in Flutter: `lib/core/carriers/carrier.dart`, `carrier_catalog.dart`, label rules in `carrier_label.dart`, names in `lib/core/l10n/carrier_names.dart` and all ARB files. Do not infer the carrier from the number unless the format belongs to that carrier only. Follow the Flutter repo skill `flutter-feature`.
+4. Add provider support (above) or leave the carrier unconfigured; the API answers `not_configured`.
+5. Update the carrier list in README, `docs/PROVIDERS.md`, the home and guide text in all locale files (`home.carriers.body`, `guide.pdf.patterns`), and the E2E mock if the browser test should use it.
 
 ## Checklist before finishing
 

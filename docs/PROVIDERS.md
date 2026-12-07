@@ -7,9 +7,11 @@
 | ขนส่ง | บริการที่ใช้ | ตัวแปรที่ต้องตั้ง | เหตุผล |
 | --- | --- | --- | --- |
 | ไปรษณีย์ไทย (EMS, ลงทะเบียน) | Track & Trace API ของไปรษณีย์ไทย | `THAILANDPOST_API_TOKEN` | API ทางการ ไม่มีค่าใช้จ่าย ส่งได้ครั้งละหลายเลข |
-| Flash Express | 17TRACK Tracking API v2.4 | `SEVENTEENTRACK_API_KEY` | Flash ไม่มี API ติดตามสาธารณะ 17TRACK รองรับ Flash Express (TH) |
+| ขนส่งอื่นทุกเจ้า (Flash, KEX/Kerry, J&T, SPX, LEX, Ninja Van, BEST, Nim และ "ให้ระบบหาขนส่ง") | 17TRACK Tracking API v2.4 | `SEVENTEENTRACK_API_KEY` | ขนส่งเหล่านี้ไม่มี API ติดตามสาธารณะที่ใช้ได้ทันที 17TRACK รองรับทุกเจ้าและหาขนส่งจากเลขเองได้ |
 
-ถ้าต้องการใช้ 17TRACK กับไปรษณีย์ไทยด้วย ตั้ง `TRACKING_PROVIDER_THAILANDPOST=17track` (รหัสขนส่งใน 17TRACK คือ 20041)
+ตัวแปร `TRACKING_PROVIDER_OTHERS` (ค่าเริ่มต้น `17track`) เลือกผู้ให้บริการของขนส่งอื่นทั้งหมด ถ้าต้องการใช้ 17TRACK กับไปรษณีย์ไทยด้วย ตั้ง `TRACKING_PROVIDER_THAILANDPOST=17track` (รหัสขนส่งใน 17TRACK คือ 20041)
+
+ทุกเลขที่ไม่ใช่ไปรษณีย์ไทยใช้โควตา 17TRACK เลขละหนึ่งครั้งตอนลงทะเบียน
 
 ## ไปรษณีย์ไทย Track & Trace API
 
@@ -46,11 +48,27 @@
 
 - Base URL `https://api.17track.net/track/v2.4` ใส่คีย์ใน header `17token`
 - ต้อง `POST /register` เลขก่อน แล้วจึง `POST /gettrackinfo` ส่งได้ไม่เกิน 40 เลขต่อครั้ง (ระบบตั้ง `MaxBatchSize` = 40)
-- ระบบระบุรหัสขนส่งเสมอ: Flash Express (TH) = 100235, Thailand Post = 20041 (จากรายชื่อขนส่งทางการของ 17TRACK)
+- รหัสขนส่งที่ระบบส่งไป (จากรายชื่อขนส่งทางการของ 17TRACK `apicarrier.all.json`) **ยืนยันแล้ว**
+
+  | ขนส่งในระบบ | รหัส 17TRACK | ชื่อใน 17TRACK |
+  | --- | --- | --- |
+  | `thailandpost` | 20041 | Thailand Post |
+  | `flash` | 100235 | Flash Express (TH) |
+  | `kex` | 101405 | KEX Express (TH) (รหัสเดิม Kerry Express (TH) 100236 ก็แปลงกลับเป็น `kex`) |
+  | `jt` | 100271 | J&T Express (TH) |
+  | `spx` | 100410 | Shopee Xpress (TH) |
+  | `lex` | 101326 | LEX |
+  | `ninjavan` | 100128 | Ninjavan (TH) |
+  | `best` | 101196 | BEST Inc (TH) (100391 BEST EXPRESS ก็แปลงกลับเป็น `best`) |
+  | `nim` | 100729 | Nim Express |
+  | `other` | ไม่ส่ง `carrier` | 17TRACK หาขนส่งเอง |
+
+- ขนส่ง `other`: ไม่ใส่ฟิลด์ `carrier` ตอน register และ gettrackinfo ทำให้ 17TRACK หาขนส่งจากเลขเอง ระบบอ่าน `carrier` ในผลลัพธ์แล้วแปลงกลับเป็นรหัสในระบบตามตารางด้านบน ส่งให้แอปเป็น `detectedCarrier` ถ้าเป็นขนส่งที่ไม่อยู่ในตาราง จะไม่ส่ง `detectedCarrier` และแอปแสดงเป็น "ให้ระบบหาขนส่ง"
 - รหัสข้อผิดพลาดที่จัดการ
   - `-18019901` ลงทะเบียนแล้ว: ถือว่าสำเร็จ ไปดึงข้อมูลต่อ
   - `-18019902` ยังไม่ลงทะเบียน และ `-18019909` ยังไม่มีข้อมูล: รอแล้วถามใหม่สูงสุด 3 รอบ รอบละ 2 วินาที ถ้ายังไม่ได้จะตอบ `provider_pending`
   - `-18019907`, `-18019908` เกินเพดานรายวันหรือโควตาของบัญชี 17TRACK หมด: ตอบ `quota_exceeded` (แอปจะหยุดส่งชุดที่เหลือและแสดงข้อความเกินโควตา)
+  - `-18019903` หาขนส่งไม่เจอ (เกิดกับ `other`): ตอบ `carrier_not_detected` แอปบอกให้ผู้ใช้เลือกขนส่งเอง
   - HTTP 429 จาก 17TRACK: ตอบ `provider_rate_limited`
 - ระบบเว้นระยะคำขอไปยัง 17TRACK อย่างน้อย 350 มิลลิวินาที
 - การคิดโควตา (จากเอกสารทางการ): เลขหนึ่งเลขนับหนึ่งครั้งเมื่อลงทะเบียนสำเร็จ ไม่คิดซ้ำระหว่างที่ 17TRACK ติดตามอัตโนมัติ ถ้าลบเลขแล้วลงทะเบียนใหม่จะคิดอีกครั้ง
@@ -75,14 +93,24 @@
 
 ## ลิงก์ไปเว็บขนส่ง
 
-แอปเปิดลิงก์ตรงพร้อมเลขพัสดุเฉพาะรูปแบบที่ตรวจจากโค้ดหน้าเว็บทางการของขนส่งแล้ว **ยืนยันแล้ว**
+แอปเปิดลิงก์ตรงพร้อมเลขพัสดุเฉพาะรูปแบบที่ตรวจจากโค้ดหน้าเว็บทางการของขนส่งแล้ว ขนส่งอื่นมีแค่หน้าค้นหาทางการ (เปิดหน้าได้จริงเมื่อ 7 ธันวาคม 2569) ส่วนรูปแบบลิงก์ตรงพร้อมเลข **ยังไม่ได้ยืนยัน** จึงยังไม่ใส่
 
 | ขนส่ง | ลิงก์ตรง | หน้าค้นหาทางการ |
 | --- | --- | --- |
-| Flash Express | `https://www.flashexpress.co.th/fle/tracking?se=<เลข>` | `https://www.flashexpress.co.th/fle/tracking` |
-| ไปรษณีย์ไทย | `https://track.thailandpost.co.th/?trackNumber=<เลข>` | `https://track.thailandpost.co.th/` |
+| Flash Express | `https://www.flashexpress.co.th/fle/tracking?se=<เลข>` **ยืนยันแล้ว** | `https://www.flashexpress.co.th/fle/tracking` |
+| ไปรษณีย์ไทย | `https://track.thailandpost.co.th/?trackNumber=<เลข>` **ยืนยันแล้ว** | `https://track.thailandpost.co.th/` |
+| KEX Express (Kerry) | ไม่มี | `https://th.kex-express.com/th/track/` (โดเมนเดิม th.kerryexpress.com เปิดไม่ได้) |
+| J&T Express | ไม่มี | `https://www.jtexpress.co.th/service/track` |
+| Shopee Express (SPX) | ไม่มี | `https://spx.co.th/track` |
+| Lazada Express (LEX) | ไม่มี | `https://lex.th/tracking` |
+| Ninja Van | ไม่มี | `https://www.ninjavan.co/th-th/tracking` |
+| BEST Express | ไม่มี | `https://www.best-inc.co.th/track` |
+| Nim Express | ไม่มี | `https://www.nimexpress.com/web/p/tracking` |
+| ให้ระบบหาขนส่ง (`other`) | ไม่มี | ไม่มี (หลังเช็กแล้วถ้า 17TRACK หาขนส่งเจอ แอปใช้ลิงก์ของขนส่งนั้น) |
 
-แอปสร้างลิงก์ตรงเมื่อเลขตรงรูปแบบของขนส่งนั้น และโดเมนตรงกับโดเมนทางการที่ใช้ https เท่านั้น ถ้าไม่ตรงจะให้ผู้ใช้คัดลอกเลขแล้วเปิดหน้าค้นหาทางการแทน ขนส่งอื่น (เช่น Kerry, J&T) ยังไม่รองรับการเช็ก และไม่มีลิงก์ตรง
+แอปสร้างลิงก์ตรงเมื่อเลขตรงรูปแบบของขนส่งนั้น และโดเมนตรงกับโดเมนทางการที่ใช้ https เท่านั้น ถ้าไม่ตรงจะให้ผู้ใช้คัดลอกเลขแล้วเปิดหน้าค้นหาทางการแทน
+
+รูปแบบเลข: ไปรษณีย์ไทยใช้ S10 (`AA123456789TH`), Flash ใช้ `TH` ตามด้วยตัวอักษรหรือตัวเลข 8–16 ตัว ขนส่งอื่นรับตัวอักษรหรือตัวเลข 8–30 ตัวที่มีตัวเลขอย่างน้อย 4 ตัว เพราะไม่พบรูปแบบเลขทางการที่ยืนยันได้
 
 ข้อมูลชุดเดียวกันอยู่สองที่และต้องแก้ให้ตรงกัน: `internal/carrier/carrier.go` (Go) และ `lib/core/carriers/carrier_catalog.dart` (Flutter)
 

@@ -3,6 +3,7 @@ package seventeentrack
 import (
 	"context"
 	"encoding/json"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -35,6 +36,8 @@ type fakeServer struct {
 	mu         sync.Mutex
 	registered map[string]bool
 	calls      []string
+	wantKey    int
+	bodies     []string
 }
 
 func (f *fakeServer) handler(t *testing.T) http.HandlerFunc {
@@ -43,20 +46,22 @@ func (f *fakeServer) handler(t *testing.T) http.HandlerFunc {
 			w.WriteHeader(http.StatusUnauthorized)
 			return
 		}
+		raw, _ := io.ReadAll(r.Body)
 		var refs []numberRef
-		if err := json.NewDecoder(r.Body).Decode(&refs); err != nil {
+		if err := json.Unmarshal(raw, &refs); err != nil {
 			t.Errorf("decode request: %v", err)
 			w.WriteHeader(http.StatusBadRequest)
 			return
 		}
 		for _, ref := range refs {
-			if ref.Carrier != 100235 {
-				t.Errorf("flash carrier key = %d, want 100235", ref.Carrier)
+			if ref.Carrier != f.wantKey {
+				t.Errorf("carrier key = %d, want %d", ref.Carrier, f.wantKey)
 			}
 		}
 		f.mu.Lock()
 		defer f.mu.Unlock()
 		f.calls = append(f.calls, r.URL.Path)
+		f.bodies = append(f.bodies, string(raw))
 
 		var accepted, rejected []string
 		switch r.URL.Path {
@@ -85,7 +90,7 @@ func (f *fakeServer) handler(t *testing.T) http.HandlerFunc {
 }
 
 func TestTrackRegistersUnknownNumbersThenReadsResults(t *testing.T) {
-	fake := &fakeServer{registered: map[string]bool{"TH0000000001AA": true}}
+	fake := &fakeServer{registered: map[string]bool{"TH0000000001AA": true}, wantKey: 100235}
 	server := httptest.NewServer(fake.handler(t))
 	defer server.Close()
 
@@ -109,6 +114,62 @@ func TestTrackRegistersUnknownNumbersThenReadsResults(t *testing.T) {
 	want := []string{"/gettrackinfo", "/register", "/gettrackinfo"}
 	if len(fake.calls) != len(want) {
 		t.Fatalf("calls = %v, want %v", fake.calls, want)
+	}
+}
+
+func TestEveryCarrierHasA17TrackKey(t *testing.T) {
+	for _, c := range carrier.All() {
+		if !SupportsCarrier(c.Code) {
+			t.Errorf("%s has no 17TRACK carrier key", c.Code)
+		}
+	}
+}
+
+func TestOtherCarrierLets17TrackDetectAndReportsTheCarrier(t *testing.T) {
+	fake := &fakeServer{registered: map[string]bool{}, wantKey: 0}
+	server := httptest.NewServer(fake.handler(t))
+	defer server.Close()
+
+	client := New(Config{BaseURL: server.URL, APIKey: "key", PollInterval: time.Millisecond})
+	outcomes, err := client.Track(context.Background(), carrier.Other, []string{"TH0000000002AA"})
+	if err != nil {
+		t.Fatalf("track: %v", err)
+	}
+	report := outcomes["TH0000000002AA"].Report
+	if report == nil || report.DetectedCarrier != carrier.Flash {
+		t.Fatalf("expected a report with the detected carrier, got %+v", outcomes["TH0000000002AA"])
+	}
+	for _, body := range fake.bodies {
+		if strings.Contains(body, `"carrier"`) {
+			t.Fatalf("auto detection must not send a carrier key: %s", body)
+		}
+	}
+}
+
+func TestUndetectableCarrierIsReported(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Write([]byte(`{"code":0,"data":{"accepted":[],"rejected":[{"number":"SYN00000001","error":{"code":-18019903,"message":"carrier can not be detected"}}]}}`))
+	}))
+	defer server.Close()
+
+	client := New(Config{BaseURL: server.URL, APIKey: "key", PollInterval: time.Millisecond})
+	outcomes, err := client.Track(context.Background(), carrier.Other, []string{"SYN00000001"})
+	if err != nil {
+		t.Fatalf("track: %v", err)
+	}
+	if outcomes["SYN00000001"].Error != shipment.ErrCarrierNotDetected {
+		t.Fatalf("got %+v, want carrier_not_detected", outcomes["SYN00000001"])
+	}
+}
+
+func TestKnownCarrierDoesNotSetDetectedCarrier(t *testing.T) {
+	fake := &fakeServer{registered: map[string]bool{"TH0000000001AA": true}, wantKey: 100235}
+	server := httptest.NewServer(fake.handler(t))
+	defer server.Close()
+	client := New(Config{BaseURL: server.URL, APIKey: "key", PollInterval: time.Millisecond})
+	outcomes, _ := client.Track(context.Background(), carrier.Flash, []string{"TH0000000001AA"})
+	if report := outcomes["TH0000000001AA"].Report; report == nil || report.DetectedCarrier != "" {
+		t.Fatalf("unexpected outcome %+v", outcomes["TH0000000001AA"])
 	}
 }
 

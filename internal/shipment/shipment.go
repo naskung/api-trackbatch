@@ -3,6 +3,8 @@ package shipment
 import (
 	"sort"
 	"time"
+
+	"github.com/naskung/api-trackbatch/internal/carrier"
 )
 
 type Status string
@@ -33,6 +35,7 @@ const (
 	ErrProviderRateLimited ErrorCode = "provider_rate_limited"
 	ErrProviderPending     ErrorCode = "provider_pending"
 	ErrTimeout             ErrorCode = "timeout"
+	ErrCarrierNotDetected  ErrorCode = "carrier_not_detected"
 )
 
 type Event struct {
@@ -43,9 +46,10 @@ type Event struct {
 }
 
 type Report struct {
-	Status     Status  `json:"status"`
-	StatusText string  `json:"statusText,omitempty"`
-	Events     []Event `json:"events"`
+	Status          Status       `json:"status"`
+	StatusText      string       `json:"statusText,omitempty"`
+	Events          []Event      `json:"events"`
+	DetectedCarrier carrier.Code `json:"detectedCarrier,omitempty"`
 }
 
 type Outcome struct {

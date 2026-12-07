@@ -23,17 +23,38 @@ const (
 	maxBodyBytes   = 8 << 20
 )
 
+const autoDetect = 0
+
 var carrierKeys = map[carrier.Code]int{
-	carrier.Flash:        100235,
 	carrier.ThailandPost: 20041,
+	carrier.Flash:        100235,
+	carrier.KEX:          101405,
+	carrier.JT:           100271,
+	carrier.SPX:          100410,
+	carrier.LEX:          101326,
+	carrier.NinjaVan:     100128,
+	carrier.Best:         101196,
+	carrier.Nim:          100729,
+	carrier.Other:        autoDetect,
 }
 
+var detectedCarriers = func() map[int]carrier.Code {
+	out := map[int]carrier.Code{100236: carrier.KEX, 100391: carrier.Best}
+	for code, key := range carrierKeys {
+		if key != autoDetect {
+			out[key] = code
+		}
+	}
+	return out
+}()
+
 const (
-	codeAlreadyRegistered = -18019901
-	codeNotRegistered     = -18019902
-	codeDailyLimit        = -18019907
-	codeQuotaRanOut       = -18019908
-	codeNoInfoYet         = -18019909
+	codeAlreadyRegistered  = -18019901
+	codeNotRegistered      = -18019902
+	codeCarrierNotDetected = -18019903
+	codeDailyLimit         = -18019907
+	codeQuotaRanOut        = -18019908
+	codeNoInfoYet          = -18019909
 )
 
 const minRequestGap = 350 * time.Millisecond
@@ -87,7 +108,7 @@ func SupportsCarrier(code carrier.Code) bool {
 
 type numberRef struct {
 	Number  string `json:"number"`
-	Carrier int    `json:"carrier"`
+	Carrier int    `json:"carrier,omitempty"`
 }
 
 type envelope struct {
@@ -148,8 +169,9 @@ func (c *Client) Track(ctx context.Context, code carrier.Code, numbers []string)
 		refs[i] = numberRef{Number: n, Carrier: key}
 	}
 
+	detect := key == autoDetect
 	out := make(map[string]shipment.Outcome, len(numbers))
-	pending, err := c.collect(ctx, refs, out)
+	pending, err := c.collect(ctx, refs, out, detect)
 	if err != nil {
 		return nil, err
 	}
@@ -165,7 +187,7 @@ func (c *Client) Track(ctx context.Context, code carrier.Code, numbers []string)
 		if !wait(ctx, c.pollInterval) {
 			break
 		}
-		next, err := c.collect(ctx, pending, out)
+		next, err := c.collect(ctx, pending, out, detect)
 		if err != nil {
 			break
 		}
@@ -179,7 +201,7 @@ func (c *Client) Track(ctx context.Context, code carrier.Code, numbers []string)
 	return out, nil
 }
 
-func (c *Client) collect(ctx context.Context, refs []numberRef, out map[string]shipment.Outcome) ([]numberRef, error) {
+func (c *Client) collect(ctx context.Context, refs []numberRef, out map[string]shipment.Outcome, detect bool) ([]numberRef, error) {
 	var env envelope
 	if err := c.post(ctx, "/gettrackinfo", refs, &env); err != nil {
 		return nil, err
@@ -198,6 +220,9 @@ func (c *Client) collect(ctx context.Context, refs []numberRef, out map[string]s
 		if !ready {
 			pending = append(pending, byNumber[item.Number])
 			continue
+		}
+		if detect {
+			report.DetectedCarrier = detectedCarriers[item.Carrier]
 		}
 		out[item.Number] = shipment.Found(report)
 	}
@@ -253,6 +278,8 @@ func rejectionCode(e apiError) shipment.ErrorCode {
 		return shipment.ErrQuotaExceeded
 	case codeNoInfoYet:
 		return shipment.ErrProviderPending
+	case codeCarrierNotDetected:
+		return shipment.ErrCarrierNotDetected
 	default:
 		return shipment.ErrProviderRejected
 	}
