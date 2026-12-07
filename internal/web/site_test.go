@@ -3,12 +3,14 @@ package web
 import (
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
 	"time"
 
+	"github.com/naskung/api-trackbatch/internal/carrier"
 	"github.com/naskung/api-trackbatch/internal/config"
 )
 
@@ -122,13 +124,24 @@ func TestAdSlotOnlyWhenEnabledAndNeverOnTrack(t *testing.T) {
 		NonPersonalized: true, GPTScriptURL: "https://securepubads.g.doubleclick.net/tag/js/gpt.js",
 	}
 	on := newTestSite(t, ads, dir)
+	accepted := &http.Cookie{Name: ConsentCookie, Value: ConsentAccepted}
+	declined := &http.Cookie{Name: ConsentCookie, Value: ConsentDeclined}
 	for _, path := range []string{"/", "/guide"} {
-		body := get(on, path).Body.String()
+		body := get(on, path, accepted).Body.String()
 		if !strings.Contains(body, "data-ad-slot") || !strings.Contains(body, "/static/ads.js") || !strings.Contains(body, "โฆษณา") {
-			t.Errorf("%s should carry a labelled ad slot", path)
+			t.Errorf("%s should carry a labelled ad slot after consent", path)
+		}
+		for _, cookies := range [][]*http.Cookie{nil, {declined}} {
+			rec := get(on, path, cookies...)
+			if strings.Contains(rec.Body.String(), "data-ad-slot") || strings.Contains(rec.Body.String(), "ads.js") {
+				t.Errorf("%s must not load ads without consent (cookies %v)", path, cookies)
+			}
+			if !strings.Contains(rec.Header().Get("Content-Security-Policy"), "script-src 'self';") {
+				t.Errorf("%s should keep the strict CSP without consent", path)
+			}
 		}
 	}
-	if strings.Contains(get(on, "/privacy").Body.String(), "data-ad-slot") {
+	if strings.Contains(get(on, "/privacy", accepted).Body.String(), "data-ad-slot") {
 		t.Error("privacy page should not show ads")
 	}
 	track := get(on, "/track/")
@@ -230,5 +243,133 @@ func TestAdsTxtIsServedOnlyWhenConfigured(t *testing.T) {
 	}
 	if _, err := NewSite(Options{Ads: config.AdsConfig{TxtPath: filepath.Join(t.TempDir(), "missing.txt")}}); err == nil {
 		t.Fatal("a missing ADS_TXT_PATH should stop the server")
+	}
+}
+
+func TestGuideListsEveryCarrier(t *testing.T) {
+	site := newTestSite(t, config.AdsConfig{}, t.TempDir())
+	body := get(site, "/guide").Body.String()
+	for _, c := range carrier.All() {
+		if !strings.Contains(body, `data-carrier="`+string(c.Code)+`"`) {
+			t.Errorf("guide is missing carrier %s", c.Code)
+		}
+		if len(guideKeywords[c.Code]) == 0 {
+			t.Errorf("guide has no keywords for %s", c.Code)
+		}
+	}
+	for code, number := range guideExamples {
+		c, ok := carrier.Lookup(code)
+		if !ok || !c.ValidNumber(number) {
+			t.Errorf("guide example %q is not a valid %s number", number, code)
+		}
+	}
+	for _, want := range []string{"KEX Express (Kerry)", "Shopee Express (SPX)", "ให้ระบบหาขนส่ง", `href="#carriers"`} {
+		if !strings.Contains(body, want) {
+			t.Errorf("guide should mention %q", want)
+		}
+	}
+}
+
+func TestConsentBannerShowsUntilChosen(t *testing.T) {
+	site := newTestSite(t, config.AdsConfig{}, t.TempDir())
+	for _, path := range []string{"/", "/guide", "/privacy"} {
+		if !strings.Contains(get(site, path).Body.String(), "data-consent-bar") {
+			t.Errorf("%s should ask for consent", path)
+		}
+		for _, choice := range []string{ConsentAccepted, ConsentDeclined} {
+			body := get(site, path, &http.Cookie{Name: ConsentCookie, Value: choice}).Body.String()
+			if strings.Contains(body, "data-consent-bar") {
+				t.Errorf("%s should not ask again after %s", path, choice)
+			}
+			if !strings.Contains(body, `href="/privacy#cookies"`) {
+				t.Errorf("%s should link to the cookie settings", path)
+			}
+		}
+	}
+	if !strings.Contains(get(site, "/", &http.Cookie{Name: ConsentCookie, Value: "maybe"}).Body.String(), "data-consent-bar") {
+		t.Error("an unknown consent value should ask again")
+	}
+	privacy := get(site, "/privacy", &http.Cookie{Name: ConsentCookie, Value: ConsentDeclined}).Body.String()
+	if !strings.Contains(privacy, "ไม่ยอมรับคุกกี้") || !strings.Contains(privacy, `value="/privacy#cookies"`) {
+		t.Error("privacy page should show the current choice and a form to change it")
+	}
+}
+
+func postConsent(h http.Handler, values url.Values, cookies ...*http.Cookie) *httptest.ResponseRecorder {
+	req := httptest.NewRequest(http.MethodPost, "/consent", strings.NewReader(values.Encode()))
+	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	for _, c := range cookies {
+		req.AddCookie(c)
+	}
+	rec := httptest.NewRecorder()
+	h.ServeHTTP(rec, req)
+	return rec
+}
+
+func setCookie(rec *httptest.ResponseRecorder, name string) *http.Cookie {
+	for _, c := range rec.Result().Cookies() {
+		if c.Name == name {
+			return c
+		}
+	}
+	return nil
+}
+
+func TestConsentChoiceIsSavedAndRedirectsLocally(t *testing.T) {
+	site := newTestSite(t, config.AdsConfig{}, t.TempDir())
+	cases := []struct {
+		choice, back, location string
+	}{
+		{ConsentAccepted, "/guide", "/guide"},
+		{ConsentDeclined, "/privacy#cookies", "/privacy#cookies"},
+		{ConsentAccepted, "https://evil.example/", "/"},
+		{ConsentDeclined, "//evil.example", "/"},
+		{ConsentAccepted, "/track/", "/"},
+	}
+	for _, tc := range cases {
+		rec := postConsent(site, url.Values{"choice": {tc.choice}, "return": {tc.back}})
+		if rec.Code != http.StatusSeeOther || rec.Header().Get("Location") != tc.location {
+			t.Errorf("%s %q: status %d location %q", tc.choice, tc.back, rec.Code, rec.Header().Get("Location"))
+		}
+		cookie := setCookie(rec, ConsentCookie)
+		if cookie == nil || cookie.Value != tc.choice || cookie.MaxAge != consentMaxAge {
+			t.Errorf("%s: consent cookie %+v", tc.choice, cookie)
+		}
+	}
+	if rec := postConsent(site, url.Values{"choice": {"yes"}}); rec.Code != http.StatusBadRequest {
+		t.Errorf("unknown choice: status %d", rec.Code)
+	}
+}
+
+func TestConsentRejectsCrossSitePosts(t *testing.T) {
+	site := newTestSite(t, config.AdsConfig{}, t.TempDir())
+	req := httptest.NewRequest(http.MethodPost, "/consent", strings.NewReader("choice=accepted"))
+	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	req.Header.Set("Sec-Fetch-Site", "cross-site")
+	rec := httptest.NewRecorder()
+	site.ServeHTTP(rec, req)
+	if rec.Code != http.StatusForbidden || setCookie(rec, ConsentCookie) != nil {
+		t.Fatalf("cross-site consent: status %d", rec.Code)
+	}
+}
+
+func TestLanguageCookieLastsOnlyWithConsent(t *testing.T) {
+	site := newTestSite(t, config.AdsConfig{}, t.TempDir())
+	session := setCookie(get(site, "/guide?lang=en"), LanguageCookie)
+	if session == nil || session.Value != "en" || session.MaxAge != 0 || !session.Expires.IsZero() {
+		t.Errorf("without consent the language cookie must be a session cookie: %+v", session)
+	}
+	kept := setCookie(get(site, "/guide?lang=en", &http.Cookie{Name: ConsentCookie, Value: ConsentAccepted}), LanguageCookie)
+	if kept == nil || kept.MaxAge != languageMaxAge {
+		t.Errorf("with consent the language cookie should last a year: %+v", kept)
+	}
+	lang := &http.Cookie{Name: LanguageCookie, Value: "zh-Hans"}
+	declined := setCookie(postConsent(site, url.Values{"choice": {ConsentDeclined}}, lang), LanguageCookie)
+	if declined == nil || declined.Value != "zh-Hans" || declined.MaxAge != 0 {
+		t.Errorf("declining should turn the language cookie into a session cookie: %+v", declined)
+	}
+	accepted := setCookie(postConsent(site, url.Values{"choice": {ConsentAccepted}}, lang), LanguageCookie)
+	if accepted == nil || accepted.MaxAge != languageMaxAge {
+		t.Errorf("accepting should keep the language for a year: %+v", accepted)
 	}
 }

@@ -77,7 +77,13 @@ type Provider interface {
 ## เว็บไซต์ (`internal/web`)
 
 - เทมเพลตอยู่ใน `templates/*.html` (`layout.html` + หน้าละไฟล์) ข้อความอยู่ใน `locales/{th,en,zh-Hans}.json` ทั้งหมดฝังด้วย `embed`
-- ภาษาเลือกจากคุกกี้ `tb_lang` ไม่มีคุกกี้ใช้ไทย `?lang=` ตั้งคุกกี้แล้ว redirect ไป path เดิม `static/site.js` เก็บภาษาใน localStorage `trackbatch.lang` และคุกกี้ เพื่อใช้ร่วมกับแอป Flutter
+- ภาษาเลือกจากคุกกี้ `tb_lang` ไม่มีคุกกี้ใช้ไทย `?lang=` ตั้งคุกกี้แล้ว redirect ไป path เดิม `static/site.js` เก็บภาษาในคุกกี้ (และ localStorage `trackbatch.lang` เมื่อยินยอม) เพื่อใช้ร่วมกับแอป Flutter
+- การยินยอมคุกกี้ (`consent.go`): ถ้ายังไม่มีคุกกี้ `tb_consent` ทุกหน้าที่ Go render จะมีแถบยินยอมด้านล่าง (sticky ไม่บังเนื้อหาถาวร ปุ่มยอมรับ/ไม่ยอมรับเด่นเท่ากัน) ฟอร์ม `POST /consent` (`choice=accepted|declined`, `return` ต้องอยู่ใน allowlist `/`, `/guide`, `/privacy`, `/privacy#cookies` ไม่อย่างนั้นไป `/`) ห่อด้วย `http.CrossOriginProtection` ตั้ง `tb_consent` 180 วัน แล้ว 303 กลับหน้าเดิม ทำงานได้แม้ไม่มี JavaScript
+  - ยอมรับ: `tb_lang` อยู่ 1 ปี, site.js และแอปเก็บ localStorage, หน้าที่มีโฆษณาโหลด `ads.js`
+  - ไม่ยอมรับหรือยังไม่เลือก: `tb_lang` เป็น session cookie, site.js และแอปลบ localStorage, ไม่ render ช่องโฆษณาและส่ง CSP แบบเข้มงวด
+  - หน้า `/privacy#cookies` แสดงตัวเลือกปัจจุบันและฟอร์มเปลี่ยนใจ ท้ายทุกหน้ามีลิงก์ "ตั้งค่าคุกกี้"
+- คู่มือ (`guide.go`): การ์ดขนส่งสร้างจาก `carrier.All()` ป้ายลิงก์มาจาก `DirectURLTemplate()`/`OfficialSearchURL` คำที่ระบบรู้จักอยู่ใน `guideKeywords` ต้องตรงกับ `../trackbatch/lib/core/carriers/carrier_label.dart` `TestGuideListsEveryCarrier` ตรวจว่าทุกขนส่งมีการ์ดและคำ และตัวอย่างเลขผ่าน `ValidNumber`
+- ไฟล์ตัวอย่าง `static/samples/sample-bill.pdf` และ `sample-orders.xlsx` คัดลอกจาก `../trackbatch/test/fixtures/guide_sample_bill.pdf` และ `guide_sample_orders.xlsx` (ข้อมูลสมมติ มีทุกขนส่ง) เทสต์ของ Flutter ตรวจว่าอ่านได้ทุกแถว
 - หน้า `/privacy` ดึงอายุแคชจาก config จริง (`privacyFacts`) จึงไม่ต้องแก้ข้อความเมื่อเปลี่ยน TTL
 - `TestEveryLocaleHasEveryKey` บังคับให้ทุกภาษามีคีย์ครบ
 - ช่องโฆษณา (`{{template "ad" .}}`) แสดงเมื่อ `AdsConfig.UnitFor(page)` คืนค่า ซึ่งมีแค่ `home` และ `guide` สคริปต์ `static/ads.js` โหลด GPT, กำหนดขนาดตามจอ, ขอโฆษณาแบบไม่ปรับตามบุคคลเมื่อ `ADS_NON_PERSONALIZED=true` และซ่อนช่องเมื่อไม่มีโฆษณา
@@ -88,7 +94,7 @@ type Provider interface {
 | เรื่อง | ทำอย่างไร |
 | --- | --- |
 | CSP ของ `/track/` | `script-src 'self' 'wasm-unsafe-eval'`, `worker-src 'self' blob:`, `connect-src 'self' https://fonts.gstatic.com`, `frame-ancestors 'none'` ไม่มีโดเมนโฆษณา |
-| CSP ของหน้าเว็บ | `default-src 'self'` เมื่อไม่มีโฆษณา หน้าที่มีโฆษณาไม่ส่ง CSP |
+| CSP ของหน้าเว็บ | `default-src 'self'` เมื่อไม่มีโฆษณา (รวมเมื่อผู้ใช้ยังไม่ยินยอมคุกกี้) หน้าที่มีโฆษณาไม่ส่ง CSP |
 | header อื่น | `X-Content-Type-Options: nosniff`, `Permissions-Policy`, `X-Frame-Options: DENY`, `Referrer-Policy` (`no-referrer` สำหรับ API และแอป) |
 | log | `method`, `path`, `status`, `duration_ms` เท่านั้น ไม่มี query string, body หรือเลขพัสดุ |
 | ข้อมูลส่วนตัวจากผู้ให้บริการ | ไม่เก็บ `receiver_name`, `signature` |

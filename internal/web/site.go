@@ -34,12 +34,13 @@ type Options struct {
 }
 
 type Site struct {
-	adsTxt  []byte
-	catalog Catalog
-	pages   map[string]*template.Template
-	options Options
-	logger  *slog.Logger
-	mux     *http.ServeMux
+	adsTxt   []byte
+	carriers []guideCarrier
+	catalog  Catalog
+	pages    map[string]*template.Template
+	options  Options
+	logger   *slog.Logger
+	mux      *http.ServeMux
 }
 
 var pageNames = []string{"home", "guide", "privacy", "notfound", "appmissing"}
@@ -66,7 +67,7 @@ func NewSite(options Options) (*Site, error) {
 	if logger == nil {
 		logger = slog.Default()
 	}
-	site := &Site{catalog: catalog, pages: pages, options: options, logger: logger}
+	site := &Site{catalog: catalog, pages: pages, options: options, logger: logger, carriers: guideCarriers()}
 	if options.Ads.TxtPath != "" {
 		content, err := os.ReadFile(options.Ads.TxtPath)
 		if err != nil {
@@ -86,6 +87,7 @@ func NewSite(options Options) (*Site, error) {
 	mux.HandleFunc("GET /guide", site.page("guide", http.StatusOK))
 	mux.HandleFunc("GET /privacy", site.page("privacy", http.StatusOK))
 	mux.HandleFunc("GET /ads.txt", site.serveAdsTxt)
+	mux.Handle("POST /consent", http.NewCrossOriginProtection().Handler(http.HandlerFunc(site.saveConsent)))
 	mux.Handle("GET /static/", cacheFor(time.Hour, http.StripPrefix("/static/", http.FileServerFS(staticRoot))))
 	mux.Handle("GET /track", http.RedirectHandler("/track/", http.StatusMovedPermanently))
 	mux.Handle("GET /track/", app)
@@ -124,14 +126,18 @@ type privacyFacts struct {
 }
 
 type pageData struct {
-	Lang      string
-	HTMLLang  string
-	Page      string
-	Path      string
-	Languages []languageOption
-	Ad        *adSlot
-	Privacy   privacyFacts
-	catalog   Catalog
+	Lang       string
+	HTMLLang   string
+	Page       string
+	Path       string
+	ReturnPath string
+	Consent    string
+	AdsEnabled bool
+	Languages  []languageOption
+	Carriers   []guideCarrier
+	Ad         *adSlot
+	Privacy    privacyFacts
+	catalog    Catalog
 }
 
 func (d pageData) T(key string, args ...any) string {
@@ -142,7 +148,7 @@ func (s *Site) page(name string, status int) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		if raw := r.URL.Query().Get("lang"); raw != "" && status == http.StatusOK {
 			if lang, ok := NormalizeLanguage(raw); ok {
-				setLanguageCookie(w, lang)
+				setLanguageCookie(w, lang, ConsentFromRequest(r) == ConsentAccepted)
 			}
 			http.Redirect(w, r, r.URL.Path, http.StatusSeeOther)
 			return
@@ -169,11 +175,14 @@ func (s *Site) serveAppMissing(w http.ResponseWriter, r *http.Request) {
 func (s *Site) render(w http.ResponseWriter, r *http.Request, name string, status int) {
 	lang := LanguageFromRequest(r)
 	data := pageData{
-		Lang:     lang,
-		HTMLLang: HTMLLang(lang),
-		Page:     name,
-		Path:     r.URL.Path,
-		catalog:  s.catalog,
+		Lang:       lang,
+		HTMLLang:   HTMLLang(lang),
+		Page:       name,
+		Path:       r.URL.Path,
+		ReturnPath: consentReturnPath(r.URL.Path),
+		Consent:    ConsentFromRequest(r),
+		AdsEnabled: s.options.Ads.Enabled,
+		catalog:    s.catalog,
 		Privacy: privacyFacts{
 			CacheTTL:     s.humanDuration(lang, s.options.CacheTTL),
 			TTLDelivered: s.humanDuration(lang, s.options.TTLDelivered),
@@ -186,7 +195,13 @@ func (s *Site) render(w http.ResponseWriter, r *http.Request, name string, statu
 			Code: code, Label: s.catalog.Translate(code, "lang."+code), Current: code == lang,
 		})
 	}
-	if unit, ok := s.options.Ads.UnitFor(name); ok {
+	if name == "guide" {
+		data.Carriers = s.carriers
+	}
+	if name == "privacy" {
+		data.ReturnPath = "/privacy#cookies"
+	}
+	if unit, ok := s.options.Ads.UnitFor(name); ok && data.Consent == ConsentAccepted {
 		data.Ad = &adSlot{
 			Unit:      unit,
 			Desktop:   sizeText(s.options.Ads.DesktopSize),
@@ -225,16 +240,6 @@ func (s *Site) humanDuration(lang string, d time.Duration) string {
 	default:
 		return s.catalog.Translate(lang, "duration.minutes", "n", max(int(d.Round(time.Minute)/time.Minute), 1))
 	}
-}
-
-func setLanguageCookie(w http.ResponseWriter, lang string) {
-	http.SetCookie(w, &http.Cookie{
-		Name:     LanguageCookie,
-		Value:    lang,
-		Path:     "/",
-		MaxAge:   365 * 24 * 3600,
-		SameSite: http.SameSiteLaxMode,
-	})
 }
 
 func sizeText(size config.AdSize) string {

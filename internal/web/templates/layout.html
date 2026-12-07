@@ -54,9 +54,18 @@
         <a href="/track/">{{.T "nav.start"}}</a>
         <a href="/guide">{{.T "nav.guide"}}</a>
         <a href="/privacy">{{.T "nav.privacy"}}</a>
+        <a href="/privacy#cookies">{{.T "footer.cookies"}}</a>
       </nav>
     </div>
   </footer>
+  {{- if not .Consent}}
+  <section class="consent-bar" aria-label="{{.T "consent.label"}}" data-consent-bar>
+    <div class="container consent-row">
+      <p class="consent-text">{{if .AdsEnabled}}{{.T "consent.body_ads"}}{{else}}{{.T "consent.body"}}{{end}} <a href="/privacy#cookies">{{.T "consent.more"}}</a></p>
+      {{template "consent-form" .}}
+    </div>
+  </section>
+  {{- end}}
 </body>
 </html>
 {{end}}
@@ -72,4 +81,12 @@
   </div>
 </aside>
 {{- end}}
+{{end}}
+
+{{define "consent-form"}}
+<form class="consent-actions" method="post" action="/consent">
+  <input type="hidden" name="return" value="{{.ReturnPath}}">
+  <button class="button button-consent" type="submit" name="choice" value="declined">{{.T "consent.decline"}}</button>
+  <button class="button button-consent" type="submit" name="choice" value="accepted">{{.T "consent.accept"}}</button>
+</form>
 {{end}}

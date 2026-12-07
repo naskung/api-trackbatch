@@ -23,6 +23,8 @@ Browser tests live in `../trackbatch/e2e` (`node run.mjs`); they build this serv
 - Never log tracking numbers, request bodies, query strings, or provider messages that might echo numbers. Errors returned by providers must use fixed text.
 - No parcel data in URLs of this site.
 - `/track/` must never load ad scripts. Ads appear only on `/` and `/guide`, carry the "โฆษณา" label, hide when empty, and never block or pop up.
+- Ads, the year-long `tb_lang` cookie and localStorage are used only after `tb_consent=accepted`. Without consent: no ad slot, strict CSP, session-only language cookie. The consent bar must offer accept and decline with equal weight.
+- The guide lists every carrier from `carrier.All()`; keep `guideKeywords` in `internal/web/guide.go` in step with `../trackbatch/lib/core/carriers/carrier_label.dart`.
 - The privacy page (`internal/web/locales/*.json`, `privacy.*` keys) must describe actual behaviour. Update it in all three languages when behaviour changes.
 - Every user-visible string on the site goes into all three locale files (`th`, `en`, `zh-Hans`); `TestEveryLocaleHasEveryKey` enforces it.
 - Without a provider key the API answers `not_configured`. Never fake statuses.

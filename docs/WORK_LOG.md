@@ -104,6 +104,21 @@
   - `gofmt -l` เจอไฟล์ที่จัดรูปไม่ตรงหลังแก้ รัน `gofmt -w` แล้ว
   - เทสต์ `/api/meta` เดิมคาด 2 ขนส่ง แก้ให้เทียบกับ `carrier.All()`
 
+## 14. คู่มือใหม่ทุกขนส่ง และแถบยินยอมคุกกี้
+
+- ที่มา: ผู้ใช้ขอคู่มือที่บอกขนส่งอื่นนอกจาก Flash, ขอแถบให้กดยอมรับหรือไม่ยอมรับคุกกี้แบบเว็บทั่วไป และให้ใช้ได้ดีบนมือถือ
+- ไฟล์: `internal/web/{guide.go,consent.go,site.go,site_test.go}`, `templates/{guide,layout,privacy}.html`, `static/{site.css,site.js}`, `static/samples/*`, `locales/*.json`, `README.md`, `docs/ARCHITECTURE.md`, `CLAUDE.md`
+- ทำ
+  - คู่มือ: สารบัญ, การ์ดขนส่ง 9 เจ้า + ขนส่งอื่น (คำที่ระบบรู้จัก, ตัวอย่างเลขเฉพาะรูปแบบที่ยืนยันแล้ว, ป้าย "เปิดผลได้ทันที/เปิดหน้าค้นหาของขนส่ง/ไม่มีลิงก์" จากทะเบียนขนส่ง), ตัวอย่างบิล PDF และตาราง Excel หลายขนส่งพร้อมคอลัมน์ "ระบบอ่านเป็น", คำถามใหม่ 3 ข้อ (ขนส่งไม่อยู่ในรายการ, หาขนส่งไม่เจอ, ลิงก์ไม่เปิดผล) ทั้งสามภาษา
+  - ไฟล์ตัวอย่างใหม่มีทุกขนส่ง (คัดลอกจาก fixture ของ Flutter)
+  - แถบยินยอมคุกกี้ + `POST /consent` + แผงเปลี่ยนใจใน `/privacy#cookies` + ลิงก์ "ตั้งค่าคุกกี้" ท้ายหน้า โฆษณาโหลดเฉพาะเมื่อยินยอม คุกกี้ภาษาอยู่ 1 ปีเฉพาะเมื่อยินยอม ไม่อย่างนั้นเป็น session cookie
+  - แก้หน้า privacy (ส่วนคุกกี้และโฆษณา) ทั้งสามภาษาให้ตรงพฤติกรรมใหม่
+  - มือถือ: การ์ดขนส่งเรียงคอลัมน์เดียว, ตาราง Excel ซ่อนคอลัมน์เลขออเดอร์และตัดคำได้, ปุ่มแถบคุกกี้แบ่งครึ่งจอ, `scroll-margin-top` ให้หัวข้อไม่ถูก header บัง
+  - เทสต์ใหม่: `TestGuideListsEveryCarrier`, `TestConsentBannerShowsUntilChosen`, `TestConsentChoiceIsSavedAndRedirectsLocally`, `TestConsentRejectsCrossSitePosts`, `TestLanguageCookieLastsOnlyWithConsent` และแก้ `TestAdSlotOnlyWhenEnabledAndNeverOnTrack` ให้ต้องยินยอมก่อนมีโฆษณา
+- ปัญหาและการแก้
+  - ภาพหน้าจอมือถือรอบแรก คำไทยในชิปใช้ฟอนต์ monospace จนตัวอักษรห่าง และตาราง Excel 4 คอลัมน์แคบเกิน → ชิปคำใช้ฟอนต์ปกติ ซ่อนคอลัมน์เลขออเดอร์บนจอ ≤ 640 px
+- ผล: `gofmt -l .` ว่าง, `go vet ./...` ผ่าน, `go test -count=1 ./...` ผ่านทุกแพ็กเกจ (62 test functions), E2E ใน `../trackbatch/e2e` 16/16 (รวมสถานการณ์ cookie consent ใหม่และบิลจริง) ภาพหน้าจอ 390 px และ 1280 px ของหน้าแรก คู่มือ และ privacy ไม่ล้นแนวนอน
+
 ## ผลการทดสอบล่าสุด (2026-12-07)
 
 ```text
@@ -114,10 +129,10 @@ $ go vet ./...
 $ go test -count=1 ./...
 ok  internal/carrier, internal/config, internal/httpapi, internal/provider/seventeentrack,
     internal/provider/thailandpost, internal/ratelimit, internal/storage, internal/tracking, internal/web
-57 test functions ผ่าน 0 ล้มเหลว
+62 test functions ผ่าน 0 ล้มเหลว
 ```
 
-E2E ในเบราว์เซอร์จริง (รันจาก `../trackbatch/e2e`, build เซิร์ฟเวอร์นี้แล้วรัน 4 ชุดค่า: ไม่ตั้งค่า, ตั้งค่ากับ mock, โควตา 3, rate limit 20/นาที burst 1): **14/14 ผ่าน** รายละเอียดอยู่ใน WORK_LOG ของ `trackbatch`
+E2E ในเบราว์เซอร์จริง (รันจาก `../trackbatch/e2e`, build เซิร์ฟเวอร์นี้แล้วรัน 4 ชุดค่า: ไม่ตั้งค่า, ตั้งค่ากับ mock, โควตา 3, rate limit 20/นาที burst 1): **16/16 ผ่าน** รายละเอียดอยู่ใน WORK_LOG ของ `trackbatch`
 
 ## งานค้าง
 

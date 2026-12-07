@@ -2,13 +2,21 @@
 
 {{define "content"}}
 <section class="page-head">
-  <div class="container">
+  <div class="container narrow">
     <h1>{{.T "guide.title"}}</h1>
     <p class="lead">{{.T "guide.lead"}}</p>
+    <nav class="toc" aria-label="{{.T "guide.toc.label"}}">
+      <a href="#steps">{{.T "guide.steps.title"}}</a>
+      <a href="#carriers">{{.T "guide.carriers.title"}}</a>
+      <a href="#pdf">{{.T "guide.pdf.title"}}</a>
+      <a href="#excel">{{.T "guide.excel.title"}}</a>
+      <a href="#samples">{{.T "guide.samples.title"}}</a>
+      <a href="#help">{{.T "guide.trouble.title"}}</a>
+    </nav>
   </div>
 </section>
 
-<section class="section">
+<section class="section" id="steps">
   <div class="container narrow">
     <h2>{{.T "guide.steps.title"}}</h2>
     <ol class="numbered">
@@ -22,36 +30,81 @@
   </div>
 </section>
 
-<section class="section section-muted">
+<section class="section section-muted" id="carriers">
+  <div class="container narrow">
+    <h2>{{.T "guide.carriers.title"}}</h2>
+    <p>{{.T "guide.carriers.body"}}</p>
+    <ul class="carrier-list">
+      {{- range .Carriers}}
+      <li class="carrier-card{{if eq .Code "other"}} carrier-card-other{{end}}" data-carrier="{{.Code}}">
+        <div class="carrier-card-head">
+          <h3>{{$.T (printf "carrier.%s" .Code)}}</h3>
+          {{- if .Direct}}
+          <span class="link-badge link-direct">{{$.T "guide.carriers.link_direct"}}</span>
+          {{- else if .Search}}
+          <span class="link-badge">{{$.T "guide.carriers.link_search"}}</span>
+          {{- else}}
+          <span class="link-badge link-none">{{$.T "guide.carriers.link_none"}}</span>
+          {{- end}}
+        </div>
+        <p class="carrier-line"><span class="carrier-line-label">{{if eq .Code "other"}}{{$.T "guide.carriers.other_names"}}{{else}}{{$.T "guide.carriers.keywords"}}{{end}}</span>
+          {{- range .Keywords}} <span class="keyword">{{.}}</span>{{end}}</p>
+        {{- if .Example}}
+        <p class="carrier-line"><span class="carrier-line-label">{{$.T "guide.carriers.example"}}</span> <code>{{.Example}}</code></p>
+        {{- end}}
+        {{- if eq .Code "other"}}
+        <p class="carrier-note">{{$.T "guide.carriers.other_note"}}</p>
+        {{- end}}
+      </li>
+      {{- end}}
+    </ul>
+    <p class="hint">{{.T "guide.carriers.service_note"}}</p>
+    <p class="hint">{{.T "guide.carriers.link_note"}}</p>
+  </div>
+</section>
+
+<section class="section" id="pdf">
   <div class="container narrow">
     <h2>{{.T "guide.pdf.title"}}</h2>
     <p>{{.T "guide.pdf.body"}}</p>
-    <pre class="sample-bill" aria-label="{{.T "guide.pdf.title"}}"><span>1. TH01234ABCDE5F        FLASH</span>
-<span>2. TH05678FGHIJ1K   FLASH</span>
-<span>3. EF123456789TH             EMS</span>
-<span class="skipped">4. 8850000000001  กล่องพัสดุ 2B   10.00</span></pre>
+    <pre class="sample-bill" aria-label="{{.T "guide.pdf.title"}}"><span>1. TH01234ABCDE5F     FLASH</span>
+<span>2. EF123456789TH      EMS</span>
+<span>3. 5000000000123      KERRY</span>
+<span>4. 800000000456       J&amp;T EXPRESS</span>
+<span>5. TH0000000789A      SHOPEE EXPRESS</span>
+<span>6. 5200000000222      DHL</span>
+<span class="skipped">7. 8850000000001  กล่องพัสดุ 2B   10.00</span></pre>
+    <p>{{.T "guide.pdf.label_note"}}</p>
     <p>{{.T "guide.pdf.skip_note"}}</p>
     <p class="hint">{{.T "guide.pdf.patterns"}}</p>
+  </div>
+</section>
 
+<section class="section section-muted" id="excel">
+  <div class="container narrow">
     <h2>{{.T "guide.excel.title"}}</h2>
     <p>{{.T "guide.excel.body"}}</p>
     <div class="table-wrap">
       <table class="sample-table">
         <thead>
-          <tr><th>{{.T "guide.excel.col_no"}}</th><th>{{.T "guide.excel.col_order"}}</th><th>{{.T "guide.excel.col_tracking"}}</th><th>{{.T "guide.excel.col_carrier"}}</th></tr>
+          <tr><th class="hide-mobile">{{.T "guide.excel.col_order"}}</th><th>{{.T "guide.excel.col_tracking"}}</th><th>{{.T "guide.excel.col_carrier"}}</th><th>{{.T "guide.excel.col_result"}}</th></tr>
         </thead>
         <tbody>
-          <tr><td>1</td><td>A-1001</td><td>TH01234ABCDE5F</td><td>Flash</td></tr>
-          <tr><td>2</td><td>A-1002</td><td>EF123456789TH</td><td>EMS</td></tr>
-          <tr><td>3</td><td>A-1003</td><td>TH05678FGHIJ1K</td><td>Flash Express</td></tr>
+          <tr><td class="hide-mobile">A-1001</td><td><code>TH01234ABCDE5F</code></td><td>Flash</td><td>{{.T "carrier.flash"}}</td></tr>
+          <tr><td class="hide-mobile">A-1002</td><td><code>EF123456789TH</code></td><td>EMS</td><td>{{.T "carrier.thailandpost"}}</td></tr>
+          <tr><td class="hide-mobile">A-1003</td><td><code>5000000000123</code></td><td>Kerry Express</td><td>{{.T "carrier.kex"}}</td></tr>
+          <tr><td class="hide-mobile">A-1004</td><td><code>800000000456</code></td><td>J&amp;T</td><td>{{.T "carrier.jt"}}</td></tr>
+          <tr><td class="hide-mobile">A-1005</td><td><code>TH0000000789A</code></td><td>Shopee Express</td><td>{{.T "carrier.spx"}}</td></tr>
+          <tr><td class="hide-mobile">A-1006</td><td><code>5200000000222</code></td><td class="muted">{{.T "guide.excel.blank"}}</td><td>{{.T "guide.excel.detect"}}</td></tr>
         </tbody>
       </table>
     </div>
+    <p>{{.T "guide.excel.carrier_note"}}</p>
     <p class="hint">{{.T "guide.excel.export_note"}}</p>
   </div>
 </section>
 
-<section class="section">
+<section class="section" id="samples">
   <div class="container narrow">
     <h2>{{.T "guide.samples.title"}}</h2>
     <p>{{.T "guide.samples.body"}}</p>
@@ -64,13 +117,16 @@
 
 {{template "ad" .}}
 
-<section class="section section-muted">
+<section class="section section-muted" id="help">
   <div class="container narrow">
     <h2>{{.T "guide.trouble.title"}}</h2>
     <div class="faq">
       <details><summary>{{.T "guide.trouble.q1"}}</summary><p>{{.T "guide.trouble.a1"}}</p></details>
       <details><summary>{{.T "guide.trouble.q2"}}</summary><p>{{.T "guide.trouble.a2"}}</p></details>
       <details><summary>{{.T "guide.trouble.q3"}}</summary><p>{{.T "guide.trouble.a3"}}</p></details>
+      <details><summary>{{.T "guide.trouble.q9"}}</summary><p>{{.T "guide.trouble.a9"}}</p></details>
+      <details><summary>{{.T "guide.trouble.q10"}}</summary><p>{{.T "guide.trouble.a10"}}</p></details>
+      <details><summary>{{.T "guide.trouble.q11"}}</summary><p>{{.T "guide.trouble.a11"}}</p></details>
       <details><summary>{{.T "guide.trouble.q4"}}</summary><p>{{.T "guide.trouble.a4"}}</p></details>
       <details><summary>{{.T "guide.trouble.q5"}}</summary><p>{{.T "guide.trouble.a5"}}</p></details>
       <details><summary>{{.T "guide.trouble.q6"}}</summary><p>{{.T "guide.trouble.a6"}}</p></details>
