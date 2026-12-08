@@ -60,6 +60,7 @@ var registry = []Carrier{
 		OfficialDomain:    "th.kex-express.com",
 		OfficialSearchURL: "https://th.kex-express.com/th/track/",
 		numberPattern:     genericNumber,
+		directURLTemplate: "https://th.kex-express.com/th/track/?track=" + numberPlaceholder,
 	},
 	{
 		Code:              JT,
@@ -67,6 +68,7 @@ var registry = []Carrier{
 		OfficialDomain:    "www.jtexpress.co.th",
 		OfficialSearchURL: "https://www.jtexpress.co.th/service/track",
 		numberPattern:     genericNumber,
+		directURLTemplate: "https://www.jtexpress.co.th/service/track?waybillNo=" + numberPlaceholder,
 	},
 	{
 		Code:              SPX,
@@ -74,6 +76,7 @@ var registry = []Carrier{
 		OfficialDomain:    "spx.co.th",
 		OfficialSearchURL: "https://spx.co.th/track",
 		numberPattern:     genericNumber,
+		directURLTemplate: "https://spx.co.th/track?" + numberPlaceholder,
 	},
 	{
 		Code:              LEX,
@@ -81,6 +84,7 @@ var registry = []Carrier{
 		OfficialDomain:    "lex.th",
 		OfficialSearchURL: "https://lex.th/tracking",
 		numberPattern:     genericNumber,
+		directURLTemplate: "https://lex.th/tracking?references=" + numberPlaceholder,
 	},
 	{
 		Code:              NinjaVan,
@@ -88,6 +92,7 @@ var registry = []Carrier{
 		OfficialDomain:    "www.ninjavan.co",
 		OfficialSearchURL: "https://www.ninjavan.co/th-th/tracking",
 		numberPattern:     genericNumber,
+		directURLTemplate: "https://www.ninjavan.co/th-th/tracking?id=" + numberPlaceholder,
 	},
 	{
 		Code:              Best,
@@ -95,6 +100,7 @@ var registry = []Carrier{
 		OfficialDomain:    "www.best-inc.co.th",
 		OfficialSearchURL: "https://www.best-inc.co.th/track",
 		numberPattern:     genericNumber,
+		directURLTemplate: "https://www.best-inc.co.th/track?bills=" + numberPlaceholder,
 	},
 	{
 		Code:              Nim,
@@ -102,6 +108,7 @@ var registry = []Carrier{
 		OfficialDomain:    "www.nimexpress.com",
 		OfficialSearchURL: "https://www.nimexpress.com/web/p/tracking",
 		numberPattern:     genericNumber,
+		directURLTemplate: "https://www.nimexpress.com/web/p/tracking?h_i=" + numberPlaceholder,
 	},
 	{
 		Code:          Other,

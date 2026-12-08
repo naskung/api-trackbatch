@@ -75,12 +75,21 @@ func TestOfficialLinksStayOnOfficialDomains(t *testing.T) {
 	}
 }
 
-func TestOnlyVerifiedCarriersHaveDirectLinks(t *testing.T) {
+func TestDirectLinksUseTheVerifiedFormats(t *testing.T) {
+	want := map[Code]string{
+		ThailandPost: "https://track.thailandpost.co.th/?trackNumber=SYN00000001",
+		Flash:        "https://www.flashexpress.co.th/fle/tracking?se=SYN00000001",
+		KEX:          "https://th.kex-express.com/th/track/?track=SYN00000001",
+		JT:           "https://www.jtexpress.co.th/service/track?waybillNo=SYN00000001",
+		SPX:          "https://spx.co.th/track?SYN00000001",
+		LEX:          "https://lex.th/tracking?references=SYN00000001",
+		NinjaVan:     "https://www.ninjavan.co/th-th/tracking?id=SYN00000001",
+		Best:         "https://www.best-inc.co.th/track?bills=SYN00000001",
+		Nim:          "https://www.nimexpress.com/web/p/tracking?h_i=SYN00000001",
+	}
 	for _, c := range All() {
-		hasLink := c.DirectURLTemplate() != ""
-		verified := c.Code == Flash || c.Code == ThailandPost
-		if hasLink != verified {
-			t.Errorf("%s: direct link present = %v, verified = %v", c.Code, hasLink, verified)
+		if got := c.DirectTrackingURL("SYN00000001"); got != want[c.Code] {
+			t.Errorf("%s: direct link %q, want %q", c.Code, got, want[c.Code])
 		}
 	}
 }

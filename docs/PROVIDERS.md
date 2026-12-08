@@ -93,20 +93,26 @@
 
 ## ลิงก์ไปเว็บขนส่ง
 
-แอปเปิดลิงก์ตรงพร้อมเลขพัสดุเฉพาะรูปแบบที่ตรวจจากโค้ดหน้าเว็บทางการของขนส่งแล้ว ขนส่งอื่นมีแค่หน้าค้นหาทางการ (เปิดหน้าได้จริงเมื่อ 7 ธันวาคม 2569) ส่วนรูปแบบลิงก์ตรงพร้อมเลข **ยังไม่ได้ยืนยัน** จึงยังไม่ใส่
+แอปเปิดลิงก์ตรงพร้อมเลขพัสดุเฉพาะรูปแบบที่ยืนยันจากเว็บทางการของขนส่งแล้ว Flash และไปรษณีย์ไทยยืนยันเมื่อ 7 ธันวาคม 2569 จากโค้ดหน้าเว็บ ขนส่งอื่นยืนยันเมื่อ 8 ธันวาคม 2569 สองทาง: อ่านโค้ดหน้าเว็บว่าอ่านพารามิเตอร์ไหนจาก URL และเปิดลิงก์ด้วยเลขสมมติใน Chrome แล้วดูว่าช่องค้นหามีเลข หรือหน้าเว็บเรียก API ค้นหาด้วยเลขนั้นเอง
 
-| ขนส่ง | ลิงก์ตรง | หน้าค้นหาทางการ |
-| --- | --- | --- |
-| Flash Express | `https://www.flashexpress.co.th/fle/tracking?se=<เลข>` **ยืนยันแล้ว** | `https://www.flashexpress.co.th/fle/tracking` |
-| ไปรษณีย์ไทย | `https://track.thailandpost.co.th/?trackNumber=<เลข>` **ยืนยันแล้ว** | `https://track.thailandpost.co.th/` |
-| KEX Express (Kerry) | ไม่มี | `https://th.kex-express.com/th/track/` (โดเมนเดิม th.kerryexpress.com เปิดไม่ได้) |
-| J&T Express | ไม่มี | `https://www.jtexpress.co.th/service/track` |
-| Shopee Express (SPX) | ไม่มี | `https://spx.co.th/track` |
-| Lazada Express (LEX) | ไม่มี | `https://lex.th/tracking` |
-| Ninja Van | ไม่มี | `https://www.ninjavan.co/th-th/tracking` |
-| BEST Express | ไม่มี | `https://www.best-inc.co.th/track` |
-| Nim Express | ไม่มี | `https://www.nimexpress.com/web/p/tracking` |
-| ให้ระบบหาขนส่ง (`other`) | ไม่มี | ไม่มี (หลังเช็กแล้วถ้า 17TRACK หาขนส่งเจอ แอปใช้ลิงก์ของขนส่งนั้น) |
+| ขนส่ง | ลิงก์ตรง | หลักฐาน | เปิดแล้วเห็นอะไร |
+| --- | --- | --- | --- |
+| ไปรษณีย์ไทย | `https://track.thailandpost.co.th/?trackNumber=<เลข>` | โค้ดหน้าเว็บ | ผลของเลขนั้น |
+| Flash Express | `https://www.flashexpress.co.th/fle/tracking?se=<เลข>` | โค้ดหน้าเว็บ | ผลของเลขนั้น |
+| KEX Express (Kerry) | `https://th.kex-express.com/th/track/?track=<เลข>` | ช่องค้นหามีเลข | ต้องกด "ติดตาม" อีกครั้ง |
+| J&T Express | `https://www.jtexpress.co.th/service/track?waybillNo=<เลข>` | โค้ด `$route.query.waybillNo` และหน้าเรียก `querySubOrderNo` ด้วยเลขนั้น | ค้นให้เอง อาจมีให้เลื่อนภาพยืนยันว่าไม่ใช่บอท |
+| Shopee Express (SPX) | `https://spx.co.th/track?<เลข>` (ไม่มีชื่อพารามิเตอร์) | หน้าเรียก `get_order_info?spx_tn=` ด้วยเลขนั้น | ผลของเลขนั้น |
+| Lazada Express (LEX) | `https://lex.th/tracking?references=<เลข>` | โค้ดอ่าน `references` (คั่นด้วย `,`) และเขียน URL รูปแบบนี้เองหลังค้นหา หน้าเรียก `/api/search_packages` | ผลของเลขนั้น |
+| Ninja Van | `https://www.ninjavan.co/th-th/tracking?id=<เลข>` | ช่องค้นหามีเลขและหน้าแสดงผลค้นหา | ผลของเลขนั้น |
+| BEST Express | `https://www.best-inc.co.th/track?bills=<เลข>` | โค้ดอ่าน `query.bills \|\| query.waybill` (คั่นด้วย `,`) และหน้าเรียก `expresslistinfo` ด้วยเลขนั้น | ผลของเลขนั้น (Chrome แบบ headless แสดงหน้าว่าง แต่คำขอค้นหาถูกส่ง) |
+| Nim Express | `https://www.nimexpress.com/web/p/tracking?h_i=<เลข>` | ฟอร์มค้นหาบนหัวเว็บเป็น `GET` ชื่อช่อง `h_i` | ผลของเลขนั้น |
+| ให้ระบบหาขนส่ง (`other`) | ไม่มี | | หลังเช็กแล้วถ้า 17TRACK หาขนส่งเจอ แอปใช้ลิงก์ของขนส่งนั้น |
+
+รูปแบบที่ลองแล้วใช้ไม่ได้ (8 ธันวาคม 2569): KEX `?tracking=`, `?id=`; J&T `?billcode=`, `?billcodes=`, `?waybill=`, `?keyword=`; LEX `?trackingNumber=`, `?trackingNo=`, `?tracking_no=`, `?number=`, `?no=`, `?id=`; Ninja Van `?tracking_id=`, `?trackingId=`; BEST `?billCode=`, `?bill=`; Nim `?i=`, `?id=`, `?tracking=`, `?no=` ถ้าเว็บขนส่งเปลี่ยน ลิงก์จะยังเปิดหน้าค้นหาได้แต่ไม่มีเลข ให้ตรวจซ้ำด้วยวิธีเดียวกันแล้วแก้ทั้ง `carrier.go` และ `carrier_catalog.dart`
+
+LEX, BEST และ Nim รับหลายเลขคั่นด้วย `,` ในลิงก์เดียว (BEST และ Nim สูงสุด 20 เลข) ยังไม่ได้ใช้ในแอป
+
+หน้าค้นหาทางการ (ใช้เมื่อเลขไม่ตรงรูปแบบของขนส่ง): ไปรษณีย์ไทย `https://track.thailandpost.co.th/`, Flash `https://www.flashexpress.co.th/fle/tracking`, KEX `https://th.kex-express.com/th/track/` (โดเมนเดิม th.kerryexpress.com เปิดไม่ได้), J&T `https://www.jtexpress.co.th/service/track`, SPX `https://spx.co.th/track`, LEX `https://lex.th/tracking`, Ninja Van `https://www.ninjavan.co/th-th/tracking`, BEST `https://www.best-inc.co.th/track`, Nim `https://www.nimexpress.com/web/p/tracking`
 
 แอปสร้างลิงก์ตรงเมื่อเลขตรงรูปแบบของขนส่งนั้น และโดเมนตรงกับโดเมนทางการที่ใช้ https เท่านั้น ถ้าไม่ตรงจะให้ผู้ใช้คัดลอกเลขแล้วเปิดหน้าค้นหาทางการแทน
 
