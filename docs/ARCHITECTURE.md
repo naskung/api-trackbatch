@@ -27,7 +27,7 @@
 | `internal/shipment` | รหัสสถานะกลาง รหัสข้อผิดพลาด และโครง `Report`/`Event` |
 | `internal/provider` | interface `Provider`, `Router` (ขนส่ง → ผู้ให้บริการ) และ `provider.Error` |
 | `internal/provider/thailandpost` | client ของ API ไปรษณีย์ไทย |
-| `internal/provider/seventeentrack` | client ของ 17TRACK v2.4 ใช้กับทุกขนส่งยกเว้นไปรษณีย์ไทย สำหรับ `other` ให้ 17TRACK หาขนส่งเองแล้วตอบ `detectedCarrier` |
+| `internal/provider/seventeentrack` | client ของ 17TRACK v2.4 ใช้กับทุกขนส่งยกเว้นไปรษณีย์ไทย สำหรับ `other` ให้ 17TRACK หาขนส่งเองแล้วตอบ `detectedCarrier` เป็นผู้ให้บริการแบบคิดเงินต่อเลข (`Metered`) |
 | `internal/storage` | SQLite: migration, แคช, โควตา, salt |
 | `internal/tracking` | `Service.Check` รวมตรรกะแคช โควตา ตัดเลขซ้ำ และแบ่งชุด |
 | `internal/ratelimit` | token bucket ต่อผู้ใช้ในหน่วยความจำ |
@@ -45,12 +45,15 @@
    2. ตัดเลขซ้ำด้วยคีย์ `(carrier, number)`
    3. อ่านแคช รายการที่ยังไม่หมดอายุตอบจากแคช (`cached: true`) และไม่นับโควตา
    4. เลขที่ไม่อยู่ในแคช "จอง" ใน `inflight` ถ้ามีคำขออื่นกำลังถามเลขเดียวกันอยู่ จะรอผลของคำขอนั้นแทนการถามซ้ำ
-   5. จองโควตาในธุรกรรมเดียว ทั้งโควตารวม (`global`) และรายผู้ใช้ (`client:<id>`) วันนับตามเวลาไทย ได้เท่าที่เหลือน้อยที่สุดของทั้งสองแบบ ส่วนที่ไม่ได้โควตาตอบ `quota_exceeded`
+   5. แยกเลขเป็นสองกลุ่มตามผู้ให้บริการ: ฟรี และคิดเงินต่อเลข (`provider.IsMetered`) แล้วจองโควตาแต่ละกลุ่มในธุรกรรมเดียว วันนับตามเวลาไทย
+      - กลุ่มฟรีจองโควตารวม (`global`) และรายผู้ใช้ (`client:<id>`)
+      - กลุ่มคิดเงินจองสองอย่างนั้นบวกส่วนของวันนี้จากงบรายเดือน (`metered`) และเพดานรายผู้ใช้ (`client:<id>:metered`) ส่วนของวันนี้ = ปัดขึ้น((`METERED_MONTHLY_LOOKUP_LIMIT` − ยอด `metered` ตั้งแต่วันที่ 1 ถึงเมื่อวาน) ÷ จำนวนวันที่เหลือของเดือนรวมวันนี้) วันที่ใช้น้อยจึงยกยอดไปวันถัดไปเอง และวันสุดท้ายใช้ที่เหลือได้ทั้งหมด รวมทั้งเดือนไม่เกินงบ
+      - ได้เท่าที่เหลือน้อยที่สุดของทุกเพดาน ส่วนที่ไม่ได้โควตาตอบ `quota_exceeded`
    6. แบ่งเลขเป็นชุดตามขนส่งและ `MaxBatchSize` ของผู้ให้บริการ แล้วถามทุกชุดพร้อมกัน แต่ละชุดมีเวลา `PROVIDER_TIMEOUT`
    7. ผลที่ได้บันทึกลงแคชพร้อมอายุตามสถานะ (`CACHE_TTL_DELIVERED` สำหรับ delivered, `CACHE_TTL_NOT_FOUND` สำหรับ not_found, นอกนั้น `CACHE_TTL`)
-   8. ถ้าทั้งชุดล้มเหลว หรือผู้ให้บริการไม่ตอบเลขใด ระบบคืนโควตาส่วนนั้น
+   8. ถ้าทั้งชุดล้มเหลว หรือผู้ให้บริการไม่ตอบเลขใด ระบบคืนโควตาส่วนนั้นทุก scope เลขที่ผู้ให้บริการแบบคิดเงินบอกว่าไม่ได้คิดเงิน (`Outcome.Uncharged`) คืนเฉพาะ `metered` และ `client:<id>:metered`
    9. กระจายผลกลับไปทุกตำแหน่งในคำขอตามลำดับเดิม
-5. แนบโควตาปัจจุบันแล้วตอบ 200
+5. แนบโควตาปัจจุบัน (รวม `quota.metered.available` = จำนวนที่ผู้ใช้คนนี้เช็กขนส่งที่คิดเงินได้อีก) แล้วตอบ 200
 
 ## ผู้ให้บริการ
 
@@ -63,6 +66,8 @@ type Provider interface {
 ```
 
 - `Track` คืน error เมื่อทั้งชุดล้มเหลว (ใช้ `provider.Fail(code, err)` เพื่อบอกรหัส) และคืน `Outcome` รายเลขเมื่อบางเลขสำเร็จ
+- ผู้ให้บริการที่คิดเงินต่อเลขเพิ่มเมธอด `Metered() bool` ที่คืน `true` (interface `provider.Metered`) แล้วตั้ง `Outcome.Uncharged = true` ให้เลขที่ไม่ถูกคิดเงิน ค่าเริ่มต้น `false` แปลว่าคิดเงิน จึงลืมตั้งแล้วนับเกินแทนการนับขาด
+- `Router.Metered(code)` บอกว่าขนส่งนั้นใช้ผู้ให้บริการที่คิดเงิน `Service.CarrierConfigured` ถือว่าขนส่งที่คิดเงินปิดอยู่เมื่อ `METERED_MONTHLY_LOOKUP_LIMIT=0` และ `/api/meta` ส่ง `metered: true` ให้ขนส่งเหล่านี้
 - `main.buildRouter` สร้าง client เฉพาะเมื่อมีคีย์ แล้วผูกกับขนส่งตาม `TRACKING_PROVIDER_*` ขนส่งที่ไม่มีผู้ให้บริการได้ `not_configured`
 - client ต้องไม่ใส่ข้อความจากผู้ให้บริการหรือเลขพัสดุลงใน error เพราะ error ถูกเขียนลง log
 - รายละเอียดของแต่ละเจ้าอยู่ใน [PROVIDERS.md](PROVIDERS.md)
@@ -71,10 +76,10 @@ type Provider interface {
 
 - `storage.Open` สร้างโฟลเดอร์ เปิด SQLite แบบ WAL ใช้ connection เดียว (`SetMaxOpenConns(1)`) และรัน migration ที่ยังไม่เคยรัน
 - `tracking_cache` คีย์หลัก `(carrier, tracking_number)` เก็บ `report_json` (สถานะ ข้อความ และเหตุการณ์) กับเวลา `fetched_at`, `expires_at`
-- `quota_usage` คีย์หลัก `(day, scope)` นับเฉพาะการถามผู้ให้บริการจริง
+- `quota_usage` คีย์หลัก `(day, scope)` นับเฉพาะการถามผู้ให้บริการจริง scope ได้แก่ `global`, `metered`, `client:<id>`, `client:<id>:metered` ยอดของเดือนได้จาก `QuotaUsedBetween` (ผลรวมแถวรายวัน) จึงไม่มีแถวรายเดือน
 - `app_settings.client_hash_salt` สุ่มครั้งแรกที่เปิดเซิร์ฟเวอร์ ใช้แฮช IP
 - `daily_visitors` (migration 2) คีย์หลัก `day` (วันที่ตามเวลาไทย) เก็บแค่จำนวนผู้เข้าชมไม่ซ้ำของวันนั้น ไม่มี IP หรือค่าแฮช `purgeLoop` ไม่ลบตารางนี้ เพราะยอดสะสมคือผลรวมทุกแถว
-- `cmd/server.purgeLoop` ลบแคชที่หมดอายุและโควตาที่เก่ากว่า 7 วัน ตอนเริ่มและทุกชั่วโมง
+- `cmd/server.purgeLoop` ลบแคชที่หมดอายุ โควตารายผู้ใช้ (`client:%`) ที่เก่ากว่า 7 วัน และโควตารวมทั้งเว็บที่เก่ากว่า 40 วัน (ต้องเกินหนึ่งเดือนเพื่อรวมยอดของเดือน) ตอนเริ่มและทุกชั่วโมง
 - เพิ่มตารางหรือคอลัมน์ใหม่ด้วยการต่อท้าย `migrations` ใน `internal/storage/migrations.go` (ห้ามแก้ migration ที่มีอยู่)
 
 ## เว็บไซต์ (`internal/web`)
@@ -104,6 +109,6 @@ type Provider interface {
 | header อื่น | `X-Content-Type-Options: nosniff`, `Permissions-Policy`, `X-Frame-Options: DENY`, `Referrer-Policy` (`no-referrer` สำหรับ API และแอป) |
 | log | `method`, `path`, `status`, `duration_ms` เท่านั้น ไม่มี query string, body หรือเลขพัสดุ |
 | ข้อมูลส่วนตัวจากผู้ให้บริการ | ไม่เก็บ `receiver_name`, `signature` |
-| IP | เก็บเป็นค่าแฮชผสม salt ในตารางโควตา 7 วัน |
+| IP | เก็บเป็นค่าแฮชผสม salt ในตารางโควตา 7 วัน ยอดรวมทั้งเว็บที่เก็บ 40 วันไม่มีค่าแฮช |
 | ตัวนับผู้เข้าชม | `visitors.Counter` แปลง IP เป็น HMAC-SHA256 ด้วย salt สุ่มที่อยู่ในหน่วยความจำและเปลี่ยนทุกวัน (เวลาไทย) ตอนขึ้นวันใหม่ล้าง salt และรายการแฮชทั้งหมด จำกัดไว้ 200,000 รายการต่อวัน เกินแล้วไม่นับคนใหม่ ฐานข้อมูลเก็บแค่จำนวนต่อวัน รีสตาร์ตกลางวันทำให้คนที่เข้ามาแล้วในวันนั้นถูกนับซ้ำได้ คนที่ใช้ IP เดียวกันนับเป็นคนเดียว `POST /api/presence` ไม่อ่าน body และห่อด้วย `http.CrossOriginProtection` หน้าเว็บส่งสัญญาณจาก `static/site.js` (เฉพาะตอน `visibilityState` ไม่ใช่ `hidden`) แอปส่งจาก `PresenceReporter` |
 | ขนาดคำขอ | จำกัด body, จำนวนรายการ และความยาวฟิลด์ |

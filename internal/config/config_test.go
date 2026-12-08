@@ -29,6 +29,32 @@ func TestLoadDefaults(t *testing.T) {
 	if _, ok := cfg.Ads.UnitFor("home"); ok {
 		t.Fatal("ads must be off by default")
 	}
+	if cfg.MeteredMonthlyLimit != 200 || cfg.MeteredClientDailyLimit != 20 {
+		t.Fatalf("metered limits = %d/month, %d/client/day", cfg.MeteredMonthlyLimit, cfg.MeteredClientDailyLimit)
+	}
+}
+
+func TestMeteredLimits(t *testing.T) {
+	cfg, err := Load(lookupFrom(map[string]string{
+		"METERED_MONTHLY_LOOKUP_LIMIT":      "0",
+		"METERED_CLIENT_DAILY_LOOKUP_LIMIT": "5",
+	}))
+	if err != nil {
+		t.Fatalf("load: %v", err)
+	}
+	if cfg.MeteredMonthlyLimit != 0 || cfg.MeteredClientDailyLimit != 5 {
+		t.Fatalf("metered limits = %d/month, %d/client/day", cfg.MeteredMonthlyLimit, cfg.MeteredClientDailyLimit)
+	}
+
+	_, err = Load(lookupFrom(map[string]string{
+		"METERED_MONTHLY_LOOKUP_LIMIT":      "-1",
+		"METERED_CLIENT_DAILY_LOOKUP_LIMIT": "-2",
+	}))
+	for _, want := range []string{"METERED_MONTHLY_LOOKUP_LIMIT", "METERED_CLIENT_DAILY_LOOKUP_LIMIT"} {
+		if err == nil || !strings.Contains(err.Error(), want) {
+			t.Errorf("negative %s should be rejected, got %v", want, err)
+		}
+	}
 }
 
 func TestLoadRejectsInvalidValues(t *testing.T) {

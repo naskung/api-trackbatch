@@ -44,10 +44,35 @@ type resultBody struct {
 }
 
 type quotaBody struct {
-	DailyLimit      int `json:"dailyLimit"`
+	DailyLimit      int               `json:"dailyLimit"`
+	UsedToday       int               `json:"usedToday"`
+	ClientLimit     int               `json:"clientLimit"`
+	ClientUsedToday int               `json:"clientUsedToday"`
+	Metered         *meteredQuotaBody `json:"metered,omitempty"`
+}
+
+type meteredQuotaBody struct {
+	MonthlyLimit    int `json:"monthlyLimit"`
+	UsedThisMonth   int `json:"usedThisMonth"`
+	TodayLimit      int `json:"todayLimit"`
 	UsedToday       int `json:"usedToday"`
 	ClientLimit     int `json:"clientLimit"`
 	ClientUsedToday int `json:"clientUsedToday"`
+	Available       int `json:"available"`
+}
+
+func toQuotaBody(quota tracking.QuotaInfo) quotaBody {
+	body := quotaBody{
+		DailyLimit:      quota.DailyLimit,
+		UsedToday:       quota.UsedToday,
+		ClientLimit:     quota.ClientLimit,
+		ClientUsedToday: quota.ClientUsedToday,
+	}
+	if m := quota.Metered; m != nil {
+		metered := meteredQuotaBody(*m)
+		body.Metered = &metered
+	}
+	return body
 }
 
 func (s *Server) handleCheck(w http.ResponseWriter, r *http.Request) {
@@ -114,7 +139,7 @@ func (s *Server) handleCheck(w http.ResponseWriter, r *http.Request) {
 		body.Results[i] = toResultBody(result)
 	}
 	if quota, err := s.tracking.Quota(r.Context(), clientID); err == nil {
-		body.Quota = quotaBody(quota)
+		body.Quota = toQuotaBody(quota)
 	}
 	writeJSON(w, http.StatusOK, body)
 }
@@ -158,6 +183,7 @@ type carrierBody struct {
 	Code              string `json:"code"`
 	Name              string `json:"name"`
 	TrackingAvailable bool   `json:"trackingAvailable"`
+	Metered           bool   `json:"metered"`
 	OfficialDomain    string `json:"officialDomain,omitempty"`
 	OfficialSearchURL string `json:"officialSearchUrl,omitempty"`
 	DirectURLTemplate string `json:"directUrlTemplate,omitempty"`
@@ -172,13 +198,14 @@ func (s *Server) handleMeta(w http.ResponseWriter, r *http.Request) {
 			Code:              string(c.Code),
 			Name:              c.Name,
 			TrackingAvailable: available,
+			Metered:           s.tracking.CarrierMetered(c.Code),
 			OfficialDomain:    c.OfficialDomain,
 			OfficialSearchURL: c.OfficialSearchURL,
 			DirectURLTemplate: c.DirectURLTemplate(),
 		})
 	}
 	if quota, err := s.tracking.Quota(r.Context(), s.clientID(r)); err == nil {
-		body.Quota = quotaBody(quota)
+		body.Quota = toQuotaBody(quota)
 	}
 	writeJSON(w, http.StatusOK, body)
 }

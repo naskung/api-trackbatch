@@ -100,6 +100,7 @@ func New(cfg Config) *Client {
 
 func (c *Client) Name() string      { return "17track" }
 func (c *Client) MaxBatchSize() int { return maxBatchSize }
+func (c *Client) Metered() bool     { return true }
 
 func SupportsCarrier(code carrier.Code) bool {
 	_, ok := carrierKeys[code]
@@ -176,10 +177,11 @@ func (c *Client) Track(ctx context.Context, code carrier.Code, numbers []string)
 		return nil, err
 	}
 	if len(pending) == 0 {
-		return out, nil
+		return markUncharged(out, nil), nil
 	}
 
-	if err := c.register(ctx, pending, out); err != nil {
+	charged, err := c.register(ctx, pending, out)
+	if err != nil {
 		return nil, err
 	}
 	pending = withoutResolved(pending, out)
@@ -198,7 +200,15 @@ func (c *Client) Track(ctx context.Context, code carrier.Code, numbers []string)
 			out[ref.Number] = shipment.Failed(shipment.ErrProviderPending)
 		}
 	}
-	return out, nil
+	return markUncharged(out, charged), nil
+}
+
+func markUncharged(out map[string]shipment.Outcome, charged map[string]bool) map[string]shipment.Outcome {
+	for number, outcome := range out {
+		outcome.Uncharged = !charged[number]
+		out[number] = outcome
+	}
+	return out
 }
 
 func (c *Client) collect(ctx context.Context, refs []numberRef, out map[string]shipment.Outcome, detect bool) ([]numberRef, error) {
@@ -237,10 +247,14 @@ func (c *Client) collect(ctx context.Context, refs []numberRef, out map[string]s
 	return pending, nil
 }
 
-func (c *Client) register(ctx context.Context, refs []numberRef, out map[string]shipment.Outcome) error {
+func (c *Client) register(ctx context.Context, refs []numberRef, out map[string]shipment.Outcome) (map[string]bool, error) {
 	var env envelope
 	if err := c.post(ctx, "/register", refs, &env); err != nil {
-		return err
+		return nil, err
+	}
+	charged := make(map[string]bool, len(env.Data.Accepted))
+	for _, item := range env.Data.Accepted {
+		charged[item.Number] = true
 	}
 	for _, item := range env.Data.Rejected {
 		if item.Error.Code == codeAlreadyRegistered {
@@ -248,7 +262,7 @@ func (c *Client) register(ctx context.Context, refs []numberRef, out map[string]
 		}
 		out[item.Number] = shipment.Failed(rejectionCode(item.Error))
 	}
-	return nil
+	return charged, nil
 }
 
 func withoutResolved(refs []numberRef, out map[string]shipment.Outcome) []numberRef {

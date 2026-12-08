@@ -196,6 +196,22 @@
 - ผล: `gofmt -l .` ว่าง, `go vet ./...` ผ่าน, `go test -count=1 ./...` ผ่านทุกแพ็กเกจ
 - ข้อจำกัด: ลิงก์ขึ้นกับเว็บของขนส่ง ถ้าเขาเปลี่ยน ลิงก์จะเปิดหน้าค้นหาโดยไม่มีเลข ต้องตรวจซ้ำเป็นระยะ
 
+## 22. เช็กขนส่งเอกชนในเว็บแบบเลือกเอง พร้อมงบรายเดือน
+
+- ที่มา: ผู้ใช้ต้องการให้เว็บใช้ฟรีได้โดยไม่ขาดทุนและไม่ต้องมีระบบสมาชิก แต่บางคนอยากเช็กขนส่งเอกชนในเว็บเลย จึงให้ผู้ใช้เลือกเอง: "เช็กสถานะทั้งหมด" เช็กเฉพาะไปรษณีย์ไทย (API ฟรี) ขนส่งเอกชนกด "เปิดเว็บขนส่ง" หรือ "เช็กในเว็บ" ทีละรายการหรือทั้งหมดตามโควตาที่เหลือ ผู้ใช้ถามว่าโควตาเป็นรายเดือนไหม: 17TRACK ขายเป็นแพ็กจำนวนเลข จึงให้เจ้าของเว็บตั้งงบเป็นรายเดือนแล้วระบบแบ่งเป็นรายวัน
+- ทำ
+  - `provider.Metered` (interface เสริม) และ `Router.Metered`/`AnyMetered` client 17TRACK คืน `Metered() = true`
+  - `shipment.Outcome.Uncharged`: 17TRACK ตั้งให้เลขที่ไม่ได้ลงทะเบียนใหม่ (เจอตั้งแต่ `gettrackinfo` แรก ตอบว่าลงทะเบียนแล้ว หรือถูกปฏิเสธก่อนลงทะเบียน) เลขที่ `/register` รับถือว่าคิดเงิน ค่าเริ่มต้นจึงนับเกินแทนการนับขาด
+  - `tracking.Service`: แยกจองโควตากลุ่มฟรีกับกลุ่มคิดเงิน กลุ่มคิดเงินจองเพิ่ม `metered` (ส่วนของวันนี้ = ปัดขึ้น(งบที่เหลือของเดือน ÷ วันที่เหลือรวมวันนี้)) และ `client:<id>:metered` คืนเฉพาะสอง scope นี้ให้เลขที่ `Uncharged` `Quota` ส่ง `Metered{MonthlyLimit, UsedThisMonth, TodayLimit, UsedToday, ClientLimit, ClientUsedToday, Available}` `CarrierConfigured` ปิดขนส่งที่คิดเงินเมื่องบเป็น 0
+  - storage: `QuotaUsedBetween` รวมยอดรายวันของเดือน (ไม่มีแถวรายเดือน เพราะ `PurgeExpired` ลบตามการเทียบสตริงของวันที่ และคีย์อย่าง `2026-12` จะถูกลบกลางเดือน) `PurgeExpired(ctx, keepClientQuotaFromDay, keepQuotaFromDay)` ลบแถวรายผู้ใช้หลัง 7 วัน และยอดรวมทั้งเว็บหลัง 40 วัน
+  - API: `carriers[].metered` และ `quota.metered` ทั้งใน `/api/meta` และคำตอบของ `/api/tracking/check` คำขอยังมีแค่ `carrier` กับ `trackingNumber`
+  - config: `METERED_MONTHLY_LOOKUP_LIMIT` (200) และ `METERED_CLIENT_DAILY_LOOKUP_LIMIT` (20) พร้อมตรวจค่าติดลบ
+  - หน้าเว็บ: แก้ `privacy.quota.body` (ระยะเก็บ 7/40 วัน), `privacy.providers.body` (ส่ง 17TRACK เฉพาะเลขที่กด "เช็กในเว็บ" และปุ่มเปิดเว็บขนส่งไม่ผ่านเซิร์ฟเวอร์เรา), `privacy.updated`, `guide.step4`, `guide.carriers.service_note`, `guide.trouble.a7` ทั้งสามภาษา
+- ไฟล์: `internal/{config,provider,provider/seventeentrack,shipment,storage,tracking,httpapi}` พร้อมเทสต์, `cmd/server/main.go`, `internal/web/locales/*.json`, `.env.example`, `README.md`, `docs/ARCHITECTURE.md`, `docs/PROVIDERS.md`
+- เทสต์ใหม่: `TestMeteredLimits`, `TestQuotaUsedBetweenSumsDaysAndPurgeKeepsTotalsLonger`, `TestOnlyNumbersAcceptedByRegisterAreCharged` (+ ตรวจ `Uncharged` ในเทสต์ 17TRACK เดิม), `TestMeteredBudgetIsSpreadOverTheDaysLeftInTheMonth` (งบ 72 ใช้ไป 24 เหลือ 24 วัน = วันละ 2 และวันสุดท้ายได้ทั้งหมด), `TestMeteredClientLimitLeavesFreeCarriersAlone`, `TestUnchargedLookupsGiveMeteredQuotaBack`, `TestMeteredProviderFailureReleasesEveryScope`, `TestMeteredCarriersAreOffWithoutAMonthlyBudget`, `TestMetaAndCheckReportMeteredCarriersAndQuota`
+- E2E: mock 17TRACK จำว่าเลขไหนลงทะเบียนแล้ว (เดิมตอบทุกเลขเหมือนลงทะเบียนแล้ว ทำให้ทุกเลขเป็น `Uncharged` และโควตาไม่ลด) เพิ่มเซิร์ฟเวอร์ `metered` (`METERED_CLIENT_DAILY_LOOKUP_LIMIT=3`) รายละเอียดใน WORK_LOG ของ `trackbatch`
+- ปัญหา: ครั้งแรกคิดจะเก็บยอดรายเดือนเป็นแถว `day = "2026-12"` แต่ `DELETE ... WHERE day < '2026-12-01'` จะลบแถวนั้นกลางเดือน จึงเปลี่ยนเป็นรวมแถวรายวันแทน
+
 ## ผลการทดสอบล่าสุด (2026-12-08)
 
 ```text
@@ -206,18 +222,19 @@ $ go vet ./...
 $ go test -count=1 ./...
 ok  internal/carrier, internal/config, internal/httpapi, internal/provider/seventeentrack,
     internal/provider/thailandpost, internal/ratelimit, internal/storage, internal/tracking, internal/visitors, internal/web
-74 test functions ผ่าน 0 ล้มเหลว
+83 test functions ผ่าน 0 ล้มเหลว
 ```
 
-E2E ในเบราว์เซอร์จริง (รันจาก `../trackbatch/e2e`, build เซิร์ฟเวอร์นี้แล้วรัน 5 ชุดค่า: ไม่ตั้งค่า, ตั้งค่ากับ mock, โควตา 3, rate limit 20/นาที burst 1, ตัวนับผู้เข้าชม): **16/16 ผ่าน** (ไม่รวมบิลจริง) รวมสถานการณ์อ่านรูปถ่ายและหน้าสแกนที่ตรวจว่าตัวอ่านโหลดจาก `/track/ocr/` ได้ภายใต้ CSP รายละเอียดอยู่ใน WORK_LOG ของ `trackbatch`
+E2E ในเบราว์เซอร์จริง (รันจาก `../trackbatch/e2e`, build เซิร์ฟเวอร์นี้แล้วรัน 6 ชุดค่า: ไม่ตั้งค่า, ตั้งค่ากับ mock, โควตารายผู้ใช้ 1, งบขนส่งเอกชนรายผู้ใช้ 3, rate limit 20/นาที burst 1, ตัวนับผู้เข้าชม): **17/17 ผ่าน** (ไม่รวมบิลจริง) รายละเอียดอยู่ใน WORK_LOG ของ `trackbatch`
 
 ## งานค้าง
 
 - ขอ `THAILANDPOST_API_TOKEN` และ `SEVENTEENTRACK_API_KEY` จริง แล้วทดสอบกับบริการจริงด้วยเลขพัสดุของตัวเอง (เทสต์และ E2E ใช้ mock ทั้งหมด ยังไม่เคยเรียกบริการจริง)
-- ตรวจเพดานรายวันของบัญชีไปรษณีย์ไทย และราคา 17TRACK แล้วตั้ง `DAILY_LOOKUP_LIMIT` ให้สอดคล้อง
+- ตรวจเพดานรายวันของบัญชีไปรษณีย์ไทย แล้วตั้ง `DAILY_LOOKUP_LIMIT` ให้สอดคล้อง ตรวจราคาและยอดคงเหลือของ 17TRACK แล้วตั้ง `METERED_MONTHLY_LOOKUP_LIMIT` ให้ไม่เกินที่ซื้อไว้
 - สมัคร Google Ad Manager สร้าง ad unit ใส่ ads.txt แล้วตั้ง `ADS_ENABLED=true` ตรวจเรื่อง CMP ถ้ามีผู้ใช้จากยุโรป
 - ตั้ง `SITE_CONTACT_EMAIL` ให้หน้า privacy มีช่องทางติดต่อ
 - deploy: HTTPS ผ่าน reverse proxy, `TRUST_PROXY_HEADERS`, service ที่รีสตาร์ตเอง
 - ยืนยันรูปแบบลิงก์ตรงของขนส่งใหม่จากเว็บทางการก่อนเพิ่ม `directUrlTemplate`
 - ตัวนับผู้เข้าชม: ถ้า deploy หลัง reverse proxy ต้องตั้ง `TRUST_PROXY_HEADERS=true` ไม่อย่างนั้นทุกคนจะมี IP ของ proxy และนับเป็นคนเดียว
-- ทุกเลขที่ไม่ใช่ไปรษณีย์ไทยใช้โควตา 17TRACK ตรวจว่าโควตาพอกับจำนวนเลขต่อวันก่อนเปิดจริง
+- ถ้าต้องการให้คนที่จ่ายเงินเช็กขนส่งเอกชนได้มากกว่าโควตาฟรี ต้องทำระบบสมาชิกหรือรหัสใช้งานภายหลัง (ผู้ใช้ขอเก็บไว้เป็นทางเลือก)
+- หน้าแรกยังเขียนว่า "เช็กสถานะพัสดุทุกขนส่งในครั้งเดียว" (`meta.home.description`, `guide.lead`) ซึ่งตอนนี้จริงเฉพาะไปรษณีย์ไทยและขนส่งเอกชนตามโควตา ให้เจ้าของเว็บตัดสินใจถ้อยคำ

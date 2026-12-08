@@ -31,6 +31,7 @@ Browser tests live in `../trackbatch/e2e` (`node run.mjs`); they build this serv
 - The privacy page (`internal/web/locales/*.json`, `privacy.*` keys) must describe actual behaviour. Update it in all three languages when behaviour changes.
 - Every user-visible string on the site goes into all three locale files (`th`, `en`, `zh-Hans`); `TestEveryLocaleHasEveryKey` enforces it.
 - Without a provider key the API answers `not_configured`. Never fake statuses.
+- Providers that bill per number (17TRACK) are `provider.Metered`: they are limited by `METERED_MONTHLY_LOOKUP_LIMIT` (split per day) and `METERED_CLIENT_DAILY_LOOKUP_LIMIT`, and the app sends their numbers only when the user asks ("เช็กในเว็บ"). Keep per-person quota rows (`client:%`) to 7 days; site-wide totals stay 40 days so the month can be summed.
 - Carrier links and number patterns exist in two places that must match: `internal/carrier/carrier.go` and `../trackbatch/lib/core/carriers/carrier_catalog.dart`.
 
 ## Where things go

@@ -33,11 +33,12 @@ const transitInfo = `{
 }`
 
 type fakeServer struct {
-	mu         sync.Mutex
-	registered map[string]bool
-	calls      []string
-	wantKey    int
-	bodies     []string
+	mu          sync.Mutex
+	registered  map[string]bool
+	raceWinners map[string]bool
+	calls       []string
+	wantKey     int
+	bodies      []string
 }
 
 func (f *fakeServer) handler(t *testing.T) http.HandlerFunc {
@@ -68,6 +69,10 @@ func (f *fakeServer) handler(t *testing.T) http.HandlerFunc {
 		case "/register":
 			for _, ref := range refs {
 				f.registered[ref.Number] = true
+				if f.raceWinners[ref.Number] {
+					rejected = append(rejected, `{"number":"`+ref.Number+`","error":{"code":-18019901,"message":"already registered"}}`)
+					continue
+				}
 				accepted = append(accepted, `{"number":"`+ref.Number+`","carrier":100235}`)
 			}
 		case "/gettrackinfo":
@@ -115,6 +120,36 @@ func TestTrackRegistersUnknownNumbersThenReadsResults(t *testing.T) {
 	if len(fake.calls) != len(want) {
 		t.Fatalf("calls = %v, want %v", fake.calls, want)
 	}
+	if !outcomes["TH0000000001AA"].Uncharged {
+		t.Error("a number already on the account costs nothing and must be marked uncharged")
+	}
+	if outcomes["TH0000000002AA"].Uncharged {
+		t.Error("a number accepted by /register is charged")
+	}
+}
+
+func TestOnlyNumbersAcceptedByRegisterAreCharged(t *testing.T) {
+	fake := &fakeServer{registered: map[string]bool{}, raceWinners: map[string]bool{"TH0000000003AA": true}, wantKey: 100235}
+	server := httptest.NewServer(fake.handler(t))
+	defer server.Close()
+
+	client := New(Config{BaseURL: server.URL, APIKey: "key", PollInterval: time.Millisecond})
+	if !provider.IsMetered(client) {
+		t.Fatal("17TRACK bills per registered number and must report itself as metered")
+	}
+	outcomes, err := client.Track(context.Background(), carrier.Flash, []string{"TH0000000002AA", "TH0000000003AA"})
+	if err != nil {
+		t.Fatalf("track: %v", err)
+	}
+	for number, wantUncharged := range map[string]bool{"TH0000000002AA": false, "TH0000000003AA": true} {
+		outcome := outcomes[number]
+		if outcome.Report == nil {
+			t.Fatalf("%s: want a report, got %+v", number, outcome)
+		}
+		if outcome.Uncharged != wantUncharged {
+			t.Errorf("%s: uncharged = %v, want %v", number, outcome.Uncharged, wantUncharged)
+		}
+	}
 }
 
 func TestEveryCarrierHasA17TrackKey(t *testing.T) {
@@ -160,6 +195,9 @@ func TestUndetectableCarrierIsReported(t *testing.T) {
 	if outcomes["SYN00000001"].Error != shipment.ErrCarrierNotDetected {
 		t.Fatalf("got %+v, want carrier_not_detected", outcomes["SYN00000001"])
 	}
+	if !outcomes["SYN00000001"].Uncharged {
+		t.Fatal("a number rejected before registration costs nothing")
+	}
 }
 
 func TestKnownCarrierDoesNotSetDetectedCarrier(t *testing.T) {
@@ -186,6 +224,9 @@ func TestTrackReportsPendingWhenNoDataYet(t *testing.T) {
 	}
 	if outcomes["TH0000000003AA"].Error != shipment.ErrProviderPending {
 		t.Fatalf("got %+v, want provider_pending", outcomes["TH0000000003AA"])
+	}
+	if outcomes["TH0000000003AA"].Uncharged {
+		t.Fatal("a registered number that has no data yet was still charged")
 	}
 }
 

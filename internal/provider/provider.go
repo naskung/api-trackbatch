@@ -15,6 +15,15 @@ type Provider interface {
 	Track(ctx context.Context, code carrier.Code, numbers []string) (map[string]shipment.Outcome, error)
 }
 
+type Metered interface {
+	Metered() bool
+}
+
+func IsMetered(p Provider) bool {
+	m, ok := p.(Metered)
+	return ok && m.Metered()
+}
+
 type Error struct {
 	Code shipment.ErrorCode
 	Err  error
@@ -69,4 +78,18 @@ func (r *Router) For(code carrier.Code) (Provider, bool) {
 func (r *Router) Configured(code carrier.Code) bool {
 	_, ok := r.byCarrier[code]
 	return ok
+}
+
+func (r *Router) Metered(code carrier.Code) bool {
+	p, ok := r.byCarrier[code]
+	return ok && IsMetered(p)
+}
+
+func (r *Router) AnyMetered() bool {
+	for _, p := range r.byCarrier {
+		if IsMetered(p) {
+			return true
+		}
+	}
+	return false
 }

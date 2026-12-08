@@ -53,8 +53,9 @@ type Report struct {
 }
 
 type Outcome struct {
-	Report *Report
-	Error  ErrorCode
+	Report    *Report
+	Error     ErrorCode
+	Uncharged bool
 }
 
 func Found(report Report) Outcome {

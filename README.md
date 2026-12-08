@@ -98,6 +98,8 @@ SQLite ใช้ไลบรารี `modernc.org/sqlite` ที่เขีย
 | `RATE_LIMIT_BURST` | `10` | จำนวนคำขอที่ส่งติดกันได้ก่อนเริ่มจำกัด |
 | `DAILY_LOOKUP_LIMIT` | `1000` | โควตาการถามบริการติดตามรวมทั้งเว็บต่อวัน |
 | `CLIENT_DAILY_LOOKUP_LIMIT` | `300` | โควตาต่อผู้ใช้ต่อวัน (`0` = ไม่จำกัดรายคน) |
+| `METERED_MONTHLY_LOOKUP_LIMIT` | `200` | งบเช็กขนส่งที่คิดเงินต่อเลข (17TRACK) ต่อเดือน ระบบแบ่งเป็นรายวันเอง (`0` = ปิดการเช็กในเว็บของขนส่งเหล่านี้ เหลือแค่ลิงก์ไปเว็บขนส่ง) |
+| `METERED_CLIENT_DAILY_LOOKUP_LIMIT` | `20` | เพดานเช็กขนส่งที่คิดเงินต่อผู้ใช้ต่อวัน (`0` = ไม่จำกัดรายคน) |
 | `CACHE_TTL` | `30m` | อายุแคชของพัสดุระหว่างทาง |
 | `CACHE_TTL_DELIVERED` | `12h` | อายุแคชของพัสดุที่ส่งถึงแล้ว |
 | `CACHE_TTL_NOT_FOUND` | `10m` | อายุแคชของเลขที่ไม่พบข้อมูล |
@@ -129,7 +131,7 @@ SQLite ใช้ไลบรารี `modernc.org/sqlite` ที่เขีย
   | ตาราง | เก็บอะไร | ลบเมื่อไร |
   | --- | --- | --- |
   | `tracking_cache` | ขนส่ง เลขพัสดุ สถานะ และเหตุการณ์ (ไม่มีชื่อผู้รับหรือลายเซ็น) | เมื่อหมดอายุตาม TTL ระบบลบทุกชั่วโมง |
-  | `quota_usage` | จำนวนการถามบริการต่อวัน แยกรวมทั้งเว็บกับรายผู้ใช้ (ค่าแฮช) | เก่ากว่า 7 วัน |
+  | `quota_usage` | จำนวนการถามบริการต่อวัน แยกรวมทั้งเว็บ (`global`, `metered`) กับรายผู้ใช้ (`client:<แฮช>`, `client:<แฮช>:metered`) | รายผู้ใช้เก่ากว่า 7 วัน ยอดรวมทั้งเว็บเก่ากว่า 40 วัน (ใช้รวมยอดของเดือน) |
   | `app_settings` | salt สุ่มสำหรับแฮช IP | ไม่ลบ |
   | `schema_migrations` | เวอร์ชัน migration | ไม่ลบ |
 
@@ -142,7 +144,7 @@ SQLite ใช้ไลบรารี `modernc.org/sqlite` ที่เขีย
 
 ### `GET /api/meta`
 
-บอกว่าเปิดบริการติดตามขนส่งไหนบ้าง และโควตาที่เหลือ
+บอกว่าเปิดบริการติดตามขนส่งไหนบ้าง ขนส่งไหนคิดเงินต่อเลข (`metered`) และโควตาที่เหลือ
 
 ```json
 {
@@ -153,14 +155,20 @@ SQLite ใช้ไลบรารี `modernc.org/sqlite` ที่เขีย
       "code": "flash",
       "name": "Flash Express",
       "trackingAvailable": true,
+      "metered": true,
       "officialDomain": "www.flashexpress.co.th",
       "officialSearchUrl": "https://www.flashexpress.co.th/fle/tracking",
       "directUrlTemplate": "https://www.flashexpress.co.th/fle/tracking?se={number}"
     }
   ],
-  "quota": { "dailyLimit": 1000, "usedToday": 12, "clientLimit": 300, "clientUsedToday": 3 }
+  "quota": {
+    "dailyLimit": 1000, "usedToday": 12, "clientLimit": 300, "clientUsedToday": 3,
+    "metered": { "monthlyLimit": 200, "usedThisMonth": 41, "todayLimit": 7, "usedToday": 2, "clientLimit": 20, "clientUsedToday": 2, "available": 5 }
+  }
 }
 ```
+
+`metered` มีเฉพาะเมื่อมีขนส่งที่คิดเงินต่อเลขเปิดอยู่ `todayLimit` คือส่วนของวันนี้จากงบรายเดือน (ยอดที่เหลือของเดือน ÷ จำนวนวันที่เหลือรวมวันนี้ ปัดขึ้น) `available` คือจำนวนที่ผู้ใช้คนนี้เช็กได้อีกตอนนี้ (ค่าน้อยที่สุดของทุกเพดาน) แอปใช้ค่านี้กำหนดปุ่ม “เช็กในเว็บ”
 
 ### `POST /api/tracking/check`
 
@@ -170,7 +178,7 @@ SQLite ใช้ไลบรารี `modernc.org/sqlite` ที่เขีย
 { "items": [ { "carrier": "flash", "trackingNumber": "TH10001SYN0001" }, { "carrier": "thailandpost", "trackingNumber": "EF000000001TH" } ] }
 ```
 
-ตอบ `200` เสมอเมื่อคำขอถูกต้อง แม้บางรายการล้มเหลว (partial success) ผลเรียงตามลำดับที่ส่งมา เลขซ้ำในคำขอเดียวถามบริการครั้งเดียวแต่ได้ผลครบทุกแถว
+ตอบ `200` เสมอเมื่อคำขอถูกต้อง แม้บางรายการล้มเหลว (partial success) ผลเรียงตามลำดับที่ส่งมา เลขซ้ำในคำขอเดียวถามบริการครั้งเดียวแต่ได้ผลครบทุกแถว `quota` ในคำตอบมีรูปเดียวกับ `/api/meta` (รวม `metered`)
 
 ```json
 {
@@ -204,8 +212,8 @@ SQLite ใช้ไลบรารี `modernc.org/sqlite` ที่เขีย
 | `invalid_number` | เลขไม่ตรงรูปแบบของขนส่งนั้น |
 | `unsupported_carrier` | ไม่รู้จักรหัสขนส่ง |
 | `carrier_not_detected` | 17TRACK หาขนส่งของเลข `other` ไม่เจอ ให้ผู้ใช้เลือกขนส่งเอง |
-| `not_configured` | ยังไม่ได้ตั้งค่าบริการติดตามของขนส่งนี้ หรือคีย์ถูกปฏิเสธ |
-| `quota_exceeded` | เกินโควตาของวันนี้ |
+| `not_configured` | ยังไม่ได้ตั้งค่าบริการติดตามของขนส่งนี้ คีย์ถูกปฏิเสธ หรือขนส่งนี้คิดเงินต่อเลขแต่ `METERED_MONTHLY_LOOKUP_LIMIT=0` |
+| `quota_exceeded` | เกินโควตาของวันนี้ (รวมทั้งเว็บ รายผู้ใช้ หรือส่วนของวันนี้จากงบรายเดือนของขนส่งที่คิดเงิน) |
 | `provider_unavailable` | บริการติดตามล่มหรือตอบผิดรูปแบบ |
 | `provider_rejected` | บริการติดตามปฏิเสธเลขนี้ |
 | `provider_rate_limited` | บริการติดตามจำกัดความถี่ |

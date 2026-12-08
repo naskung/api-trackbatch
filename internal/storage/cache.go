@@ -71,13 +71,16 @@ func (s *Store) SaveReport(ctx context.Context, key CacheKey, report shipment.Re
 	return nil
 }
 
-func (s *Store) PurgeExpired(ctx context.Context, keepQuotaFromDay string) (int64, error) {
+func (s *Store) PurgeExpired(ctx context.Context, keepClientQuotaFromDay, keepQuotaFromDay string) (int64, error) {
 	res, err := s.db.ExecContext(ctx, `DELETE FROM tracking_cache WHERE expires_at <= ?`, s.now().Unix())
 	if err != nil {
 		return 0, fmt.Errorf("purge tracking cache: %w", err)
 	}
 	removed, _ := res.RowsAffected()
-	if _, err := s.db.ExecContext(ctx, `DELETE FROM quota_usage WHERE day < ?`, keepQuotaFromDay); err != nil {
+	if _, err := s.db.ExecContext(ctx,
+		`DELETE FROM quota_usage WHERE day < ? OR (day < ? AND scope LIKE 'client:%')`,
+		keepQuotaFromDay, keepClientQuotaFromDay,
+	); err != nil {
 		return removed, fmt.Errorf("purge quota usage: %w", err)
 	}
 	return removed, nil

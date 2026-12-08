@@ -18,7 +18,7 @@ Background: `docs/ARCHITECTURE.md` (section ผู้ให้บริการ
 | `internal/carrier/carrier.go` | carriers, number patterns, official links |
 | `internal/config/config.go` | `TRACKING_PROVIDER_*`, keys, base URLs, validation |
 | `cmd/server/main.go` | `buildRouter` wires clients to carriers |
-| `internal/tracking/service.go` | cache, quota, batching (no change needed for a new provider) |
+| `internal/tracking/service.go` | cache, quota (free and metered), batching (no change needed for a new provider) |
 | `../trackbatch/lib/core/carriers/` | carrier enum, patterns and links on the Flutter side |
 | `../trackbatch/e2e/mock_providers.mjs` | mock HTTP provider for browser tests |
 
@@ -32,6 +32,7 @@ Background: `docs/ARCHITECTURE.md` (section ผู้ให้บริการ
    - Build reports with `shipment.NewReport(events, statusText)`; map the provider's statuses in an exported `MapStatus` function.
    - Drop recipient names, signatures, phone numbers and similar fields; do not put them into `Event`.
    - Limit response size (`io.LimitReader`) and respect `ctx`.
+   - If the provider bills per number, add `Metered() bool { return true }`. The app then checks its carriers only when the user presses "เช็กในเว็บ", within `METERED_MONTHLY_LOOKUP_LIMIT` (split per day) and `METERED_CLIENT_DAILY_LOOKUP_LIMIT`. Set `Outcome.Uncharged = true` only for numbers the provider did not bill (the default counts as billed, so a mistake over-counts instead of overspending).
 3. Add config: provider name constant, accepted values for `TRACKING_PROVIDER_THAILANDPOST` or `TRACKING_PROVIDER_OTHERS` (or a new `TRACKING_PROVIDER_<CARRIER>` if one carrier needs its own choice), key and base URL env vars, validation, defaults. Update `config_test.go`, `.env.example` (blank secrets) and the README env table.
 4. Wire it in `cmd/server/main.go` `buildRouter`: create the client only when its key is set. Thailand Post uses `ThailandPostProvider`; every other carrier, including `other`, uses `OthersProvider`.
    - A provider that cannot detect carriers must answer `shipment.ErrUnsupportedCarrier` for `carrier.Other`, or `other` must stay on a provider that can.

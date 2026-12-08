@@ -76,6 +76,18 @@ func (s *Store) QuotaUsed(ctx context.Context, day, scope string) (int, error) {
 	return used, nil
 }
 
+func (s *Store) QuotaUsedBetween(ctx context.Context, scope, fromDay, beforeDay string) (int, error) {
+	var used int
+	err := s.db.QueryRowContext(ctx,
+		`SELECT COALESCE(SUM(used), 0) FROM quota_usage WHERE scope = ? AND day >= ? AND day < ?`,
+		scope, fromDay, beforeDay,
+	).Scan(&used)
+	if err != nil {
+		return 0, fmt.Errorf("read quota usage: %w", err)
+	}
+	return used, nil
+}
+
 func usedInTx(ctx context.Context, tx *sql.Tx, day, scope string) (int, error) {
 	var used int
 	err := tx.QueryRowContext(ctx, `SELECT used FROM quota_usage WHERE day = ? AND scope = ?`, day, scope).Scan(&used)

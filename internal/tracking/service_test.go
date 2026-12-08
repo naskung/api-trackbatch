@@ -246,3 +246,181 @@ func TestBatchesRespectProviderLimit(t *testing.T) {
 		t.Fatalf("provider called %d times, want 2", len(fake.calls))
 	}
 }
+
+type meteredProvider struct {
+	*fakeProvider
+	uncharged map[string]bool
+}
+
+func (m *meteredProvider) Metered() bool { return true }
+
+func (m *meteredProvider) Track(ctx context.Context, code carrier.Code, numbers []string) (map[string]shipment.Outcome, error) {
+	out, err := m.fakeProvider.Track(ctx, code, numbers)
+	for number, outcome := range out {
+		outcome.Uncharged = m.uncharged[number]
+		out[number] = outcome
+	}
+	return out, err
+}
+
+var bangkokTest = time.FixedZone("ICT", 7*60*60)
+
+func newMeteredService(t *testing.T, free *fakeProvider, metered *meteredProvider, settings Settings) (*Service, *storage.Store) {
+	t.Helper()
+	store, err := storage.Open(context.Background(), filepath.Join(t.TempDir(), "metered.db"))
+	if err != nil {
+		t.Fatalf("open store: %v", err)
+	}
+	t.Cleanup(func() { store.Close() })
+	router := provider.NewRouter()
+	router.Assign(carrier.ThailandPost, free)
+	router.Assign(carrier.Flash, metered)
+	settings.QuotaLocation = bangkokTest
+	if settings.DailyLookupLimit == 0 {
+		settings.DailyLookupLimit = 100
+	}
+	settings.CacheTTL, settings.CacheTTLDelivered, settings.CacheTTLNotFound = time.Hour, time.Hour, time.Hour
+	svc := NewService(store, router, settings, nil)
+	svc.SetClock(func() time.Time { return time.Date(2026, 12, 8, 10, 0, 0, 0, bangkokTest) })
+	return svc, store
+}
+
+func flashItems(numbers ...string) []Item {
+	items := make([]Item, len(numbers))
+	for i, n := range numbers {
+		items[i] = Item{Carrier: carrier.Flash, Number: n}
+	}
+	return items
+}
+
+func countOutcomes(results []Result) (ok, exceeded int) {
+	for _, r := range results {
+		switch {
+		case r.Report != nil:
+			ok++
+		case r.Error == shipment.ErrQuotaExceeded:
+			exceeded++
+		}
+	}
+	return ok, exceeded
+}
+
+func TestMeteredBudgetIsSpreadOverTheDaysLeftInTheMonth(t *testing.T) {
+	ctx := context.Background()
+	svc, store := newMeteredService(t, &fakeProvider{}, &meteredProvider{fakeProvider: &fakeProvider{}}, Settings{MeteredMonthlyLimit: 72})
+	for day, used := range map[string]int{"2026-11-30": 50, "2026-12-03": 24} {
+		if _, err := store.ReserveQuota(ctx, day, used, []storage.QuotaRequest{{Scope: meteredQuotaScope, Limit: 100}}); err != nil {
+			t.Fatalf("seed %s: %v", day, err)
+		}
+	}
+
+	quota, err := svc.Quota(ctx, "a")
+	if err != nil {
+		t.Fatalf("quota: %v", err)
+	}
+	want := MeteredQuota{MonthlyLimit: 72, UsedThisMonth: 24, TodayLimit: 2, Available: 2}
+	if quota.Metered == nil || *quota.Metered != want {
+		t.Fatalf("metered quota = %+v, want %+v (48 left over 24 days)", quota.Metered, want)
+	}
+
+	results, err := svc.Check(ctx, "a", flashItems("TH0000000001AA", "TH0000000002AA", "TH0000000003AA"))
+	if err != nil {
+		t.Fatalf("check: %v", err)
+	}
+	if ok, exceeded := countOutcomes(results); ok != 2 || exceeded != 1 {
+		t.Fatalf("ok=%d exceeded=%d, want 2 and 1", ok, exceeded)
+	}
+	quota, _ = svc.Quota(ctx, "a")
+	if quota.Metered.UsedToday != 2 || quota.Metered.UsedThisMonth != 26 || quota.Metered.Available != 0 {
+		t.Fatalf("after check: %+v", quota.Metered)
+	}
+
+	svc.SetClock(func() time.Time { return time.Date(2026, 12, 31, 9, 0, 0, 0, bangkokTest) })
+	if quota, _ := svc.Quota(ctx, "a"); quota.Metered.TodayLimit != 46 {
+		t.Fatalf("on the last day the whole remainder is available, got %+v", quota.Metered)
+	}
+}
+
+func TestMeteredClientLimitLeavesFreeCarriersAlone(t *testing.T) {
+	ctx := context.Background()
+	free := &fakeProvider{}
+	svc, store := newMeteredService(t, free, &meteredProvider{fakeProvider: &fakeProvider{}}, Settings{MeteredMonthlyLimit: 1000, MeteredClientDailyLimit: 1})
+
+	results, _ := svc.Check(ctx, "a", flashItems("TH0000000001AA", "TH0000000002AA"))
+	if ok, exceeded := countOutcomes(results); ok != 1 || exceeded != 1 {
+		t.Fatalf("client a: ok=%d exceeded=%d, want 1 and 1", ok, exceeded)
+	}
+	results, _ = svc.Check(ctx, "b", flashItems("TH0000000003AA"))
+	if ok, _ := countOutcomes(results); ok != 1 {
+		t.Fatal("the per-person limit must not block someone else")
+	}
+
+	results, _ = svc.Check(ctx, "a", []Item{
+		{Carrier: carrier.ThailandPost, Number: "EF123456789TH"},
+		{Carrier: carrier.ThailandPost, Number: "EF123456790TH"},
+	})
+	if ok, _ := countOutcomes(results); ok != 2 {
+		t.Fatalf("free carriers ignore the metered limits: %+v", results)
+	}
+	if used, _ := store.QuotaUsed(ctx, svc.QuotaDay(), meteredQuotaScope); used != 2 {
+		t.Fatalf("metered used %d, want 2", used)
+	}
+	if used, _ := store.QuotaUsed(ctx, svc.QuotaDay(), globalQuotaScope); used != 4 {
+		t.Fatalf("every lookup counts toward the daily total: used %d, want 4", used)
+	}
+}
+
+func TestUnchargedLookupsGiveMeteredQuotaBack(t *testing.T) {
+	ctx := context.Background()
+	metered := &meteredProvider{fakeProvider: &fakeProvider{}, uncharged: map[string]bool{"TH0000000001AA": true}}
+	svc, store := newMeteredService(t, &fakeProvider{}, metered, Settings{MeteredMonthlyLimit: 1000, MeteredClientDailyLimit: 5})
+
+	results, _ := svc.Check(ctx, "a", flashItems("TH0000000001AA", "TH0000000002AA"))
+	if ok, _ := countOutcomes(results); ok != 2 {
+		t.Fatalf("both numbers should be found: %+v", results)
+	}
+	day := svc.QuotaDay()
+	for scope, want := range map[string]int{
+		meteredQuotaScope:       1,
+		meteredClientScope("a"): 1,
+		globalQuotaScope:        2,
+	} {
+		if used, _ := store.QuotaUsed(ctx, day, scope); used != want {
+			t.Errorf("%s used %d, want %d", scope, used, want)
+		}
+	}
+}
+
+func TestMeteredProviderFailureReleasesEveryScope(t *testing.T) {
+	ctx := context.Background()
+	metered := &meteredProvider{fakeProvider: &fakeProvider{err: provider.Fail(shipment.ErrProviderUnavailable, errors.New("boom"))}}
+	svc, store := newMeteredService(t, &fakeProvider{}, metered, Settings{MeteredMonthlyLimit: 1000, MeteredClientDailyLimit: 5})
+
+	if _, err := svc.Check(ctx, "a", flashItems("TH0000000001AA")); err != nil {
+		t.Fatalf("check: %v", err)
+	}
+	for _, scope := range []string{globalQuotaScope, meteredQuotaScope, meteredClientScope("a")} {
+		if used, _ := store.QuotaUsed(ctx, svc.QuotaDay(), scope); used != 0 {
+			t.Errorf("%s used %d after a failed lookup, want 0", scope, used)
+		}
+	}
+}
+
+func TestMeteredCarriersAreOffWithoutAMonthlyBudget(t *testing.T) {
+	ctx := context.Background()
+	svc, _ := newMeteredService(t, &fakeProvider{}, &meteredProvider{fakeProvider: &fakeProvider{}}, Settings{})
+
+	if svc.CarrierConfigured(carrier.Flash) || svc.CarrierMetered(carrier.Flash) {
+		t.Fatal("a metered carrier without budget must not be offered")
+	}
+	if !svc.CarrierConfigured(carrier.ThailandPost) || svc.CarrierMetered(carrier.ThailandPost) {
+		t.Fatal("a free carrier stays available and is not metered")
+	}
+	results, _ := svc.Check(ctx, "a", flashItems("TH0000000001AA"))
+	if results[0].Error != shipment.ErrNotConfigured {
+		t.Fatalf("error = %q, want not_configured", results[0].Error)
+	}
+	if quota, _ := svc.Quota(ctx, "a"); quota.Metered != nil {
+		t.Fatalf("no metered quota without budget, got %+v", quota.Metered)
+	}
+}

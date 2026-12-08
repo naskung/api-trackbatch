@@ -11,22 +11,24 @@ import (
 )
 
 type Config struct {
-	Addr                   string
-	DatabasePath           string
-	FlutterWebDir          string
-	TrustProxyHeaders      bool
-	MaxRequestBytes        int64
-	MaxItemsPerRequest     int
-	RateLimitPerMinute     int
-	RateLimitBurst         int
-	DailyLookupLimit       int
-	ClientDailyLookupLimit int
-	CacheTTL               time.Duration
-	CacheTTLDelivered      time.Duration
-	CacheTTLNotFound       time.Duration
-	ProviderTimeout        time.Duration
-	Providers              ProvidersConfig
-	Ads                    AdsConfig
+	Addr                    string
+	DatabasePath            string
+	FlutterWebDir           string
+	TrustProxyHeaders       bool
+	MaxRequestBytes         int64
+	MaxItemsPerRequest      int
+	RateLimitPerMinute      int
+	RateLimitBurst          int
+	DailyLookupLimit        int
+	ClientDailyLookupLimit  int
+	MeteredMonthlyLimit     int
+	MeteredClientDailyLimit int
+	CacheTTL                time.Duration
+	CacheTTLDelivered       time.Duration
+	CacheTTLNotFound        time.Duration
+	ProviderTimeout         time.Duration
+	Providers               ProvidersConfig
+	Ads                     AdsConfig
 }
 
 type ProvidersConfig struct {
@@ -68,20 +70,22 @@ type Lookup func(key string) (string, bool)
 func Load(lookup Lookup) (Config, error) {
 	r := reader{lookup: lookup}
 	cfg := Config{
-		Addr:                   r.str("ADDR", ":8080"),
-		DatabasePath:           r.str("DATABASE_PATH", "data/trackbatch.db"),
-		FlutterWebDir:          r.str("FLUTTER_WEB_DIR", "../trackbatch/build/web"),
-		TrustProxyHeaders:      r.boolean("TRUST_PROXY_HEADERS", false),
-		MaxRequestBytes:        int64(r.integer("MAX_REQUEST_BYTES", 64*1024)),
-		MaxItemsPerRequest:     r.integer("MAX_ITEMS_PER_REQUEST", 50),
-		RateLimitPerMinute:     r.integer("RATE_LIMIT_PER_MINUTE", 30),
-		RateLimitBurst:         r.integer("RATE_LIMIT_BURST", 10),
-		DailyLookupLimit:       r.integer("DAILY_LOOKUP_LIMIT", 1000),
-		ClientDailyLookupLimit: r.integer("CLIENT_DAILY_LOOKUP_LIMIT", 300),
-		CacheTTL:               r.duration("CACHE_TTL", 30*time.Minute),
-		CacheTTLDelivered:      r.duration("CACHE_TTL_DELIVERED", 12*time.Hour),
-		CacheTTLNotFound:       r.duration("CACHE_TTL_NOT_FOUND", 10*time.Minute),
-		ProviderTimeout:        r.duration("PROVIDER_TIMEOUT", 20*time.Second),
+		Addr:                    r.str("ADDR", ":8080"),
+		DatabasePath:            r.str("DATABASE_PATH", "data/trackbatch.db"),
+		FlutterWebDir:           r.str("FLUTTER_WEB_DIR", "../trackbatch/build/web"),
+		TrustProxyHeaders:       r.boolean("TRUST_PROXY_HEADERS", false),
+		MaxRequestBytes:         int64(r.integer("MAX_REQUEST_BYTES", 64*1024)),
+		MaxItemsPerRequest:      r.integer("MAX_ITEMS_PER_REQUEST", 50),
+		RateLimitPerMinute:      r.integer("RATE_LIMIT_PER_MINUTE", 30),
+		RateLimitBurst:          r.integer("RATE_LIMIT_BURST", 10),
+		DailyLookupLimit:        r.integer("DAILY_LOOKUP_LIMIT", 1000),
+		ClientDailyLookupLimit:  r.integer("CLIENT_DAILY_LOOKUP_LIMIT", 300),
+		MeteredMonthlyLimit:     r.integer("METERED_MONTHLY_LOOKUP_LIMIT", 200),
+		MeteredClientDailyLimit: r.integer("METERED_CLIENT_DAILY_LOOKUP_LIMIT", 20),
+		CacheTTL:                r.duration("CACHE_TTL", 30*time.Minute),
+		CacheTTLDelivered:       r.duration("CACHE_TTL_DELIVERED", 12*time.Hour),
+		CacheTTLNotFound:        r.duration("CACHE_TTL_NOT_FOUND", 10*time.Minute),
+		ProviderTimeout:         r.duration("PROVIDER_TIMEOUT", 20*time.Second),
 		Providers: ProvidersConfig{
 			ThailandPostProvider: strings.ToLower(r.str("TRACKING_PROVIDER_THAILANDPOST", ProviderThailandPost)),
 			OthersProvider:       strings.ToLower(r.str("TRACKING_PROVIDER_OTHERS", ProviderSeventeenTrack)),
@@ -122,6 +126,12 @@ func (c Config) validate() error {
 	}
 	if c.ClientDailyLookupLimit < 0 {
 		errs = append(errs, errors.New("CLIENT_DAILY_LOOKUP_LIMIT must not be negative"))
+	}
+	if c.MeteredMonthlyLimit < 0 {
+		errs = append(errs, errors.New("METERED_MONTHLY_LOOKUP_LIMIT must not be negative"))
+	}
+	if c.MeteredClientDailyLimit < 0 {
+		errs = append(errs, errors.New("METERED_CLIENT_DAILY_LOOKUP_LIMIT must not be negative"))
 	}
 	if c.RateLimitPerMinute < 1 {
 		errs = append(errs, errors.New("RATE_LIMIT_PER_MINUTE must be at least 1"))

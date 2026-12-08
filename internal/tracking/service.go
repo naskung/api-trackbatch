@@ -3,6 +3,7 @@ package tracking
 import (
 	"context"
 	"log/slog"
+	"slices"
 	"sync"
 	"time"
 
@@ -27,13 +28,15 @@ type Result struct {
 }
 
 type Settings struct {
-	CacheTTL               time.Duration
-	CacheTTLDelivered      time.Duration
-	CacheTTLNotFound       time.Duration
-	DailyLookupLimit       int
-	ClientDailyLookupLimit int
-	ProviderTimeout        time.Duration
-	QuotaLocation          *time.Location
+	CacheTTL                time.Duration
+	CacheTTLDelivered       time.Duration
+	CacheTTLNotFound        time.Duration
+	DailyLookupLimit        int
+	ClientDailyLookupLimit  int
+	MeteredMonthlyLimit     int
+	MeteredClientDailyLimit int
+	ProviderTimeout         time.Duration
+	QuotaLocation           *time.Location
 }
 
 type Store interface {
@@ -42,6 +45,7 @@ type Store interface {
 	ReserveQuota(ctx context.Context, day string, want int, scopes []storage.QuotaRequest) (int, error)
 	ReleaseQuota(ctx context.Context, day string, amount int, scopes []string) error
 	QuotaUsed(ctx context.Context, day, scope string) (int, error)
+	QuotaUsedBetween(ctx context.Context, scope, fromDay, beforeDay string) (int, error)
 }
 
 type QuotaInfo struct {
@@ -49,6 +53,17 @@ type QuotaInfo struct {
 	UsedToday       int
 	ClientLimit     int
 	ClientUsedToday int
+	Metered         *MeteredQuota
+}
+
+type MeteredQuota struct {
+	MonthlyLimit    int
+	UsedThisMonth   int
+	TodayLimit      int
+	UsedToday       int
+	ClientLimit     int
+	ClientUsedToday int
+	Available       int
 }
 
 type Service struct {
@@ -69,7 +84,10 @@ type pendingLookup struct {
 	result Result
 }
 
-const globalQuotaScope = "global"
+const (
+	globalQuotaScope  = "global"
+	meteredQuotaScope = "metered"
+)
 
 func NewService(store Store, router *provider.Router, settings Settings, logger *slog.Logger) *Service {
 	if settings.QuotaLocation == nil {
@@ -96,7 +114,11 @@ func (s *Service) SetClock(now func() time.Time) {
 }
 
 func (s *Service) CarrierConfigured(code carrier.Code) bool {
-	return s.router.Configured(code)
+	return s.router.Configured(code) && (!s.router.Metered(code) || s.settings.MeteredMonthlyLimit > 0)
+}
+
+func (s *Service) CarrierMetered(code carrier.Code) bool {
+	return s.CarrierConfigured(code) && s.router.Metered(code)
 }
 
 func (s *Service) QuotaDay() string {
@@ -104,21 +126,68 @@ func (s *Service) QuotaDay() string {
 }
 
 func (s *Service) Quota(ctx context.Context, clientID string) (QuotaInfo, error) {
-	day := s.QuotaDay()
+	now := s.now().In(s.settings.QuotaLocation)
+	day := now.Format(time.DateOnly)
 	info := QuotaInfo{DailyLimit: s.settings.DailyLookupLimit, ClientLimit: s.settings.ClientDailyLookupLimit}
 	used, err := s.store.QuotaUsed(ctx, day, globalQuotaScope)
 	if err != nil {
 		return info, err
 	}
 	info.UsedToday = used
-	if clientID != "" && s.settings.ClientDailyLookupLimit > 0 {
+	perClient := clientID != "" && s.settings.ClientDailyLookupLimit > 0
+	if perClient {
 		clientUsed, err := s.store.QuotaUsed(ctx, day, clientScope(clientID))
 		if err != nil {
 			return info, err
 		}
 		info.ClientUsedToday = clientUsed
 	}
+	if s.settings.MeteredMonthlyLimit <= 0 || !s.router.AnyMetered() {
+		return info, nil
+	}
+
+	todayLimit, usedBefore, err := s.meteredToday(ctx, now)
+	if err != nil {
+		return info, err
+	}
+	usedToday, err := s.store.QuotaUsed(ctx, day, meteredQuotaScope)
+	if err != nil {
+		return info, err
+	}
+	metered := &MeteredQuota{
+		MonthlyLimit:  s.settings.MeteredMonthlyLimit,
+		UsedThisMonth: usedBefore + usedToday,
+		TodayLimit:    todayLimit,
+		UsedToday:     usedToday,
+		ClientLimit:   s.settings.MeteredClientDailyLimit,
+	}
+	available := min(todayLimit-usedToday, info.DailyLimit-info.UsedToday)
+	if perClient {
+		available = min(available, info.ClientLimit-info.ClientUsedToday)
+	}
+	if clientID != "" && s.settings.MeteredClientDailyLimit > 0 {
+		clientUsed, err := s.store.QuotaUsed(ctx, day, meteredClientScope(clientID))
+		if err != nil {
+			return info, err
+		}
+		metered.ClientUsedToday = clientUsed
+		available = min(available, metered.ClientLimit-clientUsed)
+	}
+	metered.Available = max(available, 0)
+	info.Metered = metered
 	return info, nil
+}
+
+func (s *Service) meteredToday(ctx context.Context, now time.Time) (int, int, error) {
+	loc := s.settings.QuotaLocation
+	first := time.Date(now.Year(), now.Month(), 1, 0, 0, 0, 0, loc)
+	daysLeft := first.AddDate(0, 1, -1).Day() - now.Day() + 1
+	usedBefore, err := s.store.QuotaUsedBetween(ctx, meteredQuotaScope, first.Format(time.DateOnly), now.Format(time.DateOnly))
+	if err != nil {
+		return 0, 0, err
+	}
+	remaining := max(s.settings.MeteredMonthlyLimit-usedBefore, 0)
+	return (remaining + daysLeft - 1) / daysLeft, usedBefore, nil
 }
 
 func (s *Service) Check(ctx context.Context, clientID string, items []Item) ([]Result, error) {
@@ -135,7 +204,7 @@ func (s *Service) Check(ctx context.Context, clientID string, items []Item) ([]R
 			results[i].Error = shipment.ErrUnsupportedCarrier
 		case !c.ValidNumber(number):
 			results[i].Error = shipment.ErrInvalidNumber
-		case !s.router.Configured(item.Carrier):
+		case !s.CarrierConfigured(item.Carrier):
 			results[i].Error = shipment.ErrNotConfigured
 		default:
 			key := storage.CacheKey{Carrier: item.Carrier, Number: number}
@@ -191,35 +260,45 @@ func (s *Service) lookup(ctx context.Context, clientID string, keys []storage.Ca
 		}
 	}()
 
-	day := s.QuotaDay()
-	scopes := []storage.QuotaRequest{{Scope: globalQuotaScope, Limit: s.settings.DailyLookupLimit}}
-	scopeNames := []string{globalQuotaScope}
-	if clientID != "" && s.settings.ClientDailyLookupLimit > 0 {
-		scopes = append(scopes, storage.QuotaRequest{Scope: clientScope(clientID), Limit: s.settings.ClientDailyLookupLimit})
-		scopeNames = append(scopeNames, clientScope(clientID))
-	}
-
-	granted := 0
-	refusal := shipment.ErrQuotaExceeded
-	if len(owned) > 0 {
-		var err error
-		granted, err = s.store.ReserveQuota(ctx, day, len(owned), scopes)
-		if err != nil {
-			s.logger.Error("reserve quota failed", "error", err)
-			granted = 0
-			refusal = shipment.ErrProviderUnavailable
+	now := s.now().In(s.settings.QuotaLocation)
+	day := now.Format(time.DateOnly)
+	var free, metered []*pendingLookup
+	for _, p := range owned {
+		if s.router.Metered(p.key.Carrier) {
+			metered = append(metered, p)
+		} else {
+			free = append(free, p)
 		}
 	}
-
-	for _, p := range owned[granted:] {
-		s.finish(p, Result{Carrier: p.key.Carrier, Number: p.key.Number, Error: refusal})
+	freeScopes := s.baseScopes(clientID)
+	granted := s.reserve(ctx, day, free, freeScopes, nil)
+	var meteredScopes, meteredOnly []storage.QuotaRequest
+	if len(metered) > 0 {
+		var err error
+		meteredOnly, err = s.meteredOnlyScopes(ctx, clientID, now)
+		if err != nil {
+			s.logger.Error("read metered quota failed", "error", err)
+		}
+		meteredScopes = append(slices.Clone(freeScopes), meteredOnly...)
+		granted = append(granted, s.reserve(ctx, day, metered, meteredScopes, err)...)
 	}
 
-	if unused := s.fetch(owned[:granted]); unused > 0 {
-		if err := s.store.ReleaseQuota(context.WithoutCancel(ctx), day, unused, scopeNames); err != nil {
+	usage := s.fetch(granted)
+	release := func(amount int, scopes []storage.QuotaRequest) {
+		if amount <= 0 {
+			return
+		}
+		names := make([]string, len(scopes))
+		for i, scope := range scopes {
+			names[i] = scope.Scope
+		}
+		if err := s.store.ReleaseQuota(context.WithoutCancel(ctx), day, amount, names); err != nil {
 			s.logger.Error("release quota failed", "error", err)
 		}
 	}
+	release(usage.freeUnused, freeScopes)
+	release(usage.meteredUnused, meteredScopes)
+	release(usage.meteredUncharged, meteredOnly)
 
 	for _, p := range owned {
 		<-p.done
@@ -236,29 +315,79 @@ func (s *Service) lookup(ctx context.Context, clientID string, keys []storage.Ca
 	return out
 }
 
+func (s *Service) baseScopes(clientID string) []storage.QuotaRequest {
+	scopes := []storage.QuotaRequest{{Scope: globalQuotaScope, Limit: s.settings.DailyLookupLimit}}
+	if clientID != "" && s.settings.ClientDailyLookupLimit > 0 {
+		scopes = append(scopes, storage.QuotaRequest{Scope: clientScope(clientID), Limit: s.settings.ClientDailyLookupLimit})
+	}
+	return scopes
+}
+
+func (s *Service) meteredOnlyScopes(ctx context.Context, clientID string, now time.Time) ([]storage.QuotaRequest, error) {
+	todayLimit, _, err := s.meteredToday(ctx, now)
+	scopes := []storage.QuotaRequest{{Scope: meteredQuotaScope, Limit: todayLimit}}
+	if clientID != "" && s.settings.MeteredClientDailyLimit > 0 {
+		scopes = append(scopes, storage.QuotaRequest{Scope: meteredClientScope(clientID), Limit: s.settings.MeteredClientDailyLimit})
+	}
+	return scopes, err
+}
+
+func (s *Service) reserve(ctx context.Context, day string, lookups []*pendingLookup, scopes []storage.QuotaRequest, scopesErr error) []*pendingLookup {
+	if len(lookups) == 0 {
+		return nil
+	}
+	granted := 0
+	refusal := shipment.ErrQuotaExceeded
+	if scopesErr != nil {
+		refusal = shipment.ErrProviderUnavailable
+	} else {
+		var err error
+		granted, err = s.store.ReserveQuota(ctx, day, len(lookups), scopes)
+		if err != nil {
+			s.logger.Error("reserve quota failed", "error", err)
+			granted = 0
+			refusal = shipment.ErrProviderUnavailable
+		}
+	}
+	for _, p := range lookups[granted:] {
+		s.finish(p, Result{Carrier: p.key.Carrier, Number: p.key.Number, Error: refusal})
+	}
+	return lookups[:granted:granted]
+}
+
 type batch struct {
 	provider provider.Provider
 	carrier  carrier.Code
 	lookups  []*pendingLookup
 }
 
-func (s *Service) fetch(lookups []*pendingLookup) int {
+type usage struct {
+	freeUnused       int
+	meteredUnused    int
+	meteredUncharged int
+}
+
+func (s *Service) fetch(lookups []*pendingLookup) usage {
 	var wg sync.WaitGroup
 	var mu sync.Mutex
-	unused := 0
+	var total usage
 	for _, b := range s.batches(lookups) {
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
-			if failed := s.fetchBatch(b); failed > 0 {
-				mu.Lock()
-				unused += failed
-				mu.Unlock()
+			unused, uncharged := s.fetchBatch(b)
+			mu.Lock()
+			defer mu.Unlock()
+			if provider.IsMetered(b.provider) {
+				total.meteredUnused += unused
+				total.meteredUncharged += uncharged
+			} else {
+				total.freeUnused += unused
 			}
 		}()
 	}
 	wg.Wait()
-	return unused
+	return total
 }
 
 func (s *Service) batches(lookups []*pendingLookup) []batch {
@@ -282,7 +411,7 @@ func (s *Service) batches(lookups []*pendingLookup) []batch {
 	return out
 }
 
-func (s *Service) fetchBatch(b batch) int {
+func (s *Service) fetchBatch(b batch) (int, int) {
 	ctx, cancel := context.WithTimeout(context.Background(), s.settings.ProviderTimeout)
 	defer cancel()
 
@@ -299,16 +428,19 @@ func (s *Service) fetchBatch(b batch) int {
 		for _, p := range b.lookups {
 			s.finish(p, Result{Carrier: p.key.Carrier, Number: p.key.Number, Error: code})
 		}
-		return len(b.lookups)
+		return len(b.lookups), 0
 	}
 
-	unused := 0
+	unused, uncharged := 0, 0
 	for _, p := range b.lookups {
 		outcome, ok := outcomes[p.key.Number]
 		if !ok {
 			s.finish(p, Result{Carrier: p.key.Carrier, Number: p.key.Number, Error: shipment.ErrProviderUnavailable})
 			unused++
 			continue
+		}
+		if outcome.Uncharged {
+			uncharged++
 		}
 		if outcome.Report == nil {
 			code := outcome.Error
@@ -327,7 +459,7 @@ func (s *Service) fetchBatch(b batch) int {
 		}
 		s.finish(p, Result{Carrier: p.key.Carrier, Number: p.key.Number, Report: &report, CheckedAt: checkedAt})
 	}
-	return unused
+	return unused, uncharged
 }
 
 func (s *Service) ttlFor(status shipment.Status) time.Duration {
@@ -371,4 +503,8 @@ func (s *Service) finish(p *pendingLookup, result Result) {
 
 func clientScope(clientID string) string {
 	return "client:" + clientID
+}
+
+func meteredClientScope(clientID string) string {
+	return clientScope(clientID) + ":metered"
 }

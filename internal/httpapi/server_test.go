@@ -321,3 +321,64 @@ func TestPresenceRejectsCrossSiteAndOtherMethods(t *testing.T) {
 		t.Errorf("without a counter = %d, want 404", rec.Code)
 	}
 }
+
+type meteredStub struct{ stubProvider }
+
+func (meteredStub) Metered() bool { return true }
+
+func TestMetaAndCheckReportMeteredCarriersAndQuota(t *testing.T) {
+	store, err := storage.Open(context.Background(), filepath.Join(t.TempDir(), "metered.db"))
+	if err != nil {
+		t.Fatalf("open store: %v", err)
+	}
+	t.Cleanup(func() { store.Close() })
+	router := provider.NewRouter()
+	router.Assign(carrier.ThailandPost, stubProvider{})
+	router.Assign(carrier.Flash, meteredStub{})
+	service := tracking.NewService(store, router, tracking.Settings{
+		CacheTTL: time.Hour, CacheTTLDelivered: time.Hour, CacheTTLNotFound: time.Hour,
+		DailyLookupLimit: 100, ClientDailyLookupLimit: 100, MeteredMonthlyLimit: 3100, MeteredClientDailyLimit: 2,
+		ProviderTimeout: time.Second,
+	}, nil)
+	server := NewServer(service, ratelimit.NewPerMinute(600, 100), Options{MaxRequestBytes: 4096, MaxItemsPerRequest: 5, ClientHashSalt: "salt"}, nil)
+	handler := server.Routes(nil)
+
+	rec := httptest.NewRecorder()
+	handler.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/api/meta", nil))
+	var meta metaResponse
+	if err := json.Unmarshal(rec.Body.Bytes(), &meta); err != nil {
+		t.Fatalf("decode meta: %v", err)
+	}
+	for _, c := range meta.Carriers {
+		if want := c.Code == "flash"; c.Metered != want {
+			t.Errorf("%s metered = %v, want %v", c.Code, c.Metered, want)
+		}
+	}
+	if m := meta.Quota.Metered; m == nil || m.MonthlyLimit != 3100 || m.ClientLimit != 2 || m.Available != 2 {
+		t.Fatalf("meta metered quota = %+v", meta.Quota.Metered)
+	}
+
+	rec = postJSON(handler, `{"items":[
+		{"carrier":"flash","trackingNumber":"TH0000000001AA"},
+		{"carrier":"flash","trackingNumber":"TH0000000002AA"},
+		{"carrier":"flash","trackingNumber":"TH0000000003AA"},
+		{"carrier":"thailandpost","trackingNumber":"EF000000001TH"}
+	]}`)
+	var body checkResponse
+	if err := json.Unmarshal(rec.Body.Bytes(), &body); err != nil {
+		t.Fatalf("decode check: %v", err)
+	}
+	codes := make([]string, len(body.Results))
+	for i, r := range body.Results {
+		codes[i] = r.ErrorCode
+	}
+	if !body.Results[0].OK || !body.Results[1].OK || body.Results[2].ErrorCode != "quota_exceeded" || !body.Results[3].OK {
+		t.Fatalf("error codes = %q, want the third Flash number over the per-person limit only", codes)
+	}
+	if m := body.Quota.Metered; m == nil || m.ClientUsedToday != 2 || m.UsedToday != 2 || m.Available != 0 {
+		t.Fatalf("check metered quota = %+v", body.Quota.Metered)
+	}
+	if !strings.Contains(rec.Body.String(), `"metered":{"monthlyLimit":3100`) {
+		t.Fatalf("metered quota should be in the JSON body: %s", rec.Body)
+	}
+}

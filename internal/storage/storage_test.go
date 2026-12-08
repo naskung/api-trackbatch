@@ -75,7 +75,7 @@ func TestCacheRoundTripAndExpiry(t *testing.T) {
 		t.Fatalf("expired entry should not be returned: %+v", found)
 	}
 
-	removed, err := store.PurgeExpired(ctx, "2026-12-01")
+	removed, err := store.PurgeExpired(ctx, "2026-12-01", "2026-10-29")
 	if err != nil {
 		t.Fatalf("purge: %v", err)
 	}
@@ -141,6 +141,37 @@ func TestReserveQuotaConcurrentNeverExceedsLimit(t *testing.T) {
 	}
 }
 
+func TestQuotaUsedBetweenSumsDaysAndPurgeKeepsTotalsLonger(t *testing.T) {
+	ctx := context.Background()
+	store := openTestStore(t)
+	for _, day := range []string{"2026-11-30", "2026-12-01", "2026-12-05", "2026-12-08"} {
+		requests := []QuotaRequest{{Scope: "metered", Limit: 100}, {Scope: "client:a:metered", Limit: 100}}
+		if _, err := store.ReserveQuota(ctx, day, 2, requests); err != nil {
+			t.Fatalf("reserve %s: %v", day, err)
+		}
+	}
+	used, err := store.QuotaUsedBetween(ctx, "metered", "2026-12-01", "2026-12-08")
+	if err != nil || used != 4 {
+		t.Fatalf("used between = %d, %v; want 4 (Dec 1 and Dec 5 only)", used, err)
+	}
+	if used, _ := store.QuotaUsedBetween(ctx, "metered", "2026-12-01", "2026-12-01"); used != 0 {
+		t.Fatalf("empty range = %d, want 0", used)
+	}
+
+	if _, err := store.PurgeExpired(ctx, "2026-12-02", "2026-11-01"); err != nil {
+		t.Fatalf("purge: %v", err)
+	}
+	if used, _ := store.QuotaUsed(ctx, "2026-12-01", "client:a:metered"); used != 0 {
+		t.Fatalf("per-client rows older than the client cutoff should be gone, got %d", used)
+	}
+	if used, _ := store.QuotaUsed(ctx, "2026-12-05", "client:a:metered"); used != 2 {
+		t.Fatalf("recent per-client rows should stay, got %d", used)
+	}
+	if used, _ := store.QuotaUsedBetween(ctx, "metered", "2026-11-01", "2026-12-09"); used != 8 {
+		t.Fatalf("site totals newer than the long cutoff should stay, got %d", used)
+	}
+}
+
 func TestClientHashSaltIsStable(t *testing.T) {
 	ctx := context.Background()
 	store := openTestStore(t)
@@ -165,7 +196,7 @@ func TestDailyVisitorsAddUpAndSurvivePurge(t *testing.T) {
 			t.Fatalf("add visitor: %v", err)
 		}
 	}
-	if _, err := store.PurgeExpired(ctx, "2026-12-01"); err != nil {
+	if _, err := store.PurgeExpired(ctx, "2026-12-01", "2026-10-29"); err != nil {
 		t.Fatalf("purge: %v", err)
 	}
 	total, err := store.TotalVisitors(ctx)

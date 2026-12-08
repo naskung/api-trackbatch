@@ -26,7 +26,10 @@ import (
 
 var bangkok = time.FixedZone("Asia/Bangkok", 7*3600)
 
-const quotaRetentionDays = 7
+const (
+	clientQuotaRetentionDays = 7
+	quotaRetentionDays       = 40
+)
 
 func main() {
 	logger := slog.New(slog.NewTextHandler(os.Stdout, &slog.HandlerOptions{Level: slog.LevelInfo}))
@@ -66,13 +69,15 @@ func run(logger *slog.Logger) error {
 
 	router := buildRouter(cfg, logger)
 	service := tracking.NewService(store, router, tracking.Settings{
-		CacheTTL:               cfg.CacheTTL,
-		CacheTTLDelivered:      cfg.CacheTTLDelivered,
-		CacheTTLNotFound:       cfg.CacheTTLNotFound,
-		DailyLookupLimit:       cfg.DailyLookupLimit,
-		ClientDailyLookupLimit: cfg.ClientDailyLookupLimit,
-		ProviderTimeout:        cfg.ProviderTimeout,
-		QuotaLocation:          bangkok,
+		CacheTTL:                cfg.CacheTTL,
+		CacheTTLDelivered:       cfg.CacheTTLDelivered,
+		CacheTTLNotFound:        cfg.CacheTTLNotFound,
+		DailyLookupLimit:        cfg.DailyLookupLimit,
+		ClientDailyLookupLimit:  cfg.ClientDailyLookupLimit,
+		MeteredMonthlyLimit:     cfg.MeteredMonthlyLimit,
+		MeteredClientDailyLimit: cfg.MeteredClientDailyLimit,
+		ProviderTimeout:         cfg.ProviderTimeout,
+		QuotaLocation:           bangkok,
 	}, logger)
 
 	site, err := web.NewSite(web.Options{
@@ -176,8 +181,10 @@ func buildRouter(cfg config.Config, logger *slog.Logger) *provider.Router {
 
 func purgeLoop(ctx context.Context, store *storage.Store, logger *slog.Logger) {
 	purge := func() {
-		keepFrom := time.Now().In(bangkok).AddDate(0, 0, -quotaRetentionDays).Format(time.DateOnly)
-		removed, err := store.PurgeExpired(ctx, keepFrom)
+		today := time.Now().In(bangkok)
+		keepClientFrom := today.AddDate(0, 0, -clientQuotaRetentionDays).Format(time.DateOnly)
+		keepFrom := today.AddDate(0, 0, -quotaRetentionDays).Format(time.DateOnly)
+		removed, err := store.PurgeExpired(ctx, keepClientFrom, keepFrom)
 		if err != nil {
 			logger.Error("purge failed", "error", err)
 			return
