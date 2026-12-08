@@ -225,6 +225,7 @@ SQLite ใช้ไลบรารี `modernc.org/sqlite` ที่เขีย
 ### อื่น ๆ
 
 - `GET /healthz` ตอบ `{"status":"ok"}` ใช้ตรวจว่าเซิร์ฟเวอร์ทำงาน
+- `POST /api/presence` (ไม่มี body) สัญญาณจากหน้าเว็บและแอปทุก 1 นาทีขณะหน้าเปิดอยู่ ตอบ `{"online": 3, "visitors": 1234}` คือคนที่ส่งสัญญาณใน 5 นาทีล่าสุด และผู้เข้าชมสะสม (คนไม่ซ้ำต่อวันรวมกัน) ปฏิเสธคำขอข้ามเว็บ (403) ตัวเลขเดียวกันแสดงท้ายหน้า `/`, `/guide`, `/privacy`
 - `GET /ads.txt` เสิร์ฟไฟล์จาก `ADS_TXT_PATH` (ถ้าไม่ตั้งจะได้ 404)
 - `GET /?lang=en` (หรือ `/guide?lang=zh-Hans`) ตั้งคุกกี้ภาษา `tb_lang` แล้ว redirect กลับหน้าเดิม คุกกี้อยู่ 1 ปีเมื่อยินยอมคุกกี้ ไม่อย่างนั้นเป็น session cookie
 - `POST /consent` (ฟอร์ม `choice=accepted|declined`, `return=/guide` ฯลฯ) บันทึกการยินยอมคุกกี้ใน `tb_consent` 180 วัน แล้ว redirect กลับ ปฏิเสธคำขอข้ามเว็บ (403) โฆษณาโหลดเฉพาะเมื่อ `tb_consent=accepted`

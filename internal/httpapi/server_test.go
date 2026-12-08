@@ -18,6 +18,7 @@ import (
 	"github.com/naskung/api-trackbatch/internal/shipment"
 	"github.com/naskung/api-trackbatch/internal/storage"
 	"github.com/naskung/api-trackbatch/internal/tracking"
+	"github.com/naskung/api-trackbatch/internal/visitors"
 )
 
 type stubProvider struct {
@@ -252,5 +253,71 @@ func TestWrongMethodAndUnknownAPI(t *testing.T) {
 	data, _ := io.ReadAll(rec.Body)
 	if !strings.Contains(string(data), "not_found") {
 		t.Fatalf("body %s", data)
+	}
+}
+
+type recordingPresence struct {
+	clients []string
+}
+
+func (p *recordingPresence) Seen(ctx context.Context, client string) visitors.Stats {
+	p.clients = append(p.clients, client)
+	return visitors.Stats{Online: len(p.clients), Visitors: 99}
+}
+
+func newPresenceServer(presence Presence) http.Handler {
+	options := Options{MaxRequestBytes: 4096, MaxItemsPerRequest: 5, ClientHashSalt: "salt", Presence: presence}
+	return NewServer(nil, ratelimit.NewPerMinute(600, 100), options, slog.New(slog.NewTextHandler(io.Discard, nil))).Routes(nil)
+}
+
+func TestPresenceCountsTheClientAndReturnsStats(t *testing.T) {
+	presence := &recordingPresence{}
+	handler := newPresenceServer(presence)
+	req := httptest.NewRequest(http.MethodPost, "/api/presence", nil)
+	req.RemoteAddr = "203.0.113.7:51000"
+	req.Header.Set("Sec-Fetch-Site", "same-origin")
+	rec := httptest.NewRecorder()
+	handler.ServeHTTP(rec, req)
+
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status = %d, body %s", rec.Code, rec.Body)
+	}
+	if got := rec.Header().Get("Cache-Control"); got != "no-store" {
+		t.Errorf("Cache-Control = %q", got)
+	}
+	var stats visitors.Stats
+	if err := json.Unmarshal(rec.Body.Bytes(), &stats); err != nil || stats != (visitors.Stats{Online: 1, Visitors: 99}) {
+		t.Fatalf("body = %s (%v)", rec.Body, err)
+	}
+	if len(presence.clients) != 1 || presence.clients[0] != "203.0.113.7" {
+		t.Fatalf("clients = %v", presence.clients)
+	}
+}
+
+func TestPresenceRejectsCrossSiteAndOtherMethods(t *testing.T) {
+	presence := &recordingPresence{}
+	handler := newPresenceServer(presence)
+
+	req := httptest.NewRequest(http.MethodPost, "/api/presence", nil)
+	req.Header.Set("Sec-Fetch-Site", "cross-site")
+	rec := httptest.NewRecorder()
+	handler.ServeHTTP(rec, req)
+	if rec.Code != http.StatusForbidden {
+		t.Errorf("cross-site POST = %d, want 403", rec.Code)
+	}
+
+	rec = httptest.NewRecorder()
+	handler.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/api/presence", nil))
+	if rec.Code != http.StatusMethodNotAllowed {
+		t.Errorf("GET = %d, want 405", rec.Code)
+	}
+	if len(presence.clients) != 0 {
+		t.Fatalf("rejected requests were counted: %v", presence.clients)
+	}
+
+	rec = httptest.NewRecorder()
+	newPresenceServer(nil).ServeHTTP(rec, httptest.NewRequest(http.MethodPost, "/api/presence", nil))
+	if rec.Code != http.StatusNotFound {
+		t.Errorf("without a counter = %d, want 404", rec.Code)
 	}
 }

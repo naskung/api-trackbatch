@@ -119,7 +119,52 @@
   - ภาพหน้าจอมือถือรอบแรก คำไทยในชิปใช้ฟอนต์ monospace จนตัวอักษรห่าง และตาราง Excel 4 คอลัมน์แคบเกิน → ชิปคำใช้ฟอนต์ปกติ ซ่อนคอลัมน์เลขออเดอร์บนจอ ≤ 640 px
 - ผล: `gofmt -l .` ว่าง, `go vet ./...` ผ่าน, `go test -count=1 ./...` ผ่านทุกแพ็กเกจ (62 test functions), E2E ใน `../trackbatch/e2e` 16/16 (รวมสถานการณ์ cookie consent ใหม่และบิลจริง) ภาพหน้าจอ 390 px และ 1280 px ของหน้าแรก คู่มือ และ privacy ไม่ล้นแนวนอน
 
-## ผลการทดสอบล่าสุด (2026-12-07)
+## 15. แถบคุกกี้ไม่ติดขอบล่าง: CSS เก่าค้างในเบราว์เซอร์
+
+- อาการ: ผู้ใช้เห็นแถบขอความยินยอมอยู่ล่างสุดของหน้า ไม่ sticky
+- สาเหตุ: `site.css` มี `position: sticky; bottom: 0` แล้ว แต่ `/static/` ส่ง `Cache-Control: public, max-age=3600` และ URL ไม่เปลี่ยน เบราว์เซอร์จึงใช้ CSS ก่อนมีแถบได้นานถึง 1 ชั่วโมง แถบเลยไม่มีสไตล์และไปอยู่ท้ายหน้า
+- แก้: `assetVersion` + `pageData.Assets` เทมเพลตอ้าง `site.css?v=…`, `site.js?v=…`, `ads.js?v=…` เทสต์ `TestStaticAssetsCarryContentVersion` และ E2E ตรวจว่าเมื่อเลื่อนถึงกลางหน้า แถบมี `position: sticky` และขอบล่างตรงกับขอบจอ (มือถือ 390 px และเดสก์ท็อป)
+- ผล: `gofmt -l .` ว่าง, `go vet ./...` ผ่าน, `go test -count=1 ./internal/web/` ok (63 test functions ทั้ง repo), `E2E_ONLY="cookie" node run.mjs` 1/1 scenarios passed, หน้าแรกอ้าง `static/site.css?v=297827a5b973`
+
+## 16. คู่มือ: ลักษณะเลขพัสดุของทุกขนส่ง
+
+- ที่มา: ผู้ใช้ถามว่าทำไมการ์ดขนส่งในคู่มือมีตัวอย่างเลขแค่ไปรษณีย์ไทยกับ Flash
+- ค้นข้อมูล: หน้าติดตามทางการของ KEX, J&T, SPX, LEX, Ninja Van, BEST, Nim ไม่มีตัวอย่างหรือคำอธิบายรูปแบบเลข เว็บรวมข้อมูล (ProShip, etrackings, Ship24, 4tracking, Parcel Monitor ฯลฯ) ขัดกันเอง เช่น KEX ขึ้นต้น `PRO`/`TBK`/`KEX`/`SHP` แล้วแต่แหล่ง รายละเอียดใน `docs/PROVIDERS.md` หัวข้อ "ลักษณะเลขที่แสดงในคู่มือ"
+- ตัดสินใจ: ไม่แต่งเลขตัวอย่างให้ขนส่งที่ยังไม่ยืนยัน เพิ่มบรรทัด "ลักษณะเลข" ทุกการ์ด (ยกเว้นขนส่งอื่น ๆ) เฉพาะสิ่งที่หลายแหล่งตรงกัน (J&T เลขล้วน 12 หลัก, SPX ขึ้นต้น TH, LEX ขึ้นต้น LEX, KEX หลายแบบ) Ninja Van/BEST/Nim เขียนว่า "หลายแบบ ยังไม่พบรูปแบบที่ยืนยันได้" และเพิ่มหมายเหตุว่าลักษณะเลขมาจากเลขที่พบบ่อย ไม่ใช่รูปแบบทางการ ระบบดูชื่อขนส่งในบิลเป็นหลัก
+- ไฟล์: `internal/web/guide.go` (`guideShapes`, `Shape`), `templates/guide.html`, `static/site.css` (`.carrier-shape`), `locales/{th,en,zh-Hans}.json` (+9 คีย์ เป็น 177), `site_test.go` (`TestGuideListsEveryCarrier` ตรวจลักษณะเลข), `docs/PROVIDERS.md`, `docs/ARCHITECTURE.md`
+- ตรวจว่าเทสต์จับได้จริง: ลบ `carrier.LEX` ออกจาก `guideShapes` ชั่วคราว → `site_test.go:272: guide has no number shape for lex` FAIL แล้วคืนไฟล์ → ok
+- ผล: `gofmt -l .` ว่าง, `go vet ./...` ผ่าน, `go test ./...` ผ่านทุกแพ็กเกจ (63 test functions), ภาพหน้าจอ `#carriers` 390 px และ 1280 px ภาษาไทยและอังกฤษ ไม่ล้นแนวนอน มี `.carrier-shape` 9 การ์ด
+
+## 17. ตัวนับคนออนไลน์และยอดผู้เข้าชม
+
+- ที่มา: ผู้ใช้อยากแสดงจำนวนคนที่ออนไลน์และยอดเข้าเว็บ เลือกแบบที่แนะนำ: นับคนไม่ซ้ำต่อวันรวมสะสม แสดงท้ายทุกหน้าเว็บ นับทุกคนโดยไม่ใช้คุกกี้ "ออนไลน์" คือส่งสัญญาณภายใน 5 นาที สัญญาณทุก 1 นาที
+- ทำ
+  - `internal/visitors.Counter`: HMAC-SHA256 ของ IP ด้วย salt สุ่มในหน่วยความจำที่เปลี่ยนทุกวันตามเวลาไทย ชุดคนที่เห็นวันนี้กับเวลาล่าสุดของคนออนไลน์อยู่ในหน่วยความจำ จำกัด 200,000 รายการ ลบรายการออนไลน์ที่เกิน 5 นาที (ตรวจทุก 30 วินาที) โหลดยอดสะสมจากฐานข้อมูลตอนเริ่ม
+  - `storage`: migration 2 ตาราง `daily_visitors(day, visitors)`, `AddDailyVisitor`, `TotalVisitors` ไม่ถูก `PurgeExpired` ลบ
+  - `httpapi`: `POST /api/presence` (ห่อ `http.CrossOriginProtection`, 405 สำหรับ method อื่น, ไม่มี route ถ้าไม่ได้ส่ง `Presence` มา)
+  - `web`: `Options.Presence`, footer แสดง "ออนไลน์ตอนนี้ n คน · ผู้เข้าชมทั้งหมด n คน" (`data-template` ให้ JS แทนตัวเลข), `groupDigits`, `site.js` ส่งสัญญาณตอนเปิดหน้า ทุก 60 วินาที และตอนกลับมาที่แท็บ (ข้ามเมื่อแท็บซ่อน)
+  - ข้อความ: `footer.online`, `footer.visitors`, `privacy.visitors.title/body` และแก้ `home.privacy.body` (เดิมเขียนว่าหน้าเช็กพัสดุ "ไม่มีตัวเก็บสถิติ" ตอนนี้แอปส่งสัญญาณเปล่าด้วย) ทั้งสามภาษา (181 คีย์)
+  - หน้า privacy มีหัวข้อ `#visitors` อธิบายวิธีนับ สิ่งที่เก็บ และข้อจำกัด (IP เดียวกันนับเป็นคนเดียว)
+- ไฟล์: `internal/visitors/{counter.go,counter_test.go}`, `internal/storage/{migrations.go,visitors.go,storage_test.go}`, `internal/httpapi/{server.go,server_test.go}`, `internal/web/{site.go,site_test.go}`, `templates/{layout.html,privacy.html}`, `static/{site.js,site.css}`, `locales/*.json`, `cmd/server/main.go`, `README.md`, `docs/ARCHITECTURE.md`, `CLAUDE.md`
+- เทสต์ใหม่: `TestCountsEachVisitorOncePerDay`, `TestOnlineDropsAfterTheWindow`, `TestNewDayRotatesIdentifiersAndCountsAgain`, `TestStopsTrackingNewVisitorsAtTheLimit`, `TestDailyVisitorsAddUpAndSurvivePurge`, `TestPresenceCountsTheClientAndReturnsStats`, `TestPresenceRejectsCrossSiteAndOtherMethods`, `TestFooterShowsVisitorStats`, `TestGroupDigits` และ E2E "visitor counter" ใน `../trackbatch/e2e`
+- ผล: `gofmt -l .` ว่าง, `go vet ./...` ผ่าน, `go test -count=1 ./...` ผ่านทุกแพ็กเกจ (72 test functions), `go test -race ./internal/visitors/` ok, E2E 16/16 (ไม่รวมบิลจริง), ภาพหน้าจอ footer 390 px และ 1280 px ไม่ล้น แสดง "ออนไลน์ตอนนี้ 1 คน ผู้เข้าชมทั้งหมด 1 คน"
+
+## 18. คู่มือ: ถ่ายรูปบิลอย่างไรให้อ่านได้
+
+- ที่มา: แอป `/track/` อ่านรูปถ่ายบิลและหน้าสแกนได้แล้วด้วย OCR ในเบราว์เซอร์ (WORK_LOG ของ `trackbatch` ข้อ 23) ผู้ใช้อยากมีตัวอย่างว่าควรถ่ายอย่างไร
+- ทำ
+  - หัวข้อใหม่ `#photo` ในหน้าคู่มือ (หลังหัวข้อ Excel) และลิงก์ในสารบัญ: คำอธิบาย เคล็ดลับ 6 ข้อ (วางบนพื้นเรียบ ถ่ายตรงจากด้านบน แสงทั่วไม่มีเงา เต็มกรอบและโฟกัส บิลยาวถ่ายเป็นช่วงให้ซ้อนกัน มีไฟล์ PDF/Excel ใช้ไฟล์แม่นกว่า) กล่อง "ตรวจก่อนเช็กทุกครั้ง" และรูปตัวอย่าง 4 รูป (ถูก, เอียง, มีเงา, เบลอ) ขอบเขียว ✓ / ขอบแดง ✕
+  - `guide.go`: `guidePhoto` + `guidePhotos`, `site.go`: `pageData.PhotoExamples`, `site.css`: `.photo-examples` 4 คอลัมน์ (2 คอลัมน์เมื่อจอ ≤ 640 px)
+  - รูป `static/guide/photo-{good,tilted,shadow,blurry}.jpg` (480×640) เป็นบิลสังเคราะห์ที่วาดด้วย `../trackbatch/e2e/make_photo_fixtures.mjs` (เลขตัวอย่าง `TH01234ABCDE5F`, `EF123456785TH`, `5000000000123` ชื่อ "ลูกค้าทดสอบ")
+  - ข้อความสามภาษา: คีย์ใหม่ `guide.photo.*` และ `guide.trouble.q12`/`a12` (ถ่ายแล้วอ่านเลขผิด) แก้ `meta.home.description`, `home.hero.lead`, `home.hero.note`, `home.step1.body`, `home.privacy.body`, `guide.lead`, `guide.step1`, `guide.trouble.q1`/`a1`, `privacy.files.body` ให้บอกว่ารับรูปและอ่านในเครื่อง ไม่อัปโหลด ไม่เก็บ
+  - แก้ชื่อปุ่มในขั้นตอนคู่มือภาษาอังกฤษและจีนให้ตรงกับแอป ("Start tracking", "开始查件")
+- ไม่ได้แก้โค้ดเซิร์ฟเวอร์ส่วนอื่น: CSP ของ `/track/` มี `'wasm-unsafe-eval'` และ `worker-src 'self'` อยู่แล้ว ไฟล์ `/track/ocr/` เสิร์ฟผ่าน `FlutterApp` เหมือนไฟล์อื่นของแอป ไม่มี endpoint ใหม่ รูปไม่ถูกส่งมาที่เซิร์ฟเวอร์
+- ไฟล์: `internal/web/{guide.go,site.go,site_test.go}`, `templates/guide.html`, `static/site.css`, `static/guide/photo-*.jpg`, `locales/{th,en,zh-Hans}.json`, `docs/ARCHITECTURE.md`, `CLAUDE.md`
+- เทสต์ใหม่: `TestGuideShowsPhotoTipsWithExampleImages` (ข้อความ `guide.photo.*` ทุกภาษา, ลิงก์ `#photo`, `src` ของรูป, รูปเสิร์ฟเป็น `image/jpeg`, มีรูปที่ถูกต้องรูปเดียว)
+- ภาพหน้าจอที่ตรวจ: หัวข้อรูปถ่ายในคู่มือ 390 px และ 1280 px ไม่ล้นจอ
+- ผล: ดูข้างล่าง
+
+## ผลการทดสอบล่าสุด (2026-12-08)
 
 ```text
 $ gofmt -l .
@@ -128,11 +173,11 @@ $ go vet ./...
 (ผ่าน)
 $ go test -count=1 ./...
 ok  internal/carrier, internal/config, internal/httpapi, internal/provider/seventeentrack,
-    internal/provider/thailandpost, internal/ratelimit, internal/storage, internal/tracking, internal/web
-62 test functions ผ่าน 0 ล้มเหลว
+    internal/provider/thailandpost, internal/ratelimit, internal/storage, internal/tracking, internal/visitors, internal/web
+73 test functions ผ่าน 0 ล้มเหลว
 ```
 
-E2E ในเบราว์เซอร์จริง (รันจาก `../trackbatch/e2e`, build เซิร์ฟเวอร์นี้แล้วรัน 4 ชุดค่า: ไม่ตั้งค่า, ตั้งค่ากับ mock, โควตา 3, rate limit 20/นาที burst 1): **16/16 ผ่าน** รายละเอียดอยู่ใน WORK_LOG ของ `trackbatch`
+E2E ในเบราว์เซอร์จริง (รันจาก `../trackbatch/e2e`, build เซิร์ฟเวอร์นี้แล้วรัน 5 ชุดค่า: ไม่ตั้งค่า, ตั้งค่ากับ mock, โควตา 3, rate limit 20/นาที burst 1, ตัวนับผู้เข้าชม): **16/16 ผ่าน** (ไม่รวมบิลจริง) รวมสถานการณ์อ่านรูปถ่ายและหน้าสแกนที่ตรวจว่าตัวอ่านโหลดจาก `/track/ocr/` ได้ภายใต้ CSP รายละเอียดอยู่ใน WORK_LOG ของ `trackbatch`
 
 ## งานค้าง
 
@@ -142,4 +187,5 @@ E2E ในเบราว์เซอร์จริง (รันจาก `../
 - ตั้ง `SITE_CONTACT_EMAIL` ให้หน้า privacy มีช่องทางติดต่อ
 - deploy: HTTPS ผ่าน reverse proxy, `TRUST_PROXY_HEADERS`, service ที่รีสตาร์ตเอง
 - ยืนยันรูปแบบลิงก์ตรงของขนส่งใหม่จากเว็บทางการก่อนเพิ่ม `directUrlTemplate`
+- ตัวนับผู้เข้าชม: ถ้า deploy หลัง reverse proxy ต้องตั้ง `TRUST_PROXY_HEADERS=true` ไม่อย่างนั้นทุกคนจะมี IP ของ proxy และนับเป็นคนเดียว
 - ทุกเลขที่ไม่ใช่ไปรษณีย์ไทยใช้โควตา 17TRACK ตรวจว่าโควตาพอกับจำนวนเลขต่อวันก่อนเปิดจริง

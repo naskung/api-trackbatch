@@ -7,6 +7,7 @@
   │  /  /guide  /privacy        → internal/web (เทมเพลต + ข้อความ 3 ภาษา + ช่องโฆษณา)
   │  /track/...                  → internal/web.FlutterApp (ไฟล์จาก FLUTTER_WEB_DIR)
   │  /api/meta                   → internal/httpapi
+  │  /api/presence               → internal/httpapi → visitors.Counter (หน่วยความจำ + daily_visitors)
   │  /api/tracking/check         → internal/httpapi → ratelimit → tracking.Service
   │                                                        │
   │                                   storage (SQLite) ◄───┤ แคช, โควตา, salt
@@ -30,6 +31,7 @@
 | `internal/storage` | SQLite: migration, แคช, โควตา, salt |
 | `internal/tracking` | `Service.Check` รวมตรรกะแคช โควตา ตัดเลขซ้ำ และแบ่งชุด |
 | `internal/ratelimit` | token bucket ต่อผู้ใช้ในหน่วยความจำ |
+| `internal/visitors` | ตัวนับผู้เข้าชม: คนออนไลน์ (สัญญาณใน 5 นาที) และคนไม่ซ้ำต่อวัน |
 | `internal/httpapi` | handler ของ API, security headers, log คำขอ |
 | `internal/web` | หน้าเว็บ, ข้อความหลายภาษา, ภาษาจากคุกกี้, โฆษณา, ads.txt, เสิร์ฟแอป Flutter |
 
@@ -71,6 +73,7 @@ type Provider interface {
 - `tracking_cache` คีย์หลัก `(carrier, tracking_number)` เก็บ `report_json` (สถานะ ข้อความ และเหตุการณ์) กับเวลา `fetched_at`, `expires_at`
 - `quota_usage` คีย์หลัก `(day, scope)` นับเฉพาะการถามผู้ให้บริการจริง
 - `app_settings.client_hash_salt` สุ่มครั้งแรกที่เปิดเซิร์ฟเวอร์ ใช้แฮช IP
+- `daily_visitors` (migration 2) คีย์หลัก `day` (วันที่ตามเวลาไทย) เก็บแค่จำนวนผู้เข้าชมไม่ซ้ำของวันนั้น ไม่มี IP หรือค่าแฮช `purgeLoop` ไม่ลบตารางนี้ เพราะยอดสะสมคือผลรวมทุกแถว
 - `cmd/server.purgeLoop` ลบแคชที่หมดอายุและโควตาที่เก่ากว่า 7 วัน ตอนเริ่มและทุกชั่วโมง
 - เพิ่มตารางหรือคอลัมน์ใหม่ด้วยการต่อท้าย `migrations` ใน `internal/storage/migrations.go` (ห้ามแก้ migration ที่มีอยู่)
 
@@ -82,21 +85,24 @@ type Provider interface {
   - ยอมรับ: `tb_lang` อยู่ 1 ปี, site.js และแอปเก็บ localStorage, หน้าที่มีโฆษณาโหลด `ads.js`
   - ไม่ยอมรับหรือยังไม่เลือก: `tb_lang` เป็น session cookie, site.js และแอปลบ localStorage, ไม่ render ช่องโฆษณาและส่ง CSP แบบเข้มงวด
   - หน้า `/privacy#cookies` แสดงตัวเลือกปัจจุบันและฟอร์มเปลี่ยนใจ ท้ายทุกหน้ามีลิงก์ "ตั้งค่าคุกกี้"
-- คู่มือ (`guide.go`): การ์ดขนส่งสร้างจาก `carrier.All()` ป้ายลิงก์มาจาก `DirectURLTemplate()`/`OfficialSearchURL` คำที่ระบบรู้จักอยู่ใน `guideKeywords` ต้องตรงกับ `../trackbatch/lib/core/carriers/carrier_label.dart` `TestGuideListsEveryCarrier` ตรวจว่าทุกขนส่งมีการ์ดและคำ และตัวอย่างเลขผ่าน `ValidNumber`
+- คู่มือ (`guide.go`): การ์ดขนส่งสร้างจาก `carrier.All()` ป้ายลิงก์มาจาก `DirectURLTemplate()`/`OfficialSearchURL` คำที่ระบบรู้จักอยู่ใน `guideKeywords` ต้องตรงกับ `../trackbatch/lib/core/carriers/carrier_label.dart` ลักษณะเลขของแต่ละขนส่งอยู่ใน `guideShapes` (ชี้ไปข้อความ `guide.carriers.shape.*`) ตัวอย่างเลขใน `guideExamples` มีเฉพาะขนส่งที่รูปแบบยืนยันแล้ว (ไปรษณีย์ไทย, Flash) ที่มาของข้อมูลอยู่ใน `PROVIDERS.md` `TestGuideListsEveryCarrier` ตรวจว่าทุกขนส่งมีการ์ด คำ และลักษณะเลขที่แสดงจริง ตัวอย่างเลขผ่าน `ValidNumber` และขนส่งที่มีตัวอย่างต้องไม่ใช่ลักษณะ "หลายแบบ"
 - ไฟล์ตัวอย่าง `static/samples/sample-bill.pdf` และ `sample-orders.xlsx` คัดลอกจาก `../trackbatch/test/fixtures/guide_sample_bill.pdf` และ `guide_sample_orders.xlsx` (ข้อมูลสมมติ มีทุกขนส่ง) เทสต์ของ Flutter ตรวจว่าอ่านได้ทุกแถว
+- หัวข้อ "ถ่ายรูปบิล" (`#photo`) ในคู่มือ: เคล็ดลับ 6 ข้อ (`guide.photo.tip1`–`tip6`) และรูปตัวอย่าง 4 รูปจาก `guidePhotos` ใน `guide.go` (`good` ถูก, `tilted`, `shadow`, `blurry` ไม่ควรทำ) ส่งให้เทมเพลตทาง `pageData.PhotoExamples` รูปอยู่ที่ `static/guide/photo-<ชื่อ>.jpg` (480×640) เป็นบิลสังเคราะห์ที่วาดด้วย `../trackbatch/e2e/make_photo_fixtures.mjs` ไม่ใช่รูปบิลจริง `TestGuideShowsPhotoTipsWithExampleImages` ตรวจข้อความทุกภาษา ลิงก์ในสารบัญ รูปที่เสิร์ฟเป็น `image/jpeg` และมีรูปที่ถูกต้องรูปเดียว
 - หน้า `/privacy` ดึงอายุแคชจาก config จริง (`privacyFacts`) จึงไม่ต้องแก้ข้อความเมื่อเปลี่ยน TTL
 - `TestEveryLocaleHasEveryKey` บังคับให้ทุกภาษามีคีย์ครบ
+- `/static/` ส่ง `Cache-Control: max-age=3600` เทมเพลตจึงอ้าง `site.css`, `site.js`, `ads.js` แบบ `?v=<hash>` (`assetVersion` คำนวณ SHA-256 ของไฟล์ .css/.js ตอนเริ่มเซิร์ฟเวอร์) แก้ CSS/JS แล้วเบราว์เซอร์โหลดใหม่ทันที ไม่ค้างของเก่า
 - ช่องโฆษณา (`{{template "ad" .}}`) แสดงเมื่อ `AdsConfig.UnitFor(page)` คืนค่า ซึ่งมีแค่ `home` และ `guide` สคริปต์ `static/ads.js` โหลด GPT, กำหนดขนาดตามจอ, ขอโฆษณาแบบไม่ปรับตามบุคคลเมื่อ `ADS_NON_PERSONALIZED=true` และซ่อนช่องเมื่อไม่มีโฆษณา
-- `FlutterApp` เปิดไฟล์ผ่าน `os.OpenRoot` จึงอ่านไฟล์นอก `FLUTTER_WEB_DIR` ไม่ได้ path ที่ไม่มีนามสกุลและไม่มีไฟล์จะได้ `index.html` (ลิงก์ตรงและรีเฟรชได้) path ที่มีนามสกุลแต่ไม่มีไฟล์ได้ 404 ถ้ายังไม่ build ได้หน้า "แอปเช็กพัสดุยังไม่พร้อม"
+- `FlutterApp` เปิดไฟล์ผ่าน `os.OpenRoot` จึงอ่านไฟล์นอก `FLUTTER_WEB_DIR` ไม่ได้ path ที่ไม่มีนามสกุลและไม่มีไฟล์จะได้ `index.html` (ลิงก์ตรงและรีเฟรชได้) path ที่มีนามสกุลแต่ไม่มีไฟล์ได้ 404 ถ้ายังไม่ build ได้หน้า "แอปเช็กพัสดุยังไม่พร้อม" ทุกไฟล์ได้ `Cache-Control: no-cache` พร้อม `Last-Modified` เบราว์เซอร์จึงเก็บไฟล์ใหญ่อย่างตัวอ่านรูป `/track/ocr/` (ประมาณ 6 MB) ไว้ใน HTTP cache แล้วถามซ้ำได้ 304 เมื่อไฟล์ไม่เปลี่ยน
 
 ## ความปลอดภัยและความเป็นส่วนตัว
 
 | เรื่อง | ทำอย่างไร |
 | --- | --- |
-| CSP ของ `/track/` | `script-src 'self' 'wasm-unsafe-eval'`, `worker-src 'self' blob:`, `connect-src 'self' https://fonts.gstatic.com`, `frame-ancestors 'none'` ไม่มีโดเมนโฆษณา |
+| CSP ของ `/track/` | `script-src 'self' 'wasm-unsafe-eval'` (CanvasKit และ OCR ใน `/track/ocr/` ใช้ WebAssembly), `worker-src 'self' blob:` (worker ของ pdf.js และ tesseract.js มาจาก origin เรา), `connect-src 'self' https://fonts.gstatic.com`, `frame-ancestors 'none'` ไม่มีโดเมนโฆษณา |
 | CSP ของหน้าเว็บ | `default-src 'self'` เมื่อไม่มีโฆษณา (รวมเมื่อผู้ใช้ยังไม่ยินยอมคุกกี้) หน้าที่มีโฆษณาไม่ส่ง CSP |
 | header อื่น | `X-Content-Type-Options: nosniff`, `Permissions-Policy`, `X-Frame-Options: DENY`, `Referrer-Policy` (`no-referrer` สำหรับ API และแอป) |
 | log | `method`, `path`, `status`, `duration_ms` เท่านั้น ไม่มี query string, body หรือเลขพัสดุ |
 | ข้อมูลส่วนตัวจากผู้ให้บริการ | ไม่เก็บ `receiver_name`, `signature` |
 | IP | เก็บเป็นค่าแฮชผสม salt ในตารางโควตา 7 วัน |
+| ตัวนับผู้เข้าชม | `visitors.Counter` แปลง IP เป็น HMAC-SHA256 ด้วย salt สุ่มที่อยู่ในหน่วยความจำและเปลี่ยนทุกวัน (เวลาไทย) ตอนขึ้นวันใหม่ล้าง salt และรายการแฮชทั้งหมด จำกัดไว้ 200,000 รายการต่อวัน เกินแล้วไม่นับคนใหม่ ฐานข้อมูลเก็บแค่จำนวนต่อวัน รีสตาร์ตกลางวันทำให้คนที่เข้ามาแล้วในวันนั้นถูกนับซ้ำได้ คนที่ใช้ IP เดียวกันนับเป็นคนเดียว `POST /api/presence` ไม่อ่าน body และห่อด้วย `http.CrossOriginProtection` หน้าเว็บส่งสัญญาณจาก `static/site.js` (เฉพาะตอน `visibilityState` ไม่ใช่ `hidden`) แอปส่งจาก `PresenceReporter` |
 | ขนาดคำขอ | จำกัด body, จำนวนรายการ และความยาวฟิลด์ |

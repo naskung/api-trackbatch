@@ -24,7 +24,10 @@ Browser tests live in `../trackbatch/e2e` (`node run.mjs`); they build this serv
 - No parcel data in URLs of this site.
 - `/track/` must never load ad scripts. Ads appear only on `/` and `/guide`, carry the "โฆษณา" label, hide when empty, and never block or pop up.
 - Ads, the year-long `tb_lang` cookie and localStorage are used only after `tb_consent=accepted`. Without consent: no ad slot, strict CSP, session-only language cookie. The consent bar must offer accept and decline with equal weight.
+- The visitor counter (`internal/visitors`) keeps IP hashes only in memory, keyed with a random secret that changes every day; the database stores only per-day counts (`daily_visitors`). `POST /api/presence` takes no body. Never store raw IPs or let heartbeats carry page or bill data.
 - The guide lists every carrier from `carrier.All()`; keep `guideKeywords` in `internal/web/guide.go` in step with `../trackbatch/lib/core/carriers/carrier_label.dart`.
+- Guide example images (`static/guide/photo-*.jpg`) and sample files (`static/samples/`) are synthetic and generated from `../trackbatch` (`node e2e/make_photo_fixtures.mjs`, the guide sample fixtures). Never replace them with photos or screenshots of real bills.
+- The Flutter app reads bill photos with OCR in the browser only; files under `/track/ocr/` are served like any other app file. Never add a server endpoint that accepts images or bill files.
 - The privacy page (`internal/web/locales/*.json`, `privacy.*` keys) must describe actual behaviour. Update it in all three languages when behaviour changes.
 - Every user-visible string on the site goes into all three locale files (`th`, `en`, `zh-Hans`); `TestEveryLocaleHasEveryKey` enforces it.
 - Without a provider key the API answers `not_configured`. Never fake statuses.

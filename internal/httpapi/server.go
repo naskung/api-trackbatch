@@ -1,6 +1,7 @@
 package httpapi
 
 import (
+	"context"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
@@ -12,6 +13,7 @@ import (
 
 	"github.com/naskung/api-trackbatch/internal/ratelimit"
 	"github.com/naskung/api-trackbatch/internal/tracking"
+	"github.com/naskung/api-trackbatch/internal/visitors"
 )
 
 type Options struct {
@@ -19,6 +21,11 @@ type Options struct {
 	MaxItemsPerRequest int
 	TrustProxyHeaders  bool
 	ClientHashSalt     string
+	Presence           Presence
+}
+
+type Presence interface {
+	Seen(ctx context.Context, client string) visitors.Stats
 }
 
 type Server struct {
@@ -41,6 +48,10 @@ func (s *Server) Routes(site http.Handler) http.Handler {
 	mux.HandleFunc("/api/tracking/check", methodNotAllowed(http.MethodPost))
 	mux.HandleFunc("GET /api/meta", s.handleMeta)
 	mux.HandleFunc("/api/meta", methodNotAllowed(http.MethodGet))
+	if s.options.Presence != nil {
+		mux.Handle("POST /api/presence", http.NewCrossOriginProtection().Handler(http.HandlerFunc(s.handlePresence)))
+		mux.HandleFunc("/api/presence", methodNotAllowed(http.MethodPost))
+	}
 	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusOK, map[string]string{"status": "ok"})
 	})
@@ -51,6 +62,10 @@ func (s *Server) Routes(site http.Handler) http.Handler {
 		mux.Handle("/", site)
 	}
 	return s.logRequests(securityHeaders(mux))
+}
+
+func (s *Server) handlePresence(w http.ResponseWriter, r *http.Request) {
+	writeJSON(w, http.StatusOK, s.options.Presence.Seen(r.Context(), s.clientIP(r)))
 }
 
 func (s *Server) clientID(r *http.Request) string {

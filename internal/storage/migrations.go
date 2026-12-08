@@ -38,6 +38,16 @@ var migrations = []migration{
 			)`,
 		},
 	},
+	{
+		version: 2,
+		name:    "daily visitor counts",
+		statements: []string{
+			`CREATE TABLE IF NOT EXISTS daily_visitors (
+				day TEXT PRIMARY KEY,
+				visitors INTEGER NOT NULL DEFAULT 0
+			)`,
+		},
+	},
 }
 
 func (s *Store) Migrate(ctx context.Context) error {

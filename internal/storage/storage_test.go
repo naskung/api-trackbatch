@@ -153,3 +153,23 @@ func TestClientHashSaltIsStable(t *testing.T) {
 		t.Fatal("salt should be stable")
 	}
 }
+
+func TestDailyVisitorsAddUpAndSurvivePurge(t *testing.T) {
+	ctx := context.Background()
+	store := openTestStore(t)
+	if total, err := store.TotalVisitors(ctx); err != nil || total != 0 {
+		t.Fatalf("empty total = %d, %v", total, err)
+	}
+	for _, day := range []string{"2026-01-01", "2026-01-01", "2026-12-07"} {
+		if err := store.AddDailyVisitor(ctx, day); err != nil {
+			t.Fatalf("add visitor: %v", err)
+		}
+	}
+	if _, err := store.PurgeExpired(ctx, "2026-12-01"); err != nil {
+		t.Fatalf("purge: %v", err)
+	}
+	total, err := store.TotalVisitors(ctx)
+	if err != nil || total != 3 {
+		t.Fatalf("total = %d, %v; want 3", total, err)
+	}
+}

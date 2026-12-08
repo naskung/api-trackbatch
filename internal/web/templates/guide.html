@@ -10,6 +10,7 @@
       <a href="#carriers">{{.T "guide.carriers.title"}}</a>
       <a href="#pdf">{{.T "guide.pdf.title"}}</a>
       <a href="#excel">{{.T "guide.excel.title"}}</a>
+      <a href="#photo">{{.T "guide.photo.title"}}</a>
       <a href="#samples">{{.T "guide.samples.title"}}</a>
       <a href="#help">{{.T "guide.trouble.title"}}</a>
     </nav>
@@ -49,6 +50,9 @@
         </div>
         <p class="carrier-line"><span class="carrier-line-label">{{if eq .Code "other"}}{{$.T "guide.carriers.other_names"}}{{else}}{{$.T "guide.carriers.keywords"}}{{end}}</span>
           {{- range .Keywords}} <span class="keyword">{{.}}</span>{{end}}</p>
+        {{- with .Shape}}
+        <p class="carrier-line"><span class="carrier-line-label">{{$.T "guide.carriers.shape"}}</span> <span class="carrier-shape">{{$.T .}}</span></p>
+        {{- end}}
         {{- if .Example}}
         <p class="carrier-line"><span class="carrier-line-label">{{$.T "guide.carriers.example"}}</span> <code>{{.Example}}</code></p>
         {{- end}}
@@ -58,6 +62,7 @@
       </li>
       {{- end}}
     </ul>
+    <p class="hint">{{.T "guide.carriers.shape_note"}}</p>
     <p class="hint">{{.T "guide.carriers.service_note"}}</p>
     <p class="hint">{{.T "guide.carriers.link_note"}}</p>
   </div>
@@ -104,7 +109,33 @@
   </div>
 </section>
 
-<section class="section" id="samples">
+<section class="section" id="photo">
+  <div class="container narrow">
+    <h2>{{.T "guide.photo.title"}}</h2>
+    <p>{{.T "guide.photo.body"}}</p>
+    <h3>{{.T "guide.photo.tips"}}</h3>
+    <ol class="numbered">
+      <li>{{.T "guide.photo.tip1"}}</li>
+      <li>{{.T "guide.photo.tip2"}}</li>
+      <li>{{.T "guide.photo.tip3"}}</li>
+      <li>{{.T "guide.photo.tip4"}}</li>
+      <li>{{.T "guide.photo.tip5"}}</li>
+      <li>{{.T "guide.photo.tip6"}}</li>
+    </ol>
+    <h3>{{.T "guide.photo.examples"}}</h3>
+    <div class="photo-examples">
+      {{- range .PhotoExamples}}
+      <figure class="photo-example{{if .Good}} photo-example-good{{end}}">
+        <img src="/static/guide/photo-{{.Name}}.jpg" width="480" height="640" loading="lazy" alt="{{$.T (printf "guide.photo.%s" .Name)}}">
+        <figcaption>{{$.T (printf "guide.photo.%s" .Name)}}</figcaption>
+      </figure>
+      {{- end}}
+    </div>
+    <p class="hint">{{.T "guide.photo.check"}}</p>
+  </div>
+</section>
+
+<section class="section section-muted" id="samples">
   <div class="container narrow">
     <h2>{{.T "guide.samples.title"}}</h2>
     <p>{{.T "guide.samples.body"}}</p>
@@ -117,13 +148,14 @@
 
 {{template "ad" .}}
 
-<section class="section section-muted" id="help">
+<section class="section" id="help">
   <div class="container narrow">
     <h2>{{.T "guide.trouble.title"}}</h2>
     <div class="faq">
       <details><summary>{{.T "guide.trouble.q1"}}</summary><p>{{.T "guide.trouble.a1"}}</p></details>
       <details><summary>{{.T "guide.trouble.q2"}}</summary><p>{{.T "guide.trouble.a2"}}</p></details>
       <details><summary>{{.T "guide.trouble.q3"}}</summary><p>{{.T "guide.trouble.a3"}}</p></details>
+      <details><summary>{{.T "guide.trouble.q12"}}</summary><p>{{.T "guide.trouble.a12"}}</p></details>
       <details><summary>{{.T "guide.trouble.q9"}}</summary><p>{{.T "guide.trouble.a9"}}</p></details>
       <details><summary>{{.T "guide.trouble.q10"}}</summary><p>{{.T "guide.trouble.a10"}}</p></details>
       <details><summary>{{.T "guide.trouble.q11"}}</summary><p>{{.T "guide.trouble.a11"}}</p></details>

@@ -1,6 +1,7 @@
 package web
 
 import (
+	"html/template"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -8,10 +9,12 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"testing/fstest"
 	"time"
 
 	"github.com/naskung/api-trackbatch/internal/carrier"
 	"github.com/naskung/api-trackbatch/internal/config"
+	"github.com/naskung/api-trackbatch/internal/visitors"
 )
 
 func newTestSite(t *testing.T, ads config.AdsConfig, flutterDir string) *Site {
@@ -257,16 +260,73 @@ func TestGuideListsEveryCarrier(t *testing.T) {
 			t.Errorf("guide has no keywords for %s", c.Code)
 		}
 	}
+	catalog, err := LoadCatalog()
+	if err != nil {
+		t.Fatalf("load catalog: %v", err)
+	}
+	for _, c := range guideCarriers() {
+		if c.Code == string(carrier.Other) {
+			continue
+		}
+		text, ok := catalog[DefaultLanguage][c.Shape]
+		if c.Shape == "" || !ok {
+			t.Errorf("guide has no number shape for %s", c.Code)
+			continue
+		}
+		if !strings.Contains(body, template.HTMLEscapeString(text)) {
+			t.Errorf("guide does not show the number shape for %s", c.Code)
+		}
+	}
 	for code, number := range guideExamples {
 		c, ok := carrier.Lookup(code)
 		if !ok || !c.ValidNumber(number) {
 			t.Errorf("guide example %q is not a valid %s number", number, code)
+		}
+		if guideShapes[code] == "" || guideShapes[code] == guideShapeVaries {
+			t.Errorf("guide example for %s needs a confirmed number shape", code)
 		}
 	}
 	for _, want := range []string{"KEX Express (Kerry)", "Shopee Express (SPX)", "ให้ระบบหาขนส่ง", `href="#carriers"`} {
 		if !strings.Contains(body, want) {
 			t.Errorf("guide should mention %q", want)
 		}
+	}
+}
+
+func TestGuideShowsPhotoTipsWithExampleImages(t *testing.T) {
+	site := newTestSite(t, config.AdsConfig{}, t.TempDir())
+	catalog, err := LoadCatalog()
+	if err != nil {
+		t.Fatalf("load catalog: %v", err)
+	}
+	for _, lang := range SupportedLanguages {
+		body := get(site, "/guide", &http.Cookie{Name: LanguageCookie, Value: lang}).Body.String()
+		for _, key := range []string{"guide.photo.title", "guide.photo.tip1", "guide.photo.tip6", "guide.photo.check", "guide.trouble.q12"} {
+			if !strings.Contains(body, template.HTMLEscapeString(catalog[lang][key])) {
+				t.Errorf("%s guide is missing %s", lang, key)
+			}
+		}
+		if !strings.Contains(body, `href="#photo"`) || !strings.Contains(body, `id="photo"`) {
+			t.Errorf("%s guide should link the photo section", lang)
+		}
+	}
+	body := get(site, "/guide").Body.String()
+	good := 0
+	for _, photo := range guidePhotos {
+		path := "/static/guide/photo-" + photo.Name + ".jpg"
+		if !strings.Contains(body, `src="`+path+`"`) {
+			t.Errorf("guide should show %s", path)
+		}
+		rec := get(site, path)
+		if rec.Code != http.StatusOK || rec.Header().Get("Content-Type") != "image/jpeg" || rec.Body.Len() == 0 {
+			t.Errorf("%s: status %d type %q size %d", path, rec.Code, rec.Header().Get("Content-Type"), rec.Body.Len())
+		}
+		if photo.Good {
+			good++
+		}
+	}
+	if good != 1 || len(guidePhotos) < 3 {
+		t.Errorf("guide should show one good photo and several bad ones, got %d of %d", good, len(guidePhotos))
 	}
 }
 
@@ -371,5 +431,64 @@ func TestLanguageCookieLastsOnlyWithConsent(t *testing.T) {
 	accepted := setCookie(postConsent(site, url.Values{"choice": {ConsentAccepted}}, lang), LanguageCookie)
 	if accepted == nil || accepted.MaxAge != languageMaxAge {
 		t.Errorf("accepting should keep the language for a year: %+v", accepted)
+	}
+}
+
+func TestStaticAssetsCarryContentVersion(t *testing.T) {
+	site := newTestSite(t, config.AdsConfig{}, t.TempDir())
+	body := get(site, "/").Body.String()
+	for _, asset := range []string{"/static/site.css?v=" + site.assets, "/static/site.js?v=" + site.assets} {
+		if !strings.Contains(body, asset) {
+			t.Errorf("page should reference %s", asset)
+		}
+	}
+	if rec := get(site, "/static/site.css?v="+site.assets); rec.Code != http.StatusOK {
+		t.Errorf("versioned stylesheet: status %d", rec.Code)
+	}
+	before, err := assetVersion(fstest.MapFS{"site.css": {Data: []byte("a{}")}, "logo.svg": {Data: []byte("<svg/>")}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	changedImage, _ := assetVersion(fstest.MapFS{"site.css": {Data: []byte("a{}")}, "logo.svg": {Data: []byte("<svg></svg>")}})
+	changedStyle, _ := assetVersion(fstest.MapFS{"site.css": {Data: []byte("b{}")}, "logo.svg": {Data: []byte("<svg/>")}})
+	if before != changedImage || before == changedStyle {
+		t.Errorf("version should follow css and js only: %s %s %s", before, changedImage, changedStyle)
+	}
+}
+
+type fixedPresence visitors.Stats
+
+func (p fixedPresence) Stats() visitors.Stats { return visitors.Stats(p) }
+
+func TestFooterShowsVisitorStats(t *testing.T) {
+	site, err := NewSite(Options{Presence: fixedPresence{Online: 3, Visitors: 1234567}})
+	if err != nil {
+		t.Fatalf("new site: %v", err)
+	}
+	for _, path := range []string{"/", "/guide", "/privacy"} {
+		body := get(site, path).Body.String()
+		for _, want := range []string{"data-presence", "ออนไลน์ตอนนี้ 3 คน", "ผู้เข้าชมทั้งหมด 1,234,567 คน", `data-template="ออนไลน์ตอนนี้ {n} คน"`} {
+			if !strings.Contains(body, want) {
+				t.Errorf("%s: missing %q", path, want)
+			}
+		}
+	}
+	english := get(site, "/", &http.Cookie{Name: LanguageCookie, Value: "en"}).Body.String()
+	if !strings.Contains(english, "Online now: 3") || !strings.Contains(english, "Total visitors: 1,234,567") {
+		t.Error("English footer should show the stats")
+	}
+	if !strings.Contains(get(site, "/privacy").Body.String(), `id="visitors"`) {
+		t.Error("privacy page should explain the visitor counter")
+	}
+	if strings.Contains(get(newTestSite(t, config.AdsConfig{}, t.TempDir()), "/").Body.String(), "data-presence") {
+		t.Error("footer should hide stats without a counter")
+	}
+}
+
+func TestGroupDigits(t *testing.T) {
+	for n, want := range map[int64]string{0: "0", 999: "999", 1000: "1,000", 1234567: "1,234,567"} {
+		if got := groupDigits(n); got != want {
+			t.Errorf("groupDigits(%d) = %q, want %q", n, got, want)
+		}
 	}
 }

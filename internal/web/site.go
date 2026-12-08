@@ -2,7 +2,9 @@ package web
 
 import (
 	"bytes"
+	"crypto/sha256"
 	"embed"
+	"encoding/hex"
 	"fmt"
 	"html/template"
 	"io/fs"
@@ -15,6 +17,7 @@ import (
 	"time"
 
 	"github.com/naskung/api-trackbatch/internal/config"
+	"github.com/naskung/api-trackbatch/internal/visitors"
 )
 
 //go:embed templates/*.html
@@ -30,11 +33,17 @@ type Options struct {
 	CacheTTL      time.Duration
 	TTLDelivered  time.Duration
 	TTLNotFound   time.Duration
+	Presence      PresenceStats
 	Logger        *slog.Logger
+}
+
+type PresenceStats interface {
+	Stats() visitors.Stats
 }
 
 type Site struct {
 	adsTxt   []byte
+	assets   string
 	carriers []guideCarrier
 	catalog  Catalog
 	pages    map[string]*template.Template
@@ -78,6 +87,9 @@ func NewSite(options Options) (*Site, error) {
 
 	staticRoot, err := fs.Sub(staticFiles, "static")
 	if err != nil {
+		return nil, err
+	}
+	if site.assets, err = assetVersion(staticRoot); err != nil {
 		return nil, err
 	}
 	app := &FlutterApp{Dir: options.FlutterWebDir, NotReady: http.HandlerFunc(site.serveAppMissing)}
@@ -125,19 +137,27 @@ type privacyFacts struct {
 	Contact      string
 }
 
+type presenceView struct {
+	Online   string
+	Visitors string
+}
+
 type pageData struct {
-	Lang       string
-	HTMLLang   string
-	Page       string
-	Path       string
-	ReturnPath string
-	Consent    string
-	AdsEnabled bool
-	Languages  []languageOption
-	Carriers   []guideCarrier
-	Ad         *adSlot
-	Privacy    privacyFacts
-	catalog    Catalog
+	Lang          string
+	HTMLLang      string
+	Page          string
+	Path          string
+	ReturnPath    string
+	Assets        string
+	Consent       string
+	AdsEnabled    bool
+	Languages     []languageOption
+	Carriers      []guideCarrier
+	PhotoExamples []guidePhoto
+	Presence      *presenceView
+	Ad            *adSlot
+	Privacy       privacyFacts
+	catalog       Catalog
 }
 
 func (d pageData) T(key string, args ...any) string {
@@ -180,6 +200,7 @@ func (s *Site) render(w http.ResponseWriter, r *http.Request, name string, statu
 		Page:       name,
 		Path:       r.URL.Path,
 		ReturnPath: consentReturnPath(r.URL.Path),
+		Assets:     s.assets,
 		Consent:    ConsentFromRequest(r),
 		AdsEnabled: s.options.Ads.Enabled,
 		catalog:    s.catalog,
@@ -197,6 +218,11 @@ func (s *Site) render(w http.ResponseWriter, r *http.Request, name string, statu
 	}
 	if name == "guide" {
 		data.Carriers = s.carriers
+		data.PhotoExamples = guidePhotos
+	}
+	if s.options.Presence != nil {
+		stats := s.options.Presence.Stats()
+		data.Presence = &presenceView{Online: groupDigits(int64(stats.Online)), Visitors: groupDigits(stats.Visitors)}
 	}
 	if name == "privacy" {
 		data.ReturnPath = "/privacy#cookies"
@@ -242,6 +268,21 @@ func (s *Site) humanDuration(lang string, d time.Duration) string {
 	}
 }
 
+func groupDigits(n int64) string {
+	digits := strconv.FormatInt(n, 10)
+	if n < 0 {
+		return digits
+	}
+	var b strings.Builder
+	for i, r := range digits {
+		if i > 0 && (len(digits)-i)%3 == 0 {
+			b.WriteByte(',')
+		}
+		b.WriteRune(r)
+	}
+	return b.String()
+}
+
 func sizeText(size config.AdSize) string {
 	return strconv.Itoa(size.Width) + "x" + strconv.Itoa(size.Height)
 }
@@ -256,4 +297,24 @@ func cacheFor(d time.Duration, next http.Handler) http.Handler {
 		w.Header().Set("Cache-Control", value)
 		next.ServeHTTP(w, r)
 	})
+}
+
+func assetVersion(root fs.FS) (string, error) {
+	hash := sha256.New()
+	err := fs.WalkDir(root, ".", func(path string, entry fs.DirEntry, err error) error {
+		if err != nil || entry.IsDir() {
+			return err
+		}
+		if !strings.HasSuffix(path, ".css") && !strings.HasSuffix(path, ".js") {
+			return nil
+		}
+		content, err := fs.ReadFile(root, path)
+		if err != nil {
+			return err
+		}
+		hash.Write([]byte(path))
+		hash.Write(content)
+		return nil
+	})
+	return hex.EncodeToString(hash.Sum(nil))[:12], err
 }

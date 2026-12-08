@@ -20,6 +20,7 @@ import (
 	"github.com/naskung/api-trackbatch/internal/ratelimit"
 	"github.com/naskung/api-trackbatch/internal/storage"
 	"github.com/naskung/api-trackbatch/internal/tracking"
+	"github.com/naskung/api-trackbatch/internal/visitors"
 	"github.com/naskung/api-trackbatch/internal/web"
 )
 
@@ -58,6 +59,11 @@ func run(logger *slog.Logger) error {
 		return err
 	}
 
+	counter, err := visitors.New(ctx, store, visitors.Options{Location: bangkok, Logger: logger})
+	if err != nil {
+		return err
+	}
+
 	router := buildRouter(cfg, logger)
 	service := tracking.NewService(store, router, tracking.Settings{
 		CacheTTL:               cfg.CacheTTL,
@@ -76,6 +82,7 @@ func run(logger *slog.Logger) error {
 		CacheTTL:      cfg.CacheTTL,
 		TTLDelivered:  cfg.CacheTTLDelivered,
 		TTLNotFound:   cfg.CacheTTLNotFound,
+		Presence:      counter,
 		Logger:        logger,
 	})
 	if err != nil {
@@ -87,6 +94,7 @@ func run(logger *slog.Logger) error {
 		MaxItemsPerRequest: cfg.MaxItemsPerRequest,
 		TrustProxyHeaders:  cfg.TrustProxyHeaders,
 		ClientHashSalt:     salt,
+		Presence:           counter,
 	}, logger)
 
 	go purgeLoop(ctx, store, logger)

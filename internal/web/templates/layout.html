@@ -6,10 +6,10 @@
   <title>{{template "title" .}}</title>
   <meta name="description" content="{{.T "meta.home.description"}}">
   <link rel="icon" href="/static/favicon.svg" type="image/svg+xml">
-  <link rel="stylesheet" href="/static/site.css">
-  <script src="/static/site.js" defer></script>
+  <link rel="stylesheet" href="/static/site.css?v={{.Assets}}">
+  <script src="/static/site.js?v={{.Assets}}" defer></script>
   {{- if .Ad}}
-  <script src="/static/ads.js" defer></script>
+  <script src="/static/ads.js?v={{.Assets}}" defer></script>
   {{- end}}
 </head>
 <body class="page-{{.Page}}">
@@ -49,6 +49,12 @@
       <div>
         <strong>{{.T "footer.copy"}}</strong>
         <p>{{.T "footer.free"}}</p>
+        {{- with .Presence}}
+        <p class="footer-stats" data-presence>
+          <span class="footer-online" data-presence-online data-template="{{$.T "footer.online"}}">{{$.T "footer.online" "n" .Online}}</span>
+          <span data-presence-visitors data-template="{{$.T "footer.visitors"}}">{{$.T "footer.visitors" "n" .Visitors}}</span>
+        </p>
+        {{- end}}
       </div>
       <nav class="footer-nav" aria-label="{{.T "nav.menu"}}">
         <a href="/track/">{{.T "nav.start"}}</a>

@@ -64,4 +64,39 @@
       window.location.reload();
     });
   }
+
+  var presence = document.querySelector("[data-presence]");
+  if (presence && window.fetch) {
+    var numbers = new Intl.NumberFormat(document.documentElement.lang || undefined);
+    var show = function (name, value) {
+      var target = presence.querySelector("[data-presence-" + name + "]");
+      if (target && typeof value === "number") {
+        target.textContent = target.getAttribute("data-template").replace("{n}", numbers.format(value));
+      }
+    };
+    var ping = function () {
+      if (document.visibilityState === "hidden") {
+        return;
+      }
+      window
+        .fetch("/api/presence", { method: "POST", credentials: "same-origin", cache: "no-store" })
+        .then(function (response) {
+          return response.ok ? response.json() : null;
+        })
+        .then(function (stats) {
+          if (stats) {
+            show("online", stats.online);
+            show("visitors", stats.visitors);
+          }
+        })
+        .catch(function () {});
+    };
+    ping();
+    window.setInterval(ping, 60000);
+    document.addEventListener("visibilitychange", function () {
+      if (document.visibilityState === "visible") {
+        ping();
+      }
+    });
+  }
 })();
