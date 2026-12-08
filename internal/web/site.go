@@ -216,8 +216,10 @@ func (s *Site) render(w http.ResponseWriter, r *http.Request, name string, statu
 			Code: code, Label: s.catalog.Translate(code, "lang."+code), Current: code == lang,
 		})
 	}
-	if name == "guide" {
+	if name == "home" || name == "guide" {
 		data.Carriers = s.carriers
+	}
+	if name == "guide" {
 		data.PhotoExamples = guidePhotos
 	}
 	if s.options.Presence != nil {

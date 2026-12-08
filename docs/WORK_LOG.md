@@ -164,6 +164,14 @@
 - ภาพหน้าจอที่ตรวจ: หัวข้อรูปถ่ายในคู่มือ 390 px และ 1280 px ไม่ล้นจอ
 - ผล: ดูข้างล่าง
 
+## 19. หน้าแรกแสดงขนส่งที่รองรับครบ
+
+- ที่มา: ผู้ใช้เห็นว่ากล่อง "ขนส่งที่รองรับ" ในหน้าแรกมีป้ายแค่ Flash Express กับ Thailand Post · EMS ป้ายสองอันนี้เขียนตายตัวใน `home.html` ตั้งแต่รุ่นแรกที่รองรับแค่สองขนส่ง ไม่ได้แก้ตอนเพิ่มขนส่ง
+- ทำ: ป้ายสร้างจาก `carrier.All()` (ตัวเดียวกับคู่มือ ไม่รวม `other`) ใช้ชื่อจาก `carrier.<code>` ตามภาษา เพิ่มป้ายลิงก์ "ดูรูปแบบเลขของแต่ละขนส่ง" ไป `/guide#carriers` (`home.carriers.more`, สไตล์ `.chip-link`) และย่อ `home.carriers.body` ทั้งสามภาษาเพราะรายชื่ออยู่ในป้ายแล้ว (เหลือเรื่อง EMS/ลงทะเบียน และขนส่งที่ระบบไม่รู้จัก)
+- ไฟล์: `internal/web/{site.go,site_test.go}`, `templates/home.html`, `static/site.css`, `locales/{th,en,zh-Hans}.json`
+- เทสต์ใหม่: `TestHomeListsEveryCarrier` (ทุกภาษา ทุกขนส่งยกเว้น `other` มีป้ายพร้อมชื่อที่แปลแล้ว และมีลิงก์ไปคู่มือ) ขนส่งที่เพิ่มใน `carrier.go` ภายหลังจะขึ้นหน้าแรกเองและเทสต์นี้ตรวจให้
+- ภาพหน้าจอ: 390 px และ 1280 px (ไทย อังกฤษ) ป้าย 9 ขนส่ง + ลิงก์ ขึ้นบรรทัดใหม่ได้ ไม่ล้นจอ
+
 ## ผลการทดสอบล่าสุด (2026-12-08)
 
 ```text
@@ -174,7 +182,7 @@ $ go vet ./...
 $ go test -count=1 ./...
 ok  internal/carrier, internal/config, internal/httpapi, internal/provider/seventeentrack,
     internal/provider/thailandpost, internal/ratelimit, internal/storage, internal/tracking, internal/visitors, internal/web
-73 test functions ผ่าน 0 ล้มเหลว
+74 test functions ผ่าน 0 ล้มเหลว
 ```
 
 E2E ในเบราว์เซอร์จริง (รันจาก `../trackbatch/e2e`, build เซิร์ฟเวอร์นี้แล้วรัน 5 ชุดค่า: ไม่ตั้งค่า, ตั้งค่ากับ mock, โควตา 3, rate limit 20/นาที burst 1, ตัวนับผู้เข้าชม): **16/16 ผ่าน** (ไม่รวมบิลจริง) รวมสถานการณ์อ่านรูปถ่ายและหน้าสแกนที่ตรวจว่าตัวอ่านโหลดจาก `/track/ocr/` ได้ภายใต้ CSP รายละเอียดอยู่ใน WORK_LOG ของ `trackbatch`

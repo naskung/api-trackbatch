@@ -293,6 +293,33 @@ func TestGuideListsEveryCarrier(t *testing.T) {
 	}
 }
 
+func TestHomeListsEveryCarrier(t *testing.T) {
+	site := newTestSite(t, config.AdsConfig{}, t.TempDir())
+	catalog, err := LoadCatalog()
+	if err != nil {
+		t.Fatalf("load catalog: %v", err)
+	}
+	for _, lang := range SupportedLanguages {
+		body := get(site, "/", &http.Cookie{Name: LanguageCookie, Value: lang}).Body.String()
+		for _, c := range carrier.All() {
+			chip := `data-carrier="` + string(c.Code) + `"`
+			if c.Code == carrier.Other {
+				if strings.Contains(body, chip) {
+					t.Errorf("%s home should not list the other carrier as a chip", lang)
+				}
+				continue
+			}
+			name := catalog[lang]["carrier."+string(c.Code)]
+			if !strings.Contains(body, chip+`>`+template.HTMLEscapeString(name)+`<`) {
+				t.Errorf("%s home is missing carrier %s (%q)", lang, c.Code, name)
+			}
+		}
+		if !strings.Contains(body, `href="/guide#carriers"`) {
+			t.Errorf("%s home should link to the guide carrier list", lang)
+		}
+	}
+}
+
 func TestGuideShowsPhotoTipsWithExampleImages(t *testing.T) {
 	site := newTestSite(t, config.AdsConfig{}, t.TempDir())
 	catalog, err := LoadCatalog()

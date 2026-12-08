@@ -65,7 +65,12 @@
     <div class="panel">
       <h2>{{.T "home.carriers.title"}}</h2>
       <p>{{.T "home.carriers.body"}}</p>
-      <div class="carrier-chips"><span class="chip">Flash Express</span><span class="chip">Thailand Post · EMS</span></div>
+      <div class="carrier-chips">
+        {{- range .Carriers}}{{if ne .Code "other"}}
+        <span class="chip" data-carrier="{{.Code}}">{{$.T (printf "carrier.%s" .Code)}}</span>
+        {{- end}}{{end}}
+        <a class="chip chip-link" href="/guide#carriers">{{.T "home.carriers.more"}}</a>
+      </div>
     </div>
     <div class="panel panel-accent">
       <h2>{{.T "home.privacy.title"}}</h2>
