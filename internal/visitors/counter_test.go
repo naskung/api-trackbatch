@@ -2,6 +2,7 @@ package visitors
 
 import (
 	"context"
+	"encoding/hex"
 	"strings"
 	"sync"
 	"testing"
@@ -105,7 +106,7 @@ func TestNewDayRotatesIdentifiersAndCountsAgain(t *testing.T) {
 	if before == after {
 		t.Fatal("the identifier should change with the daily secret")
 	}
-	if strings.Contains(before, "203") || len(before) != 2*idBytes {
+	if _, err := hex.DecodeString(before); err != nil || strings.Contains(before, "203.0.113.7") || len(before) != 2*idBytes {
 		t.Fatalf("identifier %q should be an opaque hash", before)
 	}
 	if store.days["2026-12-07"] != 1 || store.days["2026-12-08"] != 1 {

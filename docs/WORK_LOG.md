@@ -293,7 +293,18 @@
 - ความเป็นส่วนตัว: URL ของกรอบมีแค่ขนาด ไม่มีข้อมูลบิล GPT ไม่อยู่ในเอกสารของแอป แต่กรอบอยู่ origin เดียวกัน (GPT ไม่ทำงานใน sandbox ที่ไม่มี `allow-same-origin`) จึงไม่ใช่การแยกเด็ดขาด เขียนไว้ใน README และ ARCHITECTURE
 - ผล: ดู "ผลการทดสอบล่าสุด"
 
-## ผลการทดสอบล่าสุด (2026-12-09)
+## 28. ปุ่ม "เข้าสู่ระบบ" บนหัวเว็บ
+
+- ที่มา: ผู้ใช้หาปุ่มเข้าสู่ระบบไม่เจอ (ในเครื่องยังไม่ได้ตั้งค่า Google จึงไม่มี และเมื่อเปิดระบบสมาชิกแล้วก็เป็นลิงก์ตัวอักษรท้ายเมนู) ฝั่งแอปดู WORK_LOG ข้อ 30 ของ `../trackbatch`
+- ทำ
+  - `templates/layout.html`: เอาลิงก์บัญชีออกจาก `.site-nav` ทำเป็น `a.button.button-ghost.header-account[data-header-account]` มีไอคอนรูปคน วางข้างปุ่มภาษา ข้อความ `nav.signin`/`nav.account` เดิม มี `aria-current="page"` ในหน้า `/account`
+  - `static/site.css`: สไตล์ `.header-account` จอ ≤ 720 px ที่มีปุ่มนี้ใช้หัวเว็บสองแถว (`:has(.header-account)`: แถวบนโลโก้กับปุ่มบัญชี แถวล่างลิงก์กับปุ่มภาษา) และซ่อน `.header-cta` เมื่อจอ < 860 px ให้ตรงกับแอป (เดิมซ่อนเฉพาะ ≤ 640 px ทำให้ 641–719 px หัวเว็บตกสองบรรทัด)
+  - `internal/visitors/counter_test.go`: `TestNewDayRotatesIdentifiersAndCountsAgain` ล้มแบบสุ่ม (ประมาณ 1 ใน 140 รอบ) เพราะเช็กว่าแฮชสุ่มต้องไม่มี "203" แต่แฮชเลขฐานสิบหกมี "203" ได้เอง (เจอ `67d522031207…`) เปลี่ยนเป็นเช็กว่าเป็นเลขฐานสิบหก ยาวถูกต้อง และไม่มี IP เต็ม รัน 300 รอบติดผ่าน
+- ไฟล์: `internal/web/templates/layout.html`, `internal/web/static/site.css`, `internal/web/members_test.go`, `internal/visitors/counter_test.go`, `README.md`, `docs/ARCHITECTURE.md`
+- เทสต์: `TestAccountPageInvitesSignInAndListsPacks` ตรวจว่าหน้าแรกมีปุ่มหัวเว็บที่ลงท้ายด้วย "เข้าสู่ระบบ" ปุ่มถูกทำเครื่องหมาย current ในหน้า `/account` และไม่มีปุ่มเมื่อไม่ได้ตั้งค่า Google, `TestSignedInMemberSeesBalanceTopUpAndHistory` ตรวจว่าสมาชิกเห็น "บัญชีของฉัน" ลองแก้เทมเพลตให้แสดง "เข้าสู่ระบบ" ตลอดแล้วเทสต์ล้มจริง วัดในเบราว์เซอร์ 3 ภาษาที่ 320–1280 px ไม่มีจุดล้นจอ และ E2E สมาชิกตรวจปุ่มบนมือถือ
+- ผล: ดู "ผลการทดสอบล่าสุด"
+
+## ผลการทดสอบล่าสุด (2026-12-11)
 
 ```text
 $ gofmt -l .
