@@ -94,6 +94,7 @@ code, pre { font-family: var(--mono); }
 .header-account { min-height: 40px; padding: 8px 16px 8px 12px; gap: 6px; white-space: nowrap; }
 .header-account-icon { flex: none; }
 .header-account[aria-current="page"] { color: var(--brand); border-color: var(--brand); background: var(--brand-soft); }
+@media (max-width: 1020px) { .header-account ~ .header-cta { display: none; } }
 .lang-button {
   display: inline-flex; align-items: center; gap: 4px; padding: 8px 4px 8px 8px; border-radius: 10px;
   color: var(--ink); cursor: pointer; list-style: none; user-select: none; line-height: 1.2;

@@ -139,17 +139,36 @@ func TestAccountPageInvitesSignInAndListsPacks(t *testing.T) {
 	if strings.Contains(body, "/account/buy") || strings.Contains(body, "0812345678") {
 		t.Error("buying and the transfer account need a signed-in member")
 	}
-	if !strings.Contains(get(e.site, "/").Body.String(), `href="/account"`) {
-		t.Error("the header should link to the account page")
+	if got := headerAccount(get(e.site, "/").Body.String()); !strings.Contains(got, `href="/account"`) || !strings.HasSuffix(got, "เข้าสู่ระบบ</a>") {
+		t.Errorf("signed-out visitors should see a sign-in button in the header, got %q", got)
 	}
-	if get(newTestSite(t, e.site.options.Ads, t.TempDir()), "/account").Code != http.StatusNotFound {
+	if got := headerAccount(body); !strings.Contains(got, `aria-current="page"`) {
+		t.Errorf("the header button should be marked current on the account page, got %q", got)
+	}
+	plain := newTestSite(t, e.site.options.Ads, t.TempDir())
+	if get(plain, "/account").Code != http.StatusNotFound {
 		t.Error("without Google sign-in the account page must not exist")
 	}
+	if got := headerAccount(get(plain, "/").Body.String()); got != "" {
+		t.Errorf("without Google sign-in the header must not offer a sign-in button, got %q", got)
+	}
+}
+
+func headerAccount(body string) string {
+	start := strings.Index(body, `<a class="button button-ghost header-account"`)
+	if start < 0 {
+		return ""
+	}
+	end := strings.Index(body[start:], "</a>")
+	return body[start : start+end+len("</a>")]
 }
 
 func TestSignedInMemberSeesBalanceTopUpAndHistory(t *testing.T) {
 	e := newMemberSite(t)
 	session := e.signIn(t)
+	if got := headerAccount(e.do(http.MethodGet, "/", "", session).Body.String()); !strings.HasSuffix(got, "บัญชีของฉัน</a>") {
+		t.Errorf("signed-in members should see their account button in the header, got %q", got)
+	}
 	body := e.do(http.MethodGet, "/account", "", session).Body.String()
 	for _, want := range []string{"0 เครดิต", "0812345678", "Test Shop", "/account/buy", "จ่ายด้วย PromptPay QR", "ออกจากระบบ", "ยังไม่มีการเติมเครดิต"} {
 		if !strings.Contains(body, want) {
