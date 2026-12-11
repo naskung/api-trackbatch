@@ -57,6 +57,52 @@ func TestMeteredLimits(t *testing.T) {
 	}
 }
 
+func TestMembersAreOffUntilGoogleIsConfigured(t *testing.T) {
+	cfg, err := Load(lookupFrom(nil))
+	if err != nil {
+		t.Fatalf("load: %v", err)
+	}
+	if cfg.Members.Enabled() || cfg.Members.StripeEnabled() || cfg.AdminPath != "/trackbatch-admin" {
+		t.Fatalf("unexpected member defaults: %+v, admin path %q", cfg.Members, cfg.AdminPath)
+	}
+
+	cfg, err = Load(lookupFrom(map[string]string{
+		"PUBLIC_BASE_URL":       "https://example.com/",
+		"GOOGLE_CLIENT_ID":      "id",
+		"GOOGLE_CLIENT_SECRET":  "secret",
+		"ADMIN_PATH":            "back-office/",
+		"STRIPE_SECRET_KEY":     "sk_test",
+		"STRIPE_WEBHOOK_SECRET": "whsec_test",
+	}))
+	if err != nil {
+		t.Fatalf("load: %v", err)
+	}
+	m := cfg.Members
+	if !m.Enabled() || !m.StripeEnabled() || !m.SecureCookies() || m.PublicBaseURL != "https://example.com" {
+		t.Fatalf("members should be on with secure cookies: %+v", m)
+	}
+	if cfg.AdminPath != "/back-office" {
+		t.Errorf("admin path = %q", cfg.AdminPath)
+	}
+}
+
+func TestMembersRejectHalfConfiguredSettings(t *testing.T) {
+	cases := map[string]map[string]string{
+		"GOOGLE_CLIENT_SECRET":        {"GOOGLE_CLIENT_ID": "id", "PUBLIC_BASE_URL": "https://example.com"},
+		"PUBLIC_BASE_URL is required": {"GOOGLE_CLIENT_ID": "id", "GOOGLE_CLIENT_SECRET": "s"},
+		"PUBLIC_BASE_URL must":        {"PUBLIC_BASE_URL": "example.com/path"},
+		"STRIPE_WEBHOOK_SECRET":       {"STRIPE_SECRET_KEY": "sk"},
+		"need Google sign-in":         {"STRIPE_SECRET_KEY": "sk", "STRIPE_WEBHOOK_SECRET": "wh"},
+		"ADMIN_PATH":                  {"ADMIN_PATH": "/api"},
+		"ADMIN_PATH must":             {"ADMIN_PATH": "/a b"},
+	}
+	for want, values := range cases {
+		if _, err := Load(lookupFrom(values)); err == nil || !strings.Contains(err.Error(), want) {
+			t.Errorf("%v: want error containing %q, got %v", values, want, err)
+		}
+	}
+}
+
 func TestLoadRejectsInvalidValues(t *testing.T) {
 	_, err := Load(lookupFrom(map[string]string{
 		"MAX_ITEMS_PER_REQUEST":    "abc",
@@ -98,8 +144,15 @@ func TestAdsNeedEnabledFlagAndUnit(t *testing.T) {
 	if _, ok := cfg.Ads.UnitFor("guide"); ok {
 		t.Fatal("guide has no unit configured")
 	}
-	if _, ok := cfg.Ads.UnitFor("track"); ok {
-		t.Fatal("track page must never get an ad unit")
+	for _, page := range []string{"privacy", "account", "track"} {
+		if unit, ok := cfg.Ads.UnitFor(page); !ok || unit != "/123/home" {
+			t.Fatalf("%s should share the home unit, got %q %v", page, unit, ok)
+		}
+	}
+	for _, page := range []string{"notfound", "appmissing"} {
+		if _, ok := cfg.Ads.UnitFor(page); ok {
+			t.Fatalf("%s must not get an ad unit", page)
+		}
 	}
 	if cfg.Ads.DesktopSize != (AdSize{Width: 728, Height: 410}) {
 		t.Fatalf("desktop size = %+v", cfg.Ads.DesktopSize)

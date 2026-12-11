@@ -1,6 +1,6 @@
 # CLAUDE.md — api-trackbatch
 
-Go server for the site "เช็กยกบิล": public pages (`/`, `/guide`, `/privacy`), the Flutter app at `/track/` (served from `FLUTTER_WEB_DIR`), and the tracking API. The Flutter repo is `../trackbatch`.
+Go server for the site "เช็กยกบิล": public pages (`/`, `/guide`, `/privacy`, `/account`), the Flutter app at `/track/` (served from `FLUTTER_WEB_DIR`), the tracking API, members with credits (Google sign-in, manual or Stripe PromptPay top-up), the support chat, and the back office at `ADMIN_PATH` (default `/trackbatch-admin`, `internal/backoffice`). The Flutter repo is `../trackbatch`.
 
 Read before changing things: `README.md` (setup, env, API), `docs/ARCHITECTURE.md`, `docs/PROVIDERS.md`, `docs/WORK_LOG.md`.
 
@@ -22,13 +22,16 @@ Browser tests live in `../trackbatch/e2e` (`node run.mjs`); they build this serv
 - The API accepts only `carrier` and `trackingNumber`. Do not add fields that carry bill data.
 - Never log tracking numbers, request bodies, query strings, or provider messages that might echo numbers. Errors returned by providers must use fixed text.
 - No parcel data in URLs of this site.
-- `/track/` must never load ad scripts. Ads appear only on `/` and `/guide`, carry the "โฆษณา" label, hide when empty, and never block or pop up.
-- Ads, the year-long `tb_lang` cookie and localStorage are used only after `tb_consent=accepted`. Without consent: no ad slot, strict CSP, session-only language cookie. The consent bar must offer accept and decline with equal weight.
+- The `/track/` document must never load ad or analytics scripts. It shows the same header, footer, support chat, cookie bar and first-party sponsor box as the site pages, drawn by Flutter from the `site` block of `/api/meta` (`web.Site.AppInfo`). Google ads appear on `/`, `/guide`, `/privacy`, `/account` and `/track/` (all but the guide use `ADS_GAM_HOME_AD_UNIT`), in the bottom-right corner dock above the chat button and hidden while the chat is open. On `/track/` the owner asked for the ad, so it runs only in the iframe `/ads/frame?size=WxH` (`internal/web/adframe.go`, `templates/adframe.html`, `static/adframe.js`): the frame carries GPT only with consent, an open ad and a configured size, otherwise it answers 404 with a strict CSP; it may be framed only by our own pages (`X-Frame-Options: SAMEORIGIN`), is `no-store`, and reports `filled`/`empty` to the app with `postMessage`. `/api/meta` offers `site.googleAd` (frame path and sizes, never the ad unit) when the ad is configured and not closed. The app CSP allows `frame-src 'self'` only. The right-side sponsor rail (screens ≥ 1544 px; narrower screens get the box inline below the content) appears on every page including `/track/` and shows the "พื้นที่โฆษณา สนใจติดต่อ support" placeholder when no sponsor ad is active (the owner asked for this). Every ad carries the "โฆษณา" label and a close button, and never covers content, pops up or forces a video before tracking. A closed ad stays closed on every page until the browser closes (`tb_ads_closed` session cookie holding `sponsor` and/or `ad`).
+- Ads, the year-long `tb_lang` cookie and localStorage are used only after `tb_consent=accepted`. Without consent: no ad slot, strict CSP, session-only language cookie. The consent bar must offer accept and decline with equal weight, and shows on every page including `/track/` until the visitor chooses (the app writes the same `tb_consent` cookie).
 - The visitor counter (`internal/visitors`) keeps IP hashes only in memory, keyed with a random secret that changes every day; the database stores only per-day counts (`daily_visitors`). `POST /api/presence` takes no body. Never store raw IPs or let heartbeats carry page or bill data.
 - The guide lists every carrier from `carrier.All()`; keep `guideKeywords` in `internal/web/guide.go` in step with `../trackbatch/lib/core/carriers/carrier_label.dart`.
 - Guide example images (`static/guide/photo-*.jpg`) and sample files (`static/samples/`) are synthetic and generated from `../trackbatch` (`node e2e/make_photo_fixtures.mjs`, the guide sample fixtures). Never replace them with photos or screenshots of real bills.
-- The Flutter app reads bill photos with OCR in the browser only; files under `/track/ocr/` are served like any other app file. Never add a server endpoint that accepts images or bill files.
+- The Flutter app reads bill photos with OCR in the browser only; files under `/track/ocr/` are served like any other app file. Never add an endpoint that accepts bill images or files from visitors. The only upload is the sponsor ad image in the back office (staff only, PNG/JPEG/WebP/GIF up to 1 MB, served from `/media/sponsor/{id}` with `CSP: sandbox`).
 - The privacy page (`internal/web/locales/*.json`, `privacy.*` keys) must describe actual behaviour. Update it in all three languages when behaviour changes.
+- Members: store only `sha256("google|"+sub)` and the generated member code, never email, name or photo. Credits are spent only on metered lookups that reach the provider and come back when the provider fails. Stripe webhooks must verify the signature, amount and currency and credit a payment once. Never sell past the credit pool.
+- Back office: no sign-up page. Accounts come from an owner in `/users` or from `cmd/admin` on the server. Passwords are stored only as PBKDF2 hashes; never write a real password into the repo, docs, work log, tests or logs. Every POST goes through `http.NewCrossOriginProtection`, and roles are checked in `require`.
+- Chat messages are visible only to staff, never logged, and purged after 90 days without activity. The chat endpoints take only `{"body"}`.
 - Every user-visible string on the site goes into all three locale files (`th`, `en`, `zh-Hans`); `TestEveryLocaleHasEveryKey` enforces it.
 - Without a provider key the API answers `not_configured`. Never fake statuses.
 - Providers that bill per number (17TRACK) are `provider.Metered`: they are limited by `METERED_MONTHLY_LOOKUP_LIMIT` (split per day) and `METERED_CLIENT_DAILY_LOOKUP_LIMIT`, and the app sends their numbers only when the user asks ("เช็กในเว็บ"). Keep per-person quota rows (`client:%`) to 7 days; site-wide totals stay 40 days so the month can be summed.
@@ -40,6 +43,8 @@ Browser tests live in `../trackbatch/e2e` (`node run.mjs`); they build this serv
 - New env var: `internal/config/config.go` + test, `.env.example`, README table.
 - Schema change: append to `internal/storage/migrations.go`; never edit an applied migration.
 - New site text: all locale files; new page: template + route in `internal/web/site.go` + test.
+- Back office text uses `admin.*` keys in the same locale files; new back office page: template in `internal/backoffice/templates` (defines `content`), route and role list in `backoffice.go`, test in `backoffice_test.go`.
+- Business settings the owner edits (packages, pool, receiving account, support phone and hours, chat on or off) live in `internal/sitesettings` (`app_settings` rows with the `site.` prefix), not in `.env`.
 
 ## After each subtask
 

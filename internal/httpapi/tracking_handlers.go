@@ -28,6 +28,12 @@ type checkItem struct {
 type checkResponse struct {
 	Results []resultBody `json:"results"`
 	Quota   quotaBody    `json:"quota"`
+	Account *accountBody `json:"account,omitempty"`
+}
+
+type accountBody struct {
+	SignedIn bool `json:"signedIn"`
+	Credits  int  `json:"credits"`
 }
 
 type resultBody struct {
@@ -52,13 +58,14 @@ type quotaBody struct {
 }
 
 type meteredQuotaBody struct {
-	MonthlyLimit    int `json:"monthlyLimit"`
-	UsedThisMonth   int `json:"usedThisMonth"`
-	TodayLimit      int `json:"todayLimit"`
-	UsedToday       int `json:"usedToday"`
-	ClientLimit     int `json:"clientLimit"`
-	ClientUsedToday int `json:"clientUsedToday"`
-	Available       int `json:"available"`
+	MonthlyLimit    int    `json:"monthlyLimit"`
+	UsedThisMonth   int    `json:"usedThisMonth"`
+	TodayLimit      int    `json:"todayLimit"`
+	UsedToday       int    `json:"usedToday"`
+	ClientLimit     int    `json:"clientLimit"`
+	ClientUsedToday int    `json:"clientUsedToday"`
+	Available       int    `json:"available"`
+	Source          string `json:"source"`
 }
 
 func toQuotaBody(quota tracking.QuotaInfo) quotaBody {
@@ -81,8 +88,8 @@ func (s *Server) handleCheck(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	clientID := s.clientID(r)
-	if allowed, wait := s.limiter.Allow(clientID); !allowed {
+	caller := s.caller(r)
+	if allowed, wait := s.limiter.Allow(caller.ClientID); !allowed {
 		seconds := max(int(math.Ceil(wait.Seconds())), 1)
 		w.Header().Set("Retry-After", strconv.Itoa(seconds))
 		writeJSON(w, http.StatusTooManyRequests, errorBody{Error: errorDetail{
@@ -127,7 +134,7 @@ func (s *Server) handleCheck(w http.ResponseWriter, r *http.Request) {
 		items[i] = tracking.Item{Carrier: carrier.Code(item.Carrier), Number: item.TrackingNumber}
 	}
 
-	results, err := s.tracking.Check(r.Context(), clientID, items)
+	results, err := s.tracking.Check(r.Context(), caller, items)
 	if err != nil {
 		s.logger.Error("tracking check failed", "error", err)
 		writeError(w, http.StatusInternalServerError, "internal_error", "could not check tracking numbers")
@@ -138,10 +145,18 @@ func (s *Server) handleCheck(w http.ResponseWriter, r *http.Request) {
 	for i, result := range results {
 		body.Results[i] = toResultBody(result)
 	}
-	if quota, err := s.tracking.Quota(r.Context(), clientID); err == nil {
+	if quota, err := s.tracking.Quota(r.Context(), caller); err == nil {
 		body.Quota = toQuotaBody(quota)
+		body.Account = s.accountBody(quota)
 	}
 	writeJSON(w, http.StatusOK, body)
+}
+
+func (s *Server) accountBody(quota tracking.QuotaInfo) *accountBody {
+	if s.options.Accounts == nil {
+		return nil
+	}
+	return &accountBody{SignedIn: quota.SignedIn, Credits: quota.Credits}
 }
 
 func toResultBody(result tracking.Result) resultBody {
@@ -177,6 +192,8 @@ type metaResponse struct {
 	MaxItemsPerRequest int           `json:"maxItemsPerRequest"`
 	Carriers           []carrierBody `json:"carriers"`
 	Quota              quotaBody     `json:"quota"`
+	Account            *accountBody  `json:"account,omitempty"`
+	Site               any           `json:"site,omitempty"`
 }
 
 type carrierBody struct {
@@ -204,8 +221,13 @@ func (s *Server) handleMeta(w http.ResponseWriter, r *http.Request) {
 			DirectURLTemplate: c.DirectURLTemplate(),
 		})
 	}
-	if quota, err := s.tracking.Quota(r.Context(), s.clientID(r)); err == nil {
+	if quota, err := s.tracking.Quota(r.Context(), s.caller(r)); err == nil {
 		body.Quota = toQuotaBody(quota)
+		body.Account = s.accountBody(quota)
 	}
+	if s.options.Site != nil {
+		body.Site = s.options.Site(r)
+	}
+	w.Header().Set("Vary", "Cookie")
 	writeJSON(w, http.StatusOK, body)
 }

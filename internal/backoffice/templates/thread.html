@@ -1,0 +1,25 @@
+{{define "content"}}
+{{- with .Data}}
+<p><a href="{{$.Base}}/chat">← {{$.T "admin.nav.chat"}}</a></p>
+<div class="thread-head">
+  <h1>#{{.Thread.ID}} · {{if .Thread.MemberCode}}<a href="{{$.Base}}/credits?code={{.Thread.MemberCode}}"><code>{{.Thread.MemberCode}}</code></a>{{else}}{{$.T "admin.chat.visitor"}}{{end}}</h1>
+  <form method="post" action="{{$.Base}}/chat/{{.Thread.ID}}/status">
+    {{- if eq .Thread.Status "open"}}
+    <input type="hidden" name="status" value="closed"><button class="btn" type="submit">{{$.T "admin.chat.close"}}</button>
+    {{- else}}
+    <input type="hidden" name="status" value="open"><button class="btn" type="submit">{{$.T "admin.chat.reopen"}}</button>
+    {{- end}}
+  </form>
+</div>
+<ol class="messages" data-thread-log data-poll="{{$.Base}}/chat/{{.Thread.ID}}/messages" data-last="{{.LastID}}" data-visitor="{{$.T "admin.chat.visitor"}}">
+  {{- range .Messages}}
+  <li class="msg msg-{{.Sender}}"><span class="msg-meta">{{if eq .Sender "admin"}}{{.AdminName}}{{else}}{{$.T "admin.chat.visitor"}}{{end}} · {{$.DateTime .CreatedAt}}</span>{{.Body}}</li>
+  {{- end}}
+</ol>
+<form method="post" action="{{$.Base}}/chat/{{.Thread.ID}}/reply" class="reply-form">
+  <label class="visually-hidden" for="reply">{{$.T "admin.chat.reply"}}</label>
+  <textarea id="reply" name="body" rows="3" maxlength="1000" required placeholder="{{$.T "admin.chat.reply"}}" data-submit-on-enter></textarea>
+  <button class="btn btn-primary" type="submit">{{$.T "chat.send"}}</button>
+</form>
+{{- end}}
+{{end}}

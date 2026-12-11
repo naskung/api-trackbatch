@@ -1,0 +1,25 @@
+{{define "content"}}
+<h1>{{.T "admin.nav.chat"}}</h1>
+{{- with .Data}}
+<nav class="tabs">
+  <a href="{{$.Base}}/chat"{{if eq .Status "open"}} aria-current="page"{{end}}>{{$.T "admin.chat.open"}}</a>
+  <a href="{{$.Base}}/chat?status=closed"{{if eq .Status "closed"}} aria-current="page"{{end}}>{{$.T "admin.chat.closed"}}</a>
+</nav>
+{{- if .Threads}}
+<ul class="threads" data-refresh="30">
+  {{- range .Threads}}
+  <li class="{{if .Unread}}unread{{end}}">
+    <a href="{{$.Base}}/chat/{{.ID}}">
+      <span class="thread-who">#{{.ID}} · {{if .MemberCode}}<code>{{.MemberCode}}</code>{{else}}{{$.T "admin.chat.visitor"}}{{end}}</span>
+      <span class="thread-last">{{if eq .LastSender "admin"}}{{$.T "admin.chat.you_replied"}} {{end}}{{.LastMessage}}</span>
+      <span class="thread-time">{{$.DateTime .UpdatedAt}}</span>
+      {{- if .Unread}}<span class="badge">{{.Unread}}</span>{{end}}
+    </a>
+  </li>
+  {{- end}}
+</ul>
+{{- else}}
+<p class="muted">{{$.T "admin.chat.empty"}}</p>
+{{- end}}
+{{- end}}
+{{end}}

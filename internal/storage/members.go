@@ -1,0 +1,571 @@
+package storage
+
+import (
+	"context"
+	"database/sql"
+	"errors"
+	"fmt"
+	"strings"
+	"time"
+)
+
+var (
+	ErrDuplicateCode = errors.New("member code already in use")
+	ErrPoolExhausted = errors.New("not enough credits left to sell")
+)
+
+const PendingPaymentWindow = 24 * time.Hour
+
+const (
+	PaymentPending = "pending"
+	PaymentPaid    = "paid"
+	PaymentFailed  = "failed"
+	PaymentExpired = "expired"
+)
+
+type Member struct {
+	ID        int64
+	Code      string
+	CreatedAt time.Time
+}
+
+type NewLot struct {
+	MemberID     int64
+	Credits      int
+	Source       string
+	AmountSatang int64
+	AdminID      int64
+	CreatedAt    time.Time
+	ExpiresAt    time.Time
+}
+
+type CreditLot struct {
+	ID           int64
+	MemberID     int64
+	MemberCode   string
+	Credits      int
+	Remaining    int
+	Revoked      int
+	Source       string
+	PaymentID    string
+	AmountSatang int64
+	AdminName    string
+	CreatedAt    time.Time
+	ExpiresAt    time.Time
+}
+
+type CreditTake struct {
+	LotID  int64
+	Amount int
+}
+
+type CreditBalance struct {
+	Credits         int
+	NextExpiry      time.Time
+	ExpiringCredits int
+}
+
+type DayUsage struct {
+	Day  string
+	Used int
+}
+
+type Payment struct {
+	ID           string
+	MemberID     int64
+	Provider     string
+	SessionID    string
+	Credits      int
+	AmountSatang int64
+	Status       string
+	CreatedAt    time.Time
+	UpdatedAt    time.Time
+}
+
+type CreditTotals struct {
+	Sold           int
+	Outstanding    int
+	PendingCredits int
+	UsedInPeriod   int
+	RevenueSatang  int64
+}
+
+type queryer interface {
+	QueryRowContext(ctx context.Context, query string, args ...any) *sql.Row
+}
+
+func (s *Store) MemberByGoogleKey(ctx context.Context, key string) (Member, bool, error) {
+	return scanMember(s.db.QueryRowContext(ctx, `SELECT id, code, created_at FROM members WHERE google_key = ?`, key))
+}
+
+func (s *Store) MemberByCode(ctx context.Context, code string) (Member, bool, error) {
+	return scanMember(s.db.QueryRowContext(ctx, `SELECT id, code, created_at FROM members WHERE code = ?`, code))
+}
+
+func (s *Store) CreateMember(ctx context.Context, googleKey, code string, now time.Time) (Member, error) {
+	_, err := s.db.ExecContext(ctx,
+		`INSERT INTO members (google_key, code, created_at) VALUES (?, ?, ?) ON CONFLICT (google_key) DO NOTHING`,
+		googleKey, code, now.Unix(),
+	)
+	if err != nil {
+		if strings.Contains(err.Error(), "members.code") {
+			return Member{}, ErrDuplicateCode
+		}
+		return Member{}, fmt.Errorf("create member: %w", err)
+	}
+	member, ok, err := s.MemberByGoogleKey(ctx, googleKey)
+	if err == nil && !ok {
+		err = errors.New("member vanished after insert")
+	}
+	return member, err
+}
+
+func (s *Store) DeleteMember(ctx context.Context, memberID int64, now time.Time) error {
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return fmt.Errorf("begin delete member: %w", err)
+	}
+	defer tx.Rollback()
+	for _, stmt := range []struct {
+		query string
+		args  []any
+	}{
+		{`DELETE FROM member_sessions WHERE member_id = ?`, []any{memberID}},
+		{`DELETE FROM credit_usage WHERE member_id = ?`, []any{memberID}},
+		{`DELETE FROM chat_threads WHERE member_id = ?`, []any{memberID}},
+		{`UPDATE credit_lots SET remaining = 0 WHERE member_id = ?`, []any{memberID}},
+		{`UPDATE payments SET status = ?, updated_at = ? WHERE member_id = ? AND status = ?`, []any{PaymentExpired, now.Unix(), memberID, PaymentPending}},
+		{`DELETE FROM members WHERE id = ?`, []any{memberID}},
+	} {
+		if _, err := tx.ExecContext(ctx, stmt.query, stmt.args...); err != nil {
+			return fmt.Errorf("delete member: %w", err)
+		}
+	}
+	return tx.Commit()
+}
+
+func (s *Store) CreateSession(ctx context.Context, tokenHash string, memberID int64, expiresAt time.Time) error {
+	if _, err := s.db.ExecContext(ctx,
+		`INSERT INTO member_sessions (token_hash, member_id, expires_at) VALUES (?, ?, ?)`,
+		tokenHash, memberID, expiresAt.Unix(),
+	); err != nil {
+		return fmt.Errorf("create session: %w", err)
+	}
+	return nil
+}
+
+func (s *Store) SessionMember(ctx context.Context, tokenHash string, now time.Time) (Member, bool, error) {
+	return scanMember(s.db.QueryRowContext(ctx,
+		`SELECT m.id, m.code, m.created_at FROM member_sessions s JOIN members m ON m.id = s.member_id
+		 WHERE s.token_hash = ? AND s.expires_at > ?`,
+		tokenHash, now.Unix(),
+	))
+}
+
+func (s *Store) DeleteSession(ctx context.Context, tokenHash string) error {
+	if _, err := s.db.ExecContext(ctx, `DELETE FROM member_sessions WHERE token_hash = ?`, tokenHash); err != nil {
+		return fmt.Errorf("delete session: %w", err)
+	}
+	return nil
+}
+
+func (s *Store) PurgeMembers(ctx context.Context, now time.Time, keepUsageFromDay string) error {
+	if _, err := s.db.ExecContext(ctx, `DELETE FROM member_sessions WHERE expires_at <= ?`, now.Unix()); err != nil {
+		return fmt.Errorf("purge sessions: %w", err)
+	}
+	if _, err := s.db.ExecContext(ctx, `DELETE FROM credit_usage WHERE day < ?`, keepUsageFromDay); err != nil {
+		return fmt.Errorf("purge credit usage: %w", err)
+	}
+	if _, err := s.db.ExecContext(ctx, `DELETE FROM admin_sessions WHERE expires_at <= ?`, now.Unix()); err != nil {
+		return fmt.Errorf("purge admin sessions: %w", err)
+	}
+	return nil
+}
+
+func (s *Store) GrantCredits(ctx context.Context, lot NewLot, pool int) (CreditLot, error) {
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return CreditLot{}, fmt.Errorf("begin grant: %w", err)
+	}
+	defer tx.Rollback()
+	forSale, err := creditsForSale(ctx, tx, pool, lot.CreatedAt)
+	if err != nil {
+		return CreditLot{}, err
+	}
+	if lot.Credits > forSale {
+		return CreditLot{}, ErrPoolExhausted
+	}
+	id, err := insertLot(ctx, tx, lot, nil)
+	if err != nil {
+		return CreditLot{}, err
+	}
+	if err := tx.Commit(); err != nil {
+		return CreditLot{}, fmt.Errorf("commit grant: %w", err)
+	}
+	return s.lot(ctx, id)
+}
+
+func (s *Store) CreditsForSale(ctx context.Context, pool int, now time.Time) (int, error) {
+	return creditsForSale(ctx, s.db, pool, now)
+}
+
+func creditsForSale(ctx context.Context, q queryer, pool int, now time.Time) (int, error) {
+	var sold, pending int
+	if err := q.QueryRowContext(ctx,
+		`SELECT
+		   (SELECT COALESCE(SUM(credits - revoked), 0) FROM credit_lots),
+		   (SELECT COALESCE(SUM(credits), 0) FROM payments WHERE status = ? AND created_at > ?)`,
+		PaymentPending, now.Add(-PendingPaymentWindow).Unix(),
+	).Scan(&sold, &pending); err != nil {
+		return 0, fmt.Errorf("read credits sold: %w", err)
+	}
+	return max(pool-sold-pending, 0), nil
+}
+
+func insertLot(ctx context.Context, tx *sql.Tx, lot NewLot, paymentID any) (int64, error) {
+	var adminID any
+	if lot.AdminID != 0 {
+		adminID = lot.AdminID
+	}
+	res, err := tx.ExecContext(ctx,
+		`INSERT INTO credit_lots (member_id, credits, remaining, source, payment_id, amount_satang, admin_id, created_at, expires_at)
+		 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+		lot.MemberID, lot.Credits, lot.Credits, lot.Source, paymentID, lot.AmountSatang, adminID, lot.CreatedAt.Unix(), lot.ExpiresAt.Unix(),
+	)
+	if err != nil {
+		return 0, fmt.Errorf("insert credit lot: %w", err)
+	}
+	return res.LastInsertId()
+}
+
+func (s *Store) lot(ctx context.Context, id int64) (CreditLot, error) {
+	rows, err := s.db.QueryContext(ctx, lotSelect+` WHERE l.id = ?`, id)
+	if err != nil {
+		return CreditLot{}, fmt.Errorf("read credit lot: %w", err)
+	}
+	lots, err := scanLots(rows)
+	if err != nil {
+		return CreditLot{}, err
+	}
+	if len(lots) == 0 {
+		return CreditLot{}, sql.ErrNoRows
+	}
+	return lots[0], nil
+}
+
+func (s *Store) CreditBalance(ctx context.Context, memberID int64, now time.Time) (CreditBalance, error) {
+	var balance CreditBalance
+	var next sql.NullInt64
+	err := s.db.QueryRowContext(ctx,
+		`SELECT COALESCE(SUM(remaining), 0), MIN(expires_at) FROM credit_lots
+		 WHERE member_id = ? AND remaining > 0 AND expires_at > ?`,
+		memberID, now.Unix(),
+	).Scan(&balance.Credits, &next)
+	if err != nil {
+		return balance, fmt.Errorf("read credit balance: %w", err)
+	}
+	if !next.Valid {
+		return balance, nil
+	}
+	balance.NextExpiry = time.Unix(next.Int64, 0).UTC()
+	err = s.db.QueryRowContext(ctx,
+		`SELECT COALESCE(SUM(remaining), 0) FROM credit_lots WHERE member_id = ? AND remaining > 0 AND expires_at = ?`,
+		memberID, next.Int64,
+	).Scan(&balance.ExpiringCredits)
+	if err != nil {
+		return balance, fmt.Errorf("read expiring credits: %w", err)
+	}
+	return balance, nil
+}
+
+func (s *Store) ReserveCredits(ctx context.Context, memberID int64, want int, now time.Time, day string) ([]CreditTake, error) {
+	if want <= 0 {
+		return nil, nil
+	}
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return nil, fmt.Errorf("begin credit reservation: %w", err)
+	}
+	defer tx.Rollback()
+	rows, err := tx.QueryContext(ctx,
+		`SELECT id, remaining FROM credit_lots WHERE member_id = ? AND remaining > 0 AND expires_at > ?
+		 ORDER BY expires_at, id`,
+		memberID, now.Unix(),
+	)
+	if err != nil {
+		return nil, fmt.Errorf("read credit lots: %w", err)
+	}
+	var takes []CreditTake
+	left := want
+	for rows.Next() && left > 0 {
+		var take CreditTake
+		var remaining int
+		if err := rows.Scan(&take.LotID, &remaining); err != nil {
+			rows.Close()
+			return nil, fmt.Errorf("read credit lot: %w", err)
+		}
+		take.Amount = min(remaining, left)
+		left -= take.Amount
+		takes = append(takes, take)
+	}
+	if err := errors.Join(rows.Err(), rows.Close()); err != nil {
+		return nil, fmt.Errorf("read credit lots: %w", err)
+	}
+	granted := 0
+	for _, take := range takes {
+		if _, err := tx.ExecContext(ctx, `UPDATE credit_lots SET remaining = remaining - ? WHERE id = ?`, take.Amount, take.LotID); err != nil {
+			return nil, fmt.Errorf("reserve credits: %w", err)
+		}
+		granted += take.Amount
+	}
+	if granted > 0 {
+		if _, err := tx.ExecContext(ctx,
+			`INSERT INTO credit_usage (member_id, day, used) VALUES (?, ?, ?)
+			 ON CONFLICT (member_id, day) DO UPDATE SET used = used + excluded.used`,
+			memberID, day, granted,
+		); err != nil {
+			return nil, fmt.Errorf("record credit usage: %w", err)
+		}
+	}
+	if err := tx.Commit(); err != nil {
+		return nil, fmt.Errorf("commit credit reservation: %w", err)
+	}
+	return takes, nil
+}
+
+func (s *Store) ReleaseCredits(ctx context.Context, memberID int64, takes []CreditTake, amount int, day string) error {
+	if amount <= 0 {
+		return nil
+	}
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return fmt.Errorf("begin credit release: %w", err)
+	}
+	defer tx.Rollback()
+	left := amount
+	released := 0
+	for i := len(takes) - 1; i >= 0 && left > 0; i-- {
+		back := min(takes[i].Amount, left)
+		if _, err := tx.ExecContext(ctx,
+			`UPDATE credit_lots SET remaining = remaining + ? WHERE id = ? AND member_id = ?`,
+			back, takes[i].LotID, memberID,
+		); err != nil {
+			return fmt.Errorf("release credits: %w", err)
+		}
+		left -= back
+		released += back
+	}
+	if _, err := tx.ExecContext(ctx,
+		`UPDATE credit_usage SET used = MAX(used - ?, 0) WHERE member_id = ? AND day = ?`,
+		released, memberID, day,
+	); err != nil {
+		return fmt.Errorf("release credit usage: %w", err)
+	}
+	return tx.Commit()
+}
+
+func (s *Store) MemberLots(ctx context.Context, memberID int64, limit int) ([]CreditLot, error) {
+	rows, err := s.db.QueryContext(ctx, lotSelect+` WHERE l.member_id = ? ORDER BY l.created_at DESC, l.id DESC LIMIT ?`, memberID, limit)
+	if err != nil {
+		return nil, fmt.Errorf("read credit lots: %w", err)
+	}
+	return scanLots(rows)
+}
+
+func (s *Store) RecentLots(ctx context.Context, limit int) ([]CreditLot, error) {
+	rows, err := s.db.QueryContext(ctx, lotSelect+` ORDER BY l.created_at DESC, l.id DESC LIMIT ?`, limit)
+	if err != nil {
+		return nil, fmt.Errorf("read credit lots: %w", err)
+	}
+	return scanLots(rows)
+}
+
+func (s *Store) RevokeLot(ctx context.Context, lotID int64) (CreditLot, error) {
+	res, err := s.db.ExecContext(ctx,
+		`UPDATE credit_lots SET revoked = revoked + remaining, remaining = 0 WHERE id = ? AND remaining > 0`, lotID)
+	if err != nil {
+		return CreditLot{}, fmt.Errorf("revoke credit lot: %w", err)
+	}
+	if n, _ := res.RowsAffected(); n == 0 {
+		return CreditLot{}, sql.ErrNoRows
+	}
+	return s.lot(ctx, lotID)
+}
+
+func (s *Store) MemberUsage(ctx context.Context, memberID int64, fromDay string) ([]DayUsage, error) {
+	rows, err := s.db.QueryContext(ctx,
+		`SELECT day, used FROM credit_usage WHERE member_id = ? AND day >= ? AND used > 0 ORDER BY day DESC`,
+		memberID, fromDay,
+	)
+	if err != nil {
+		return nil, fmt.Errorf("read credit usage: %w", err)
+	}
+	defer rows.Close()
+	var out []DayUsage
+	for rows.Next() {
+		var u DayUsage
+		if err := rows.Scan(&u.Day, &u.Used); err != nil {
+			return nil, fmt.Errorf("read credit usage: %w", err)
+		}
+		out = append(out, u)
+	}
+	return out, rows.Err()
+}
+
+func (s *Store) CreditTotals(ctx context.Context, now time.Time, fromDay, beforeDay string) (CreditTotals, error) {
+	var t CreditTotals
+	err := s.db.QueryRowContext(ctx,
+		`SELECT
+		   (SELECT COALESCE(SUM(credits - revoked), 0) FROM credit_lots),
+		   (SELECT COALESCE(SUM(remaining), 0) FROM credit_lots WHERE expires_at > ?),
+		   (SELECT COALESCE(SUM(credits), 0) FROM payments WHERE status = ? AND created_at > ?),
+		   (SELECT COALESCE(SUM(used), 0) FROM credit_usage WHERE day >= ? AND day < ?),
+		   (SELECT COALESCE(SUM(amount_satang), 0) FROM credit_lots)`,
+		now.Unix(), PaymentPending, now.Add(-PendingPaymentWindow).Unix(), fromDay, beforeDay,
+	).Scan(&t.Sold, &t.Outstanding, &t.PendingCredits, &t.UsedInPeriod, &t.RevenueSatang)
+	if err != nil {
+		return t, fmt.Errorf("read credit totals: %w", err)
+	}
+	return t, nil
+}
+
+func (s *Store) CreatePayment(ctx context.Context, p Payment, pool int) error {
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return fmt.Errorf("begin payment: %w", err)
+	}
+	defer tx.Rollback()
+	forSale, err := creditsForSale(ctx, tx, pool, p.CreatedAt)
+	if err != nil {
+		return err
+	}
+	if p.Credits > forSale {
+		return ErrPoolExhausted
+	}
+	if _, err := tx.ExecContext(ctx,
+		`INSERT INTO payments (id, member_id, provider, session_id, credits, amount_satang, status, created_at, updated_at)
+		 VALUES (?, ?, ?, NULL, ?, ?, ?, ?, ?)`,
+		p.ID, p.MemberID, p.Provider, p.Credits, p.AmountSatang, PaymentPending, p.CreatedAt.Unix(), p.CreatedAt.Unix(),
+	); err != nil {
+		return fmt.Errorf("create payment: %w", err)
+	}
+	return tx.Commit()
+}
+
+func (s *Store) SetPaymentSession(ctx context.Context, id, sessionID string, now time.Time) error {
+	if _, err := s.db.ExecContext(ctx,
+		`UPDATE payments SET session_id = ?, updated_at = ? WHERE id = ?`, sessionID, now.Unix(), id,
+	); err != nil {
+		return fmt.Errorf("update payment: %w", err)
+	}
+	return nil
+}
+
+func (s *Store) PaymentByID(ctx context.Context, id string) (Payment, bool, error) {
+	return scanPayment(s.db.QueryRowContext(ctx, paymentSelect+` WHERE id = ?`, id))
+}
+
+func (s *Store) LatestPayment(ctx context.Context, memberID int64) (Payment, bool, error) {
+	return scanPayment(s.db.QueryRowContext(ctx, paymentSelect+` WHERE member_id = ? ORDER BY created_at DESC, rowid DESC LIMIT 1`, memberID))
+}
+
+func (s *Store) CompletePayment(ctx context.Context, id string, now, expiresAt time.Time) (bool, error) {
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return false, fmt.Errorf("begin payment completion: %w", err)
+	}
+	defer tx.Rollback()
+	p, ok, err := scanPayment(tx.QueryRowContext(ctx, paymentSelect+` WHERE id = ?`, id))
+	if err != nil {
+		return false, err
+	}
+	if !ok {
+		return false, sql.ErrNoRows
+	}
+	if p.Status == PaymentPaid {
+		return false, nil
+	}
+	var exists int
+	if err := tx.QueryRowContext(ctx, `SELECT COUNT(*) FROM members WHERE id = ?`, p.MemberID).Scan(&exists); err != nil {
+		return false, fmt.Errorf("read member: %w", err)
+	}
+	if exists > 0 {
+		if _, err := insertLot(ctx, tx, NewLot{
+			MemberID: p.MemberID, Credits: p.Credits, Source: p.Provider, AmountSatang: p.AmountSatang,
+			CreatedAt: now, ExpiresAt: expiresAt,
+		}, p.ID); err != nil {
+			return false, err
+		}
+	}
+	if _, err := tx.ExecContext(ctx,
+		`UPDATE payments SET status = ?, updated_at = ? WHERE id = ?`, PaymentPaid, now.Unix(), id,
+	); err != nil {
+		return false, fmt.Errorf("mark payment paid: %w", err)
+	}
+	if err := tx.Commit(); err != nil {
+		return false, fmt.Errorf("commit payment completion: %w", err)
+	}
+	return exists > 0, nil
+}
+
+func (s *Store) EndPayment(ctx context.Context, id, status string, now time.Time) error {
+	if _, err := s.db.ExecContext(ctx,
+		`UPDATE payments SET status = ?, updated_at = ? WHERE id = ? AND status = ?`,
+		status, now.Unix(), id, PaymentPending,
+	); err != nil {
+		return fmt.Errorf("end payment: %w", err)
+	}
+	return nil
+}
+
+const lotSelect = `SELECT l.id, l.member_id, COALESCE(m.code, ''), l.credits, l.remaining, l.revoked, l.source,
+	COALESCE(l.payment_id, ''), l.amount_satang, COALESCE(a.username, ''), l.created_at, l.expires_at
+	FROM credit_lots l LEFT JOIN members m ON m.id = l.member_id LEFT JOIN admin_users a ON a.id = l.admin_id`
+
+const paymentSelect = `SELECT id, member_id, provider, COALESCE(session_id, ''), credits, amount_satang, status, created_at, updated_at FROM payments`
+
+func scanLots(rows *sql.Rows) ([]CreditLot, error) {
+	defer rows.Close()
+	var out []CreditLot
+	for rows.Next() {
+		var l CreditLot
+		var created, expires int64
+		if err := rows.Scan(&l.ID, &l.MemberID, &l.MemberCode, &l.Credits, &l.Remaining, &l.Revoked, &l.Source,
+			&l.PaymentID, &l.AmountSatang, &l.AdminName, &created, &expires); err != nil {
+			return nil, fmt.Errorf("read credit lot: %w", err)
+		}
+		l.CreatedAt = time.Unix(created, 0).UTC()
+		l.ExpiresAt = time.Unix(expires, 0).UTC()
+		out = append(out, l)
+	}
+	return out, rows.Err()
+}
+
+func scanMember(row *sql.Row) (Member, bool, error) {
+	var m Member
+	var created int64
+	err := row.Scan(&m.ID, &m.Code, &created)
+	if errors.Is(err, sql.ErrNoRows) {
+		return Member{}, false, nil
+	}
+	if err != nil {
+		return Member{}, false, fmt.Errorf("read member: %w", err)
+	}
+	m.CreatedAt = time.Unix(created, 0).UTC()
+	return m, true, nil
+}
+
+func scanPayment(row *sql.Row) (Payment, bool, error) {
+	var p Payment
+	var created, updated int64
+	err := row.Scan(&p.ID, &p.MemberID, &p.Provider, &p.SessionID, &p.Credits, &p.AmountSatang, &p.Status, &created, &updated)
+	if errors.Is(err, sql.ErrNoRows) {
+		return Payment{}, false, nil
+	}
+	if err != nil {
+		return Payment{}, false, fmt.Errorf("read payment: %w", err)
+	}
+	p.CreatedAt = time.Unix(created, 0).UTC()
+	p.UpdatedAt = time.Unix(updated, 0).UTC()
+	return p, true, nil
+}

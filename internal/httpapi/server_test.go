@@ -51,7 +51,7 @@ type testEnv struct {
 	logs    *strings.Builder
 }
 
-func newTestEnv(t *testing.T, limiter *ratelimit.Limiter, dailyLimit int) testEnv {
+func newTestEnv(t *testing.T, limiter *ratelimit.Limiter, dailyLimit int, configure ...func(*Options)) testEnv {
 	t.Helper()
 	store, err := storage.Open(context.Background(), filepath.Join(t.TempDir(), "api.db"))
 	if err != nil {
@@ -70,7 +70,11 @@ func newTestEnv(t *testing.T, limiter *ratelimit.Limiter, dailyLimit int) testEn
 	}
 	logs := &strings.Builder{}
 	logger := slog.New(slog.NewTextHandler(logs, nil))
-	server := NewServer(service, limiter, Options{MaxRequestBytes: 4096, MaxItemsPerRequest: 5, ClientHashSalt: "salt"}, logger)
+	options := Options{MaxRequestBytes: 4096, MaxItemsPerRequest: 5, ClientHashSalt: "salt"}
+	for _, apply := range configure {
+		apply(&options)
+	}
+	server := NewServer(service, limiter, options, logger)
 	return testEnv{handler: server.Routes(nil), logs: logs}
 }
 
@@ -227,6 +231,33 @@ func TestMetaListsCarriersWithOfficialLinks(t *testing.T) {
 	}
 }
 
+func TestMetaCarriesSiteInfoOnlyWhenGiven(t *testing.T) {
+	plain := newTestEnv(t, nil, 100)
+	rec := httptest.NewRecorder()
+	plain.handler.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/api/meta", nil))
+	if strings.Contains(rec.Body.String(), `"site"`) {
+		t.Fatalf("meta without site info should omit it: %s", rec.Body)
+	}
+	var seen *http.Request
+	env := newTestEnv(t, nil, 100, func(o *Options) {
+		o.Site = func(r *http.Request) any {
+			seen = r
+			return map[string]any{"chat": map[string]bool{"active": false}}
+		}
+	})
+	rec = httptest.NewRecorder()
+	env.handler.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/api/meta", nil))
+	var body struct {
+		Site map[string]any `json:"site"`
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &body); err != nil || body.Site["chat"] == nil || seen == nil {
+		t.Fatalf("meta should carry the site info: %s", rec.Body)
+	}
+	if rec.Header().Get("Vary") != "Cookie" {
+		t.Error("meta depends on cookies and must say so")
+	}
+}
+
 func TestLogsNeverContainTrackingNumbers(t *testing.T) {
 	env := newTestEnv(t, nil, 100)
 	postJSON(env.handler, `{"items":[{"carrier":"flash","trackingNumber":"TH0000000001AA"}]}`)
@@ -380,5 +411,85 @@ func TestMetaAndCheckReportMeteredCarriersAndQuota(t *testing.T) {
 	}
 	if !strings.Contains(rec.Body.String(), `"metered":{"monthlyLimit":3100`) {
 		t.Fatalf("metered quota should be in the JSON body: %s", rec.Body)
+	}
+}
+
+type cookieAccounts struct{}
+
+func (cookieAccounts) MemberID(r *http.Request) (int64, bool) {
+	if c, err := r.Cookie("member"); err == nil && c.Value == "7" {
+		return 7, true
+	}
+	return 0, false
+}
+
+type stubCredits struct{ balance int }
+
+func (c *stubCredits) Available(ctx context.Context, memberID int64) (int, error) {
+	return c.balance, nil
+}
+
+func (c *stubCredits) Reserve(ctx context.Context, memberID int64, want int) (int, func(context.Context, int) error, error) {
+	granted := min(want, c.balance)
+	c.balance -= granted
+	return granted, func(ctx context.Context, n int) error { c.balance += n; return nil }, nil
+}
+
+func TestSignedInMembersSeeAndSpendTheirCredits(t *testing.T) {
+	store, err := storage.Open(context.Background(), filepath.Join(t.TempDir(), "credits.db"))
+	if err != nil {
+		t.Fatalf("open store: %v", err)
+	}
+	t.Cleanup(func() { store.Close() })
+	router := provider.NewRouter()
+	router.Assign(carrier.Flash, meteredStub{})
+	service := tracking.NewService(store, router, tracking.Settings{
+		CacheTTL: time.Hour, CacheTTLDelivered: time.Hour, CacheTTLNotFound: time.Hour,
+		DailyLookupLimit: 100, ClientDailyLookupLimit: 100, ProviderTimeout: time.Second,
+	}, nil)
+	service.UseCredits(&stubCredits{balance: 4})
+	handler := NewServer(service, ratelimit.NewPerMinute(600, 100), Options{
+		MaxRequestBytes: 4096, MaxItemsPerRequest: 5, ClientHashSalt: "salt", Accounts: cookieAccounts{},
+	}, nil).Routes(nil)
+
+	meta := func(cookie *http.Cookie) metaResponse {
+		req := httptest.NewRequest(http.MethodGet, "/api/meta", nil)
+		if cookie != nil {
+			req.AddCookie(cookie)
+		}
+		rec := httptest.NewRecorder()
+		handler.ServeHTTP(rec, req)
+		var body metaResponse
+		json.Unmarshal(rec.Body.Bytes(), &body)
+		return body
+	}
+	guest := meta(nil)
+	if guest.Account == nil || guest.Account.SignedIn || guest.Quota.Metered == nil || guest.Quota.Metered.Available != 0 {
+		t.Fatalf("guest meta = %+v %+v", guest.Account, guest.Quota.Metered)
+	}
+	member := meta(&http.Cookie{Name: "member", Value: "7"})
+	if !member.Account.SignedIn || member.Account.Credits != 4 || member.Quota.Metered.Source != "credits" || member.Quota.Metered.Available != 4 {
+		t.Fatalf("member meta = %+v %+v", member.Account, member.Quota.Metered)
+	}
+
+	req := httptest.NewRequest(http.MethodPost, "/api/tracking/check", strings.NewReader(`{"items":[{"carrier":"flash","trackingNumber":"TH0000000001AA"}]}`))
+	req.Header.Set("Content-Type", "application/json")
+	req.AddCookie(&http.Cookie{Name: "member", Value: "7"})
+	rec := httptest.NewRecorder()
+	handler.ServeHTTP(rec, req)
+	var body checkResponse
+	json.Unmarshal(rec.Body.Bytes(), &body)
+	if !body.Results[0].OK || body.Account == nil || body.Account.Credits != 3 {
+		t.Fatalf("check = %s", rec.Body)
+	}
+
+	req = httptest.NewRequest(http.MethodPost, "/api/tracking/check", strings.NewReader(`{"items":[{"carrier":"flash","trackingNumber":"TH0000000002AA"}]}`))
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("Sec-Fetch-Site", "cross-site")
+	req.AddCookie(&http.Cookie{Name: "member", Value: "7"})
+	rec = httptest.NewRecorder()
+	handler.ServeHTTP(rec, req)
+	if rec.Code != http.StatusForbidden {
+		t.Fatalf("cross-site check = %d, want 403 so other sites cannot spend credits", rec.Code)
 	}
 }

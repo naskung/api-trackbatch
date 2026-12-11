@@ -212,7 +212,88 @@
 - E2E: mock 17TRACK จำว่าเลขไหนลงทะเบียนแล้ว (เดิมตอบทุกเลขเหมือนลงทะเบียนแล้ว ทำให้ทุกเลขเป็น `Uncharged` และโควตาไม่ลด) เพิ่มเซิร์ฟเวอร์ `metered` (`METERED_CLIENT_DAILY_LOOKUP_LIMIT=3`) รายละเอียดใน WORK_LOG ของ `trackbatch`
 - ปัญหา: ครั้งแรกคิดจะเก็บยอดรายเดือนเป็นแถว `day = "2026-12"` แต่ `DELETE ... WHERE day < '2026-12-01'` จะลบแถวนั้นกลางเดือน จึงเปลี่ยนเป็นรวมแถวรายวันแทน
 
-## ผลการทดสอบล่าสุด (2026-12-08)
+## 23. สมาชิกและเครดิต หลังบ้าน แชท ป้ายโฆษณา และ footer ติดต่อ support
+
+- ที่มา: เจ้าของเว็บขอระบบสมาชิกแบบเติมเครดิต (เข้าสู่ระบบด้วย Google, เติมได้ทั้งแอดมินเติมให้และ PromptPay QR อัตโนมัติ, สมาชิกที่มีเครดิตใช้เครดิตก่อนโควตาฟรี) และขอหลังบ้านที่ `/trackbatch-admin` (ไม่มีหน้าสมัคร owner/admin เพิ่มผู้ใช้เอง) ใช้เติมเครดิต เปิดปิดเติมอัตโนมัติ เปลี่ยนบัญชีรับโอน ตอบแชท และเพิ่มป้ายโฆษณา ในหน้าเว็บปกติขอป้ายโฆษณาด้านขวา (ไม่มีป้ายให้ขึ้น "พื้นที่โฆษณา สนใจติดต่อ support") โฆษณา Google มุมขวาล่าง ปิดได้ทั้งสองแบบ footer ติดต่อ support และช่องแชทคุยกับแอดมิน
+- ทำ (Go)
+  - `internal/config`: `PUBLIC_BASE_URL`, `GOOGLE_*`, `STRIPE_*`, `ADMIN_PATH` พร้อมตรวจว่าตั้งครบคู่ และ path หลังบ้านไม่ชนกับ path ของเว็บ ค่าเริ่มต้นขนาดโฆษณาเป็น 300x250 และ 320x50 (เหมาะกับมุมจอ)
+  - `internal/storage`: migration 3 (สมาชิก session เครดิต การใช้ payment) และ 4 (ผู้ใช้หลังบ้าน session ป้ายโฆษณา แชท) พร้อมเทสต์
+  - `internal/members`: Google OAuth + PKCE, session, เครดิต (จองและคืน), เติมโดยแอดมิน, Stripe Checkout + webhook, ลบบัญชี
+  - `internal/sitesettings`: ค่าที่ตั้งในหลังบ้าน ค่าเริ่มต้นของ support เป็น 090-9966818, 09.00–17.00, จันทร์–เสาร์ ตามที่เจ้าของเว็บให้มา ล้างเบอร์ในหลังบ้านแล้วจะว่างจริง (ไม่กลับเป็นค่าเริ่มต้น)
+  - `internal/tracking` และ `internal/httpapi`: `Caller{ClientID, MemberID}`, เลนเครดิต, `account` และ `quota.metered.source` ใน meta และผลเช็ก, `/api/tracking/check` ปฏิเสธคำขอข้ามเว็บ
+  - `internal/chat`: บทสนทนาผู้เยี่ยมชม คุกกี้ `tb_chat` rate limit ลบหลัง 90 วัน
+  - `internal/web`: หน้า `/account`, `/chat/messages`, `/media/sponsor/{id}`, `/webhooks/stripe`, ป้ายสปอนเซอร์ด้านขวา, corner dock (แชท + โฆษณา Google) ปิดได้, footer support, privacy ใหม่ทั้งสามภาษา (สมาชิก การจ่ายเงิน แชท ป้ายสปอนเซอร์ คุกกี้ `tb_session`/`tb_chat`)
+  - `internal/backoffice` (ใหม่): login (PBKDF2-SHA256 600,000 รอบ, ล็อก 15 นาทีหลังผิด 5 ครั้ง, จำกัด 10 ครั้ง/นาที), สิทธิ์ owner/admin/support, หน้าภาพรวม เครดิตลูกค้า แชท โฆษณา ตั้งค่า ผู้ใช้หลังบ้าน เปลี่ยนรหัสผ่าน, `admin.css`/`admin.js` ไม่มี inline style ข้อความ `admin.*` 152 คีย์ทั้งสามภาษา
+  - `cmd/admin` (ใหม่): `add-user`, `set-password`, `set-role`, `enable`, `disable`, `list-users` อ่านรหัสผ่านจาก stdin ไม่รับเป็นอาร์กิวเมนต์
+  - `cmd/server`: ประกอบสมาชิก แชท หลังบ้าน (`front` mux: `ADMIN_PATH` → หลังบ้าน) และเพิ่ม `members.Purge`, `chat.Purge` ใน `purgeLoop`
+- เอกสาร: README (ตัวแปรใหม่, ตาราง SQLite, สมาชิกและเครดิต, หลังบ้าน, โฆษณาสองแบบ, การสำรองข้อมูล), `.env.example`, `docs/ARCHITECTURE.md`, `CLAUDE.md` (กฎโฆษณาใหม่ตามที่เจ้าของเว็บขอ, กฎอัปโหลดเหลือเฉพาะรูปสปอนเซอร์ของแอดมิน, กฎสมาชิก หลังบ้าน แชท) และ `CLAUDE.md` ของ workspace
+- บัญชีเจ้าของ: สร้างบัญชี owner ตามที่เจ้าของเว็บขอด้วย `bin/admin add-user` ใน `data/trackbatch.db` ของเครื่องนี้เท่านั้น (ส่งรหัสผ่านทาง stdin, ฐานข้อมูลเก็บแค่ PBKDF2) ไม่บันทึกชื่อผู้ใช้หรือรหัสผ่านไว้ใน repo เครื่องจริงต้องสร้างใหม่ด้วย `cmd/admin` แนะนำให้เปลี่ยนรหัสผ่านหลังเข้าครั้งแรก เพราะรหัสนี้ถูกพิมพ์ในแชท
+- `.env` ในเครื่อง: เปลี่ยน `ADS_DESKTOP_SIZE`/`ADS_MOBILE_SIZE` จากค่าเริ่มต้นเก่า (640x360, 300x300) เป็น 300x250, 320x50 ให้ตรงกับค่าเริ่มต้นใหม่ (ไม่แตะค่าอื่น)
+- ตรวจกับเซิร์ฟเวอร์จริงในเครื่อง (`bin/server` ที่ :8080)
+  - `/`, `/guide`, `/privacy`, `/track/`, `/api/meta` = 200, `/account` = 404 (ยังไม่ได้ตั้ง Google จึงยังไม่เปิดหน้าสมาชิก ถูกต้อง)
+  - `/trackbatch-admin` → 301 `/trackbatch-admin/` → 303 `/trackbatch-admin/login`, `/trackbatch-admin/static/admin.css` = 200
+  - login ด้วยบัญชี owner → 303 `/trackbatch-admin/` หน้า `/`, `/credits`, `/chat`, `/ads`, `/settings`, `/users`, `/password` ได้ 200 ทุกหน้า ช่อง support ในหน้าตั้งค่าเป็น 090-9966818 และ 09.00–17.00
+  - หน้าแรก: footer `ติดต่อ support <a href="tel:0909966818">090-9966818</a> · เวลา 09.00–17.00 วันจันทร์–เสาร์`, มี `sponsor-rail` แบบว่าง ("พื้นที่โฆษณา") และปุ่มแชท
+  - แชท: ผู้เยี่ยมชม `POST /chat/messages` = 200 → หลังบ้านเห็น `data-unread>1` → ตอบ (303) → ผู้เยี่ยมชม `GET /chat/messages?after=0` ได้ทั้งสองข้อความ จากนั้นลบบทสนทนาทดสอบและออกจากระบบ (`chat_messages` = 0, `admin_sessions` = 0)
+- เทสต์ใหม่: `backoffice` 11 ฟังก์ชัน (หน้า login และ header, ล็อกหลังผิด 5 ครั้ง, สิทธิ์แต่ละระดับ, เติม/ยกเลิกเครดิตและโควตา, บันทึกตั้งค่า, จัดการผู้ใช้และห้ามแก้ตัวเอง, เปลี่ยนรหัสผ่านแล้ว session อื่นหลุด, ตอบแชท, อัปโหลดรูป (ปฏิเสธ http, SVG, ไฟล์ใหญ่), ปฏิเสธ POST ข้ามเว็บ, hash รหัสผ่าน), `cmd/admin` 1 ฟังก์ชัน, `sitesettings` ตรวจค่าเริ่มต้นของ support และการล้างเบอร์ รวมกับเทสต์ของสมาชิก แชท เครดิตที่ทำก่อนหน้า
+- ปัญหาและการแก้
+  - Python 3.9 ของเครื่องอ่านสคริปต์เพิ่มข้อความที่มีบรรทัดยาวภาษาไทยไม่ได้ (`SyntaxError: Non-UTF-8 code starting with '\xe7'` ทั้งที่ไฟล์เป็น UTF-8) แก้ด้วยการใส่ `# -*- coding: utf-8 -*-` บรรทัดแรก
+  - ตอนแรกหน้าเพิ่มผู้ใช้และแก้ผู้ใช้ตอบ `bad_username` เมื่อสิทธิ์ผิด แยกเป็น `bad_role` พร้อมข้อความทั้งสามภาษา
+  - `chatPoll` เคยอ่านภาษาจาก query แก้เป็น `web.LanguageFromRequest`
+
+## 24. แอปแสดงเครดิต E2E ของสมาชิก และแก้จุดเล็กจาก E2E
+
+- ที่มา: ต่อจากข้อ 23 แอป Flutter ต้องแสดงเครดิตและพาไปเติม (ดู WORK_LOG ข้อ 26 ของ `../trackbatch`) และต้องมี E2E ครอบสมาชิก หลังบ้าน แชท
+- ทำ
+  - E2E สถานการณ์ใหม่ "members: Google sign-in, PromptPay top-up, credits in /track/, back office grant and chat" รันเซิร์ฟเวอร์นี้กับ mock Google (ตรวจ PKCE) และ mock Stripe (webhook ลงลายเซ็น) สร้าง owner ด้วย `cmd/admin` แล้วไล่ตั้งค่า เติมอัตโนมัติ ใช้เครดิตใน `/track/` แอดมินเติมเอง และแชท ตรวจด้วยว่า log ของเซิร์ฟเวอร์ไม่มีเลขพัสดุ รหัสผ่าน หรือข้อความแชท
+  - `internal/backoffice`: เพิ่ม `view.Code` ให้ตารางเครดิตแสดงรหัสสมาชิกแบบ `XXXX-XXXX` เหมือนหน้าแชทและหน้า `/account`
+  - `internal/web/static/site.css`: เมนูบนมือถือมี 4 รายการแล้ว "หน้าแรก" ตัดเป็นสองบรรทัดที่ 390px ใส่ `white-space: nowrap; flex: none` และลดระยะบนมือถือ ตรวจจากภาพหน้าจอ
+- ปัญหาและการแก้
+  - รัน E2E เต็มชุดแล้วเครดิตไม่ลด สาเหตุคือสถานการณ์ก่อนหน้าลงทะเบียนเลขเดียวกันกับ mock 17TRACK แล้ว เซิร์ฟเวอร์นับเป็น `Uncharged` และคืนเครดิตตามที่ควร เทสต์ล้างรายการลงทะเบียนของ mock ก่อนเช็ก
+  - E2E เทียบรหัสสมาชิกแบบไม่มีขีด แต่หลังบ้านแสดงแบบมีขีด แก้เทสต์ และใช้รูปแบบเดียวกันทุกหน้าในหลังบ้าน
+
+## 25. คู่มือ: ช่องพิมพ์เลขพัสดุ ชื่อผู้รับ และค้นหาด้วยชื่อ
+
+- ที่มา: แอป `/track/` เพิ่มคอลัมน์ลำดับ ชื่อผู้รับ การค้นหาด้วยชื่อ และช่องพิมพ์เลขพัสดุโดยไม่ต้องรู้ขนส่ง (WORK_LOG ข้อ 27 ของ `../trackbatch`)
+- ทำ: แก้ `guide.step1` (ช่อง "เช็กเลขพัสดุ" แล้วกด "ค้นหา" ไม่ต้องมีไฟล์), `guide.step2` (เลือกคอลัมน์ชื่อผู้รับใน Excel), `guide.step5` (ลำดับ ชื่อผู้รับ ค้นหาด้วยเลขหรือชื่อ), `guide.pdf.body` (บรรทัด "ผู้รับ:" แสดงคู่กับเลข และชื่ออยู่ในเครื่องผู้ใช้เท่านั้น) ทั้ง `th.json`, `en.json`, `zh-Hans.json`
+- ไม่ได้แก้ API: แอปยังส่งแค่ `carrier` กับ `trackingNumber` เลขที่พิมพ์เองใช้ `/api/tracking/check` เดิม ชื่อผู้รับไม่ถึงเซิร์ฟเวอร์ หน้า privacy เขียนไว้แล้วว่าชื่อผู้รับอยู่ในหน่วยความจำของเบราว์เซอร์ จึงไม่ต้องแก้
+- ไฟล์: `internal/web/locales/{th,en,zh-Hans}.json`
+- ปัญหา: ข้อความในไฟล์ภาษาฝังตอน build ต้อง build เซิร์ฟเวอร์ที่รันอยู่ใหม่จึงเห็นคู่มือใหม่
+- ผล: ดู "ผลการทดสอบล่าสุด"
+
+## 26. ส่วนหัว ท้ายหน้า แชท แถบคุกกี้ และพื้นที่โฆษณาตามไปทุกหน้า
+
+- ที่มา: ผู้ใช้ขอให้โฆษณาที่ยังไม่ปิด แชท ท้ายหน้า และแถบคุกกี้ (จนกว่าจะเลือก) อยู่ทุกหน้า หน้า `/track/` ต้องหน้าตาเหมือนหน้าอื่น และปุ่มภาษาทุกหน้าใช้แบบของแอป (WORK_LOG ข้อ 28 ของ `../trackbatch`)
+- ทำ
+  - `internal/config`: `UnitFor` ให้ `privacy` และ `account` ใช้ `ADS_GAM_HOME_AD_UNIT` โฆษณา Google จึงอยู่ใน `/`, `/guide`, `/privacy`, `/account` (ไม่มีใน `/track/` 404 และหน้าแอปยังไม่พร้อม)
+  - `internal/web/appinfo.go` ใหม่: `AppInfo(r)` คืน `adsEnabled`, `membersEnabled`, `signedIn`, `support`, `chat` (`active` เมื่อผู้เยี่ยมชมมีบทสนทนา), `sponsor` คุกกี้ `tb_ads_closed` (`sponsor`, `ad` คั่นด้วย `.`) และ `sponsorSlot` ที่ `decorate` ใช้ร่วมกัน
+  - `internal/httpapi`: `Options.Site` แล้ว `/api/meta` ใส่ผลในบล็อก `site` (`cmd/server` ส่ง `site.AppInfo`)
+  - `decorate`: ไม่แสดงโฆษณา Google เมื่อ `tb_ads_closed` มี `ad` และไม่แสดงกล่องผู้สนับสนุนเมื่อมี `sponsor`
+  - `layout.html`: ปุ่มภาษาเป็น `<details data-lang-menu>` (ไอคอนแปลภาษา ชื่อภาษา ▾ รายการพร้อมเครื่องหมายถูก) แทน `<select>` ลิงก์ `?lang=` ใช้ได้แม้ไม่มี JavaScript `data-dismissible="ad"`/`"sponsor"`
+  - `site.js`: เลือกภาษาจากเมนูแล้วบันทึกและโหลดใหม่ ปิดเมนูเมื่อคลิกนอกเมนูหรือกด Escape ปุ่มปิดโฆษณาเขียน `tb_ads_closed`
+  - `site.css`: สไตล์เมนูภาษา แถบผู้สนับสนุนด้านขวาเริ่มที่ 1544 px (เดิม 1520 ทับเนื้อหา 4 px)
+  - ข้อความ: `privacy.ads.body`, `privacy.sponsor.body`, `privacy.chat.body`, `consent.body_ads` เขียนใหม่ให้ตรงกับที่ระบบทำ เพิ่ม `privacy.cookies.closed` ทั้งสามภาษา และแสดงใน `privacy.html`
+- ไฟล์: `internal/config/{config,config_test}.go`, `internal/web/{appinfo,site,site_test,members_test}.go`, `internal/web/templates/{layout,privacy}.html`, `internal/web/static/{site.css,site.js}`, `internal/web/locales/{th,en,zh-Hans}.json`, `internal/httpapi/{server,tracking_handlers,server_test}.go`, `cmd/server/main.go`, `CLAUDE.md`, `README.md`, `docs/ARCHITECTURE.md`
+- เทสต์ใหม่: `config_test` (privacy/account ใช้ ad unit หน้าแรก notfound/appmissing ไม่มี), `site_test` (หน้า privacy มีโฆษณา คุกกี้ `sponsor.ad` ซ่อนโฆษณาและคง CSP เข้ม หน้า 404 ไม่มีโฆษณา), `TestClosedSponsorStaysClosedAndTheAppGetsTheSameSiteInfo`, `TestMetaCarriesSiteInfoOnlyWhenGiven` และ E2E สถานการณ์ใหม่ใน `../trackbatch/e2e`
+- ความเป็นส่วนตัว: บล็อก `site` ไม่มีข้อมูลผู้ใช้นอกจากว่าเข้าสู่ระบบอยู่หรือไม่ `tb_ads_closed` เก็บแค่ชนิดกล่องที่ปิด แอปยังไม่โหลดสคริปต์โฆษณาหรือ analytics และ E2E ตรวจว่าแอปเรียกเฉพาะ path ที่อนุญาต
+- ผล: ดู "ผลการทดสอบล่าสุด"
+
+## 27. โฆษณา Google ใน `/track/` ผ่านกรอบ `/ads/frame`
+
+- ที่มา: ผู้ใช้ขอ "เพิ่ม google ads ด้วย ด้านขวานะ" สำหรับหน้า `/track/` (เดิมกติกาไม่ให้มี) ฝั่งแอปดู WORK_LOG ข้อ 29 ของ `../trackbatch`
+- ทำ
+  - `internal/config`: `UnitFor("track")` ใช้ `ADS_GAM_HOME_AD_UNIT`
+  - `internal/web/adframe.go` ใหม่: `GET /ads/frame?size=WxH` ใส่ ad unit, ขนาด, NPA และ URL ของ GPT ลง `templates/adframe.html` (เทมเพลตแยก) เฉพาะเมื่อมี ad unit ผู้ใช้ยอมรับคุกกี้ ยังไม่ปิดโฆษณา และขนาดตรงกับ `ADS_DESKTOP_SIZE`/`ADS_MOBILE_SIZE` ไม่อย่างนั้นตอบ 404 ด้วยหน้าว่างและ CSP เข้มงวด ทุกคำตอบ `no-store`, `Vary: Cookie`, `X-Frame-Options: SAMEORIGIN`, `frame-ancestors 'self'`, `X-Robots-Tag: noindex`
+  - `static/adframe.js` และ `static/adframe.css` ใหม่: โหลด GPT ช่องขนาดเดียว แล้ว `postMessage({source: "trackbatch-ad", state})` ไปหน้าแม่ด้วย origin ของเราเอง
+  - `AppInfo` เพิ่ม `googleAd` (`frame`, `desktop`, `mobile`) เมื่อมี ad unit ของ `track` และยังไม่ปิด ไม่มี ad unit ในบล็อกนี้
+  - CSP ของ `/track/` เพิ่ม `frame-src 'self'`
+  - ข้อความ: `privacy.ads.body`, `consent.body_ads`, `home.privacy.body` และ `admin.ads.hint` (ที่ยังเขียนว่ากล่องผู้สนับสนุนไม่แสดงใน `/track/` ซึ่งไม่จริงตั้งแต่ข้อ 26) ทั้งสามภาษา
+- ไฟล์: `internal/config/{config,config_test}.go`, `internal/web/{adframe,appinfo,site,flutter_app,site_test}.go`, `internal/web/templates/adframe.html`, `internal/web/static/{adframe.js,adframe.css}`, `internal/web/locales/{th,en,zh-Hans}.json`, `CLAUDE.md`, `README.md`, `docs/ARCHITECTURE.md`
+- เทสต์ใหม่: `TestTrackAdFrameNeedsConsentAKnownSizeAndAnOpenAd` (ยอมรับคุกกี้แล้วได้ทั้งสองขนาดพร้อม header ที่ถูกต้อง ไม่ยอมรับ ปฏิเสธ ปิดแล้ว ขนาดผิด ไม่มีขนาด หรือไม่มี ad unit ของหน้าแรก ได้ 404 ที่ไม่มี GPT) ลองเอาเงื่อนไขคุกกี้ออกแล้วเทสต์ล้มจริง, `TestAppInfoOffersTheGoogleAdUntilItIsClosed`, `TestAdSlotOnlyWhenEnabledAndNeverInTheTrackDocument` (เอกสาร `/track/` ไม่มีสคริปต์โฆษณาแม้ยอมรับคุกกี้ และมี `frame-src 'self'`), `config_test` ให้ `track` ใช้ ad unit หน้าแรก และ E2E สถานการณ์ใหม่ใน `../trackbatch/e2e`
+- ความเป็นส่วนตัว: URL ของกรอบมีแค่ขนาด ไม่มีข้อมูลบิล GPT ไม่อยู่ในเอกสารของแอป แต่กรอบอยู่ origin เดียวกัน (GPT ไม่ทำงานใน sandbox ที่ไม่มี `allow-same-origin`) จึงไม่ใช่การแยกเด็ดขาด เขียนไว้ใน README และ ARCHITECTURE
+- ผล: ดู "ผลการทดสอบล่าสุด"
+
+## ผลการทดสอบล่าสุด (2026-12-09)
 
 ```text
 $ gofmt -l .
@@ -220,21 +301,51 @@ $ gofmt -l .
 $ go vet ./...
 (ผ่าน)
 $ go test -count=1 ./...
-ok  internal/carrier, internal/config, internal/httpapi, internal/provider/seventeentrack,
-    internal/provider/thailandpost, internal/ratelimit, internal/storage, internal/tracking, internal/visitors, internal/web
-83 test functions ผ่าน 0 ล้มเหลว
+ok  cmd/admin, internal/backoffice, internal/carrier, internal/chat, internal/config, internal/httpapi,
+    internal/members, internal/provider/seventeentrack, internal/provider/thailandpost, internal/ratelimit,
+    internal/sitesettings, internal/storage, internal/tracking, internal/visitors, internal/web
+132 test functions ผ่าน 0 ล้มเหลว
 ```
 
-E2E ในเบราว์เซอร์จริง (รันจาก `../trackbatch/e2e`, build เซิร์ฟเวอร์นี้แล้วรัน 6 ชุดค่า: ไม่ตั้งค่า, ตั้งค่ากับ mock, โควตารายผู้ใช้ 1, งบขนส่งเอกชนรายผู้ใช้ 3, rate limit 20/นาที burst 1, ตัวนับผู้เข้าชม): **17/17 ผ่าน** (ไม่รวมบิลจริง) รายละเอียดอยู่ใน WORK_LOG ของ `trackbatch`
+E2E ในเบราว์เซอร์ (หลัง `fvm flutter build web ...` ใน `../trackbatch` แล้วรัน `node run.mjs` ใน `../trackbatch/e2e`)
+
+```text
+PASS th mobile: import, review and export without a tracking service
+PASS th desktop: import, review and export without a tracking service
+PASS en mobile: import, review and export without a tracking service
+PASS en desktop: import, review and export without a tracking service
+PASS zh-Hans mobile: import, review and export without a tracking service
+PASS zh-Hans desktop: import, review and export without a tracking service
+PASS check all uses only free carriers; private carriers are checked here on request, then the failed one again
+PASS rows without a carrier are detected by the tracking service
+PASS quota exceeded keeps checked items and explains the limit
+PASS private carriers: one row and a bulk check here within the daily quota, then carrier links
+PASS rate-limited checks wait for Retry-After and finish every batch
+PASS photos and scanned pages are read in the browser; unreadable files are reported
+PASS direct /track/ links and refresh load the app
+PASS language choice is shared between site pages and the app
+PASS site menu opens pages in the same tab and asks before leaving loaded bills
+PASS cookie consent: decline keeps the language for the session only, accept remembers it
+PASS visitor counter: site pages and the app send empty heartbeats and the footer shows the counts
+PASS members: Google sign-in, PromptPay top-up, credits in /track/, back office grant and chat
+PASS the app has the site header, footer, chat, cookie bar and sponsor box, and choices follow the visitor
+PASS Google ads on /track/ load in their own frame after consent, sit above the chat, close everywhere and never see bill data
+PASS typed numbers are looked up without a bill; recipient names show, search and export, and never leave the browser
+SKIP real bill (set TRACKBATCH_REAL_BILL to the PDF path)
+21/21 scenarios passed
+```
 
 ## งานค้าง
 
+- ตั้ง `PUBLIC_BASE_URL`, `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` เพื่อเปิดหน้าสมาชิก และ `STRIPE_SECRET_KEY`, `STRIPE_WEBHOOK_SECRET` ถ้าจะเปิดเติมอัตโนมัติ ทดสอบกับ Google และ Stripe test mode จริงก่อน (E2E ใช้ mock ทั้งคู่)
+- ในหลังบ้าน: ตั้งแพ็กเกจ โควตาเครดิต (ไม่เกินจำนวนเลขที่ซื้อจาก 17TRACK) และบัญชีรับโอน
+- เปลี่ยนรหัสผ่านบัญชี owner หลังเข้าครั้งแรก และสร้างบัญชี owner บนเครื่องจริงด้วย `cmd/admin`
+- สำรองฐานข้อมูลเป็นประจำเมื่อเริ่มขายเครดิต
 - ขอ `THAILANDPOST_API_TOKEN` และ `SEVENTEENTRACK_API_KEY` จริง แล้วทดสอบกับบริการจริงด้วยเลขพัสดุของตัวเอง (เทสต์และ E2E ใช้ mock ทั้งหมด ยังไม่เคยเรียกบริการจริง)
 - ตรวจเพดานรายวันของบัญชีไปรษณีย์ไทย แล้วตั้ง `DAILY_LOOKUP_LIMIT` ให้สอดคล้อง ตรวจราคาและยอดคงเหลือของ 17TRACK แล้วตั้ง `METERED_MONTHLY_LOOKUP_LIMIT` ให้ไม่เกินที่ซื้อไว้
-- สมัคร Google Ad Manager สร้าง ad unit ใส่ ads.txt แล้วตั้ง `ADS_ENABLED=true` ตรวจเรื่อง CMP ถ้ามีผู้ใช้จากยุโรป
+- สมัคร Google Ad Manager สร้าง ad unit ขนาด 300x250 และ 320x50 ใส่ ads.txt แล้วตั้ง `ADS_ENABLED=true` ตรวจเรื่อง CMP ถ้ามีผู้ใช้จากยุโรป หน้า `/privacy`, `/account` และ `/track/` ใช้ ad unit ของหน้าแรก ถ้าต้องการแยกรายงานต้องเพิ่มตัวแปรใหม่ ทดสอบโฆษณาในกรอบ `/ads/frame` ของ `/track/` กับ Ad Manager จริง (E2E ใช้ mock GPT)
 - ตั้ง `SITE_CONTACT_EMAIL` ให้หน้า privacy มีช่องทางติดต่อ
 - deploy: HTTPS ผ่าน reverse proxy, `TRUST_PROXY_HEADERS`, service ที่รีสตาร์ตเอง
 - ยืนยันรูปแบบลิงก์ตรงของขนส่งใหม่จากเว็บทางการก่อนเพิ่ม `directUrlTemplate`
 - ตัวนับผู้เข้าชม: ถ้า deploy หลัง reverse proxy ต้องตั้ง `TRUST_PROXY_HEADERS=true` ไม่อย่างนั้นทุกคนจะมี IP ของ proxy และนับเป็นคนเดียว
-- ถ้าต้องการให้คนที่จ่ายเงินเช็กขนส่งเอกชนได้มากกว่าโควตาฟรี ต้องทำระบบสมาชิกหรือรหัสใช้งานภายหลัง (ผู้ใช้ขอเก็บไว้เป็นทางเลือก)
-- หน้าแรกยังเขียนว่า "เช็กสถานะพัสดุทุกขนส่งในครั้งเดียว" (`meta.home.description`, `guide.lead`) ซึ่งตอนนี้จริงเฉพาะไปรษณีย์ไทยและขนส่งเอกชนตามโควตา ให้เจ้าของเว็บตัดสินใจถ้อยคำ
+- หน้าแรกยังเขียนว่า "เช็กสถานะพัสดุทุกขนส่งในครั้งเดียว" (`meta.home.description`, `guide.lead`) ซึ่งตอนนี้จริงเฉพาะไปรษณีย์ไทยและขนส่งเอกชนตามโควตาหรือเครดิต ให้เจ้าของเว็บตัดสินใจถ้อยคำ

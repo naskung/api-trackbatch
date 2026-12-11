@@ -11,13 +11,17 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/naskung/api-trackbatch/internal/backoffice"
 	"github.com/naskung/api-trackbatch/internal/carrier"
+	"github.com/naskung/api-trackbatch/internal/chat"
 	"github.com/naskung/api-trackbatch/internal/config"
 	"github.com/naskung/api-trackbatch/internal/httpapi"
+	"github.com/naskung/api-trackbatch/internal/members"
 	"github.com/naskung/api-trackbatch/internal/provider"
 	"github.com/naskung/api-trackbatch/internal/provider/seventeentrack"
 	"github.com/naskung/api-trackbatch/internal/provider/thailandpost"
 	"github.com/naskung/api-trackbatch/internal/ratelimit"
+	"github.com/naskung/api-trackbatch/internal/sitesettings"
 	"github.com/naskung/api-trackbatch/internal/storage"
 	"github.com/naskung/api-trackbatch/internal/tracking"
 	"github.com/naskung/api-trackbatch/internal/visitors"
@@ -80,7 +84,40 @@ func run(logger *slog.Logger) error {
 		QuotaLocation:           bangkok,
 	}, logger)
 
-	site, err := web.NewSite(web.Options{
+	settings := sitesettings.New(store)
+	m := cfg.Members
+	accounts := members.New(members.Options{
+		Store:    store,
+		Settings: settings,
+		BaseURL:  m.PublicBaseURL,
+		Google: members.GoogleConfig{
+			ClientID: m.GoogleClientID, ClientSecret: m.GoogleClientSecret, AuthURL: m.GoogleAuthURL, TokenURL: m.GoogleTokenURL,
+		},
+		Stripe:        members.StripeConfig{SecretKey: m.StripeSecretKey, WebhookSecret: m.StripeWebhookSecret, BaseURL: m.StripeBaseURL},
+		HTTPClient:    &http.Client{Timeout: 20 * time.Second},
+		SecureCookies: m.SecureCookies(),
+		Location:      bangkok,
+		Logger:        logger,
+	})
+	support := chat.New(store, m.SecureCookies())
+
+	apiOptions := httpapi.Options{
+		MaxRequestBytes:    cfg.MaxRequestBytes,
+		MaxItemsPerRequest: cfg.MaxItemsPerRequest,
+		TrustProxyHeaders:  cfg.TrustProxyHeaders,
+		ClientHashSalt:     salt,
+		Presence:           counter,
+	}
+	if accounts.Enabled() {
+		service.UseCredits(accounts)
+		apiOptions.Accounts = accounts
+		logger.Info("members enabled", "payments", accounts.StripeConfigured())
+	}
+	var site *web.Site
+	apiOptions.Site = func(r *http.Request) any { return site.AppInfo(r) }
+	api := httpapi.NewServer(service, ratelimit.NewPerMinute(cfg.RateLimitPerMinute, cfg.RateLimitBurst), apiOptions, logger)
+
+	site, err = web.NewSite(web.Options{
 		Ads:           cfg.Ads,
 		FlutterWebDir: cfg.FlutterWebDir,
 		ContactEmail:  os.Getenv("SITE_CONTACT_EMAIL"),
@@ -89,24 +126,46 @@ func run(logger *slog.Logger) error {
 		TTLNotFound:   cfg.CacheTTLNotFound,
 		Presence:      counter,
 		Logger:        logger,
+		Members:       accounts,
+		Settings:      settings,
+		Store:         store,
+		Chat:          support,
+		ClientKey:     api.ClientID,
+		CheckoutURL:   m.StripeCheckoutOrigin,
+		Location:      bangkok,
 	})
 	if err != nil {
 		return err
 	}
 
-	api := httpapi.NewServer(service, ratelimit.NewPerMinute(cfg.RateLimitPerMinute, cfg.RateLimitBurst), httpapi.Options{
-		MaxRequestBytes:    cfg.MaxRequestBytes,
-		MaxItemsPerRequest: cfg.MaxItemsPerRequest,
-		TrustProxyHeaders:  cfg.TrustProxyHeaders,
-		ClientHashSalt:     salt,
-		Presence:           counter,
-	}, logger)
+	office, err := backoffice.New(backoffice.Options{
+		Base:             cfg.AdminPath,
+		Store:            store,
+		Members:          accounts,
+		Settings:         settings,
+		Chat:             support,
+		Catalog:          site.Catalog(),
+		ClientKey:        api.ClientID,
+		SecureCookies:    m.SecureCookies(),
+		GoogleConfigured: accounts.Enabled(),
+		StripeConfigured: accounts.StripeConfigured(),
+		GoogleAdsEnabled: cfg.Ads.Enabled,
+		Location:         bangkok,
+		Logger:           logger,
+	})
+	if err != nil {
+		return err
+	}
+	front := http.NewServeMux()
+	front.Handle(office.Base(), office)
+	front.Handle(office.Base()+"/", office)
+	front.Handle("/", site)
 
-	go purgeLoop(ctx, store, logger)
+	go purgeLoop(ctx, store, logger, accounts, support)
 
 	server := &http.Server{
 		Addr:              cfg.Addr,
-		Handler:           api.Routes(site),
+		Handler:           api.Routes(front),
 		ReadHeaderTimeout: 10 * time.Second,
 		ReadTimeout:       30 * time.Second,
 		WriteTimeout:      cfg.ProviderTimeout + 30*time.Second,
@@ -115,7 +174,7 @@ func run(logger *slog.Logger) error {
 
 	errs := make(chan error, 1)
 	go func() {
-		logger.Info("listening", "addr", cfg.Addr, "flutter_web_dir", cfg.FlutterWebDir, "database", cfg.DatabasePath)
+		logger.Info("listening", "addr", cfg.Addr, "flutter_web_dir", cfg.FlutterWebDir, "database", cfg.DatabasePath, "back_office", cfg.AdminPath)
 		if err := server.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
 			errs <- err
 		}
@@ -179,7 +238,7 @@ func buildRouter(cfg config.Config, logger *slog.Logger) *provider.Router {
 	return router
 }
 
-func purgeLoop(ctx context.Context, store *storage.Store, logger *slog.Logger) {
+func purgeLoop(ctx context.Context, store *storage.Store, logger *slog.Logger, accounts *members.Service, support *chat.Service) {
 	purge := func() {
 		today := time.Now().In(bangkok)
 		keepClientFrom := today.AddDate(0, 0, -clientQuotaRetentionDays).Format(time.DateOnly)
@@ -191,6 +250,12 @@ func purgeLoop(ctx context.Context, store *storage.Store, logger *slog.Logger) {
 		}
 		if removed > 0 {
 			logger.Info("purged expired cache entries", "count", removed)
+		}
+		if err := accounts.Purge(ctx); err != nil {
+			logger.Error("purge member sessions failed", "error", err)
+		}
+		if err := support.Purge(ctx); err != nil {
+			logger.Error("purge old chats failed", "error", err)
 		}
 	}
 	purge()

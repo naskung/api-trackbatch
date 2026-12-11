@@ -1,0 +1,151 @@
+{{define "title"}}{{.T "meta.account.title"}}{{end}}
+
+{{define "content"}}
+{{- with .Account}}
+<section class="page-head">
+  <div class="container narrow">
+    <h1>{{$.T "account.title"}}</h1>
+    <p class="lead">{{$.T "account.lead"}}</p>
+    {{- if .Notice}}
+    <p class="notice notice-{{.NoticeTone}}" role="status">{{.Notice}}</p>
+    {{- end}}
+  </div>
+</section>
+
+<section class="section account-section">
+  <div class="container narrow account-stack">
+    {{- if .SignedIn}}
+    <div class="panel balance-panel">
+      <div>
+        <p class="balance-label">{{$.T "account.balance"}}</p>
+        <p class="balance-value" data-balance>{{$.T "account.credits" "n" .Credits}}</p>
+        {{- if .NextExpiry}}
+        <p class="muted">{{$.T "account.next_expiry" "n" .ExpiringCredits "date" .NextExpiry}}</p>
+        {{- end}}
+      </div>
+      <div class="member-code">
+        <span class="balance-label">{{$.T "account.code"}}</span>
+        <code data-member-code>{{.Code}}</code>
+        <span class="muted">{{$.T "account.code_hint"}}</span>
+      </div>
+      <a class="button button-primary" href="/track/">{{$.T "account.go_track"}}</a>
+    </div>
+    {{- else}}
+    <div class="panel signin-panel">
+      <h2>{{$.T "account.signin_title"}}</h2>
+      <p>{{$.T "account.signin_body"}}</p>
+      <a class="button button-primary button-large" href="/account/login" data-signin>
+        <svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><path d="M21.6 12.2c0-.7-.1-1.4-.2-2H12v3.8h5.4a4.6 4.6 0 0 1-2 3v2.5h3.2c1.9-1.7 3-4.3 3-7.3z" fill="currentColor"/><path d="M12 22c2.7 0 5-.9 6.6-2.4l-3.2-2.5c-.9.6-2 1-3.4 1-2.6 0-4.8-1.8-5.6-4.1H3.1v2.6A10 10 0 0 0 12 22z" fill="currentColor" opacity=".8"/><path d="M6.4 14c-.2-.6-.3-1.3-.3-2s.1-1.4.3-2V7.4H3.1a10 10 0 0 0 0 9.2z" fill="currentColor" opacity=".6"/><path d="M12 6c1.5 0 2.8.5 3.8 1.5l2.9-2.9A10 10 0 0 0 3.1 7.4L6.4 10C7.2 7.7 9.4 6 12 6z" fill="currentColor" opacity=".9"/></svg>
+        {{$.T "account.signin_google"}}
+      </a>
+      <p class="muted small">{{$.T "account.signin_privacy"}}</p>
+    </div>
+    {{- end}}
+
+    <div class="panel">
+      <h2>{{$.T "account.how_title"}}</h2>
+      <ul class="check-list">
+        <li>{{$.T "account.how_use"}}</li>
+        <li>{{$.T "account.how_charge"}}</li>
+        <li>{{$.T "account.how_expiry" "n" .ExpiryMonths}}</li>
+        <li>{{$.T "account.how_privacy"}}</li>
+      </ul>
+    </div>
+
+    <div class="panel" id="topup">
+      <h2>{{$.T "account.topup_title"}}</h2>
+      {{- if .Offers}}
+      <ul class="offer-list">
+        {{- range .Offers}}
+        <li class="offer{{if not .Available}} offer-soldout{{end}}">
+          <div class="offer-main">
+            <strong>{{$.T "account.credits" "n" .CreditsText}}</strong>
+            <span class="offer-price">{{$.T "price.baht" "n" .Price}}</span>
+            <span class="muted small">{{$.T "account.per_number" "n" .PerCredit}}</span>
+          </div>
+          {{- if not .Available}}
+          <span class="offer-status">{{$.T "account.soldout"}}</span>
+          {{- else if and $.Account.SignedIn $.Account.AutoTopUp}}
+          <form method="post" action="/account/buy">
+            <input type="hidden" name="package" value="{{.Credits}}">
+            <button class="button button-primary" type="submit">{{$.T "account.pay_qr"}}</button>
+          </form>
+          {{- end}}
+        </li>
+        {{- end}}
+      </ul>
+      {{- if not .SignedIn}}
+      <p class="muted">{{$.T "account.signin_to_buy"}}</p>
+      {{- else if .AutoTopUp}}
+      <p class="muted small">{{$.T "account.pay_qr_note"}}</p>
+      {{- end}}
+      {{- else}}
+      <p class="muted">{{$.T "account.no_packages"}}</p>
+      {{- end}}
+
+      {{- if and .SignedIn .PromptPay}}
+      <div class="manual-topup">
+        <h3>{{$.T "account.manual_title"}}</h3>
+        <dl class="kv">
+          <dt>{{$.T "account.manual_account"}}</dt><dd><code>{{.PromptPay.Account}}</code></dd>
+          {{- if .PromptPay.Name}}
+          <dt>{{$.T "account.manual_name"}}</dt><dd>{{.PromptPay.Name}}</dd>
+          {{- end}}
+          <dt>{{$.T "account.code"}}</dt><dd><code>{{.Code}}</code></dd>
+        </dl>
+        <ol class="numbered">
+          <li>{{$.T "account.manual_step1"}}</li>
+          <li>{{$.T "account.manual_step2" "code" .Code}}{{with $.Support}}{{if .Phone}} {{$.T "account.manual_phone" "phone" .Phone}}{{end}}{{end}}</li>
+          <li>{{$.T "account.manual_step3"}}</li>
+        </ol>
+      </div>
+      {{- end}}
+    </div>
+
+    {{- if .SignedIn}}
+    <div class="panel">
+      <h2>{{$.T "account.history_title"}}</h2>
+      {{- if .Lots}}
+      <div class="table-wrap">
+        <table class="sample-table">
+          <thead><tr><th>{{$.T "account.col_date"}}</th><th>{{$.T "account.col_credits"}}</th><th>{{$.T "account.col_left"}}</th><th>{{$.T "account.col_expires"}}</th><th>{{$.T "account.col_source"}}</th><th>{{$.T "account.col_status"}}</th></tr></thead>
+          <tbody>
+            {{- range .Lots}}
+            <tr><td>{{.Date}}</td><td>{{.Credits}}</td><td>{{.Remaining}}</td><td>{{.Expires}}</td><td>{{.Source}}{{if .Amount}} · {{.Amount}}{{end}}</td><td>{{.Status}}</td></tr>
+            {{- end}}
+          </tbody>
+        </table>
+      </div>
+      {{- else}}
+      <p class="muted">{{$.T "account.no_lots"}}</p>
+      {{- end}}
+      <h3>{{$.T "account.usage_title"}}</h3>
+      {{- if .Usage}}
+      <ul class="usage-list">
+        {{- range .Usage}}
+        <li><span>{{.Date}}</span><strong>{{$.T "account.used" "n" .Used}}</strong></li>
+        {{- end}}
+      </ul>
+      {{- else}}
+      <p class="muted">{{$.T "account.no_usage"}}</p>
+      {{- end}}
+    </div>
+
+    <div class="panel account-actions">
+      <form method="post" action="/account/logout">
+        <button class="button button-ghost" type="submit">{{$.T "account.signout"}}</button>
+      </form>
+      <details class="danger-zone">
+        <summary>{{$.T "account.delete_title"}}</summary>
+        <p>{{$.T "account.delete_body"}}</p>
+        <form method="post" action="/account/delete">
+          <label class="confirm-line"><input type="checkbox" name="confirm" value="yes" required> {{$.T "account.delete_confirm"}}</label>
+          <button class="button button-danger" type="submit">{{$.T "account.delete_button"}}</button>
+        </form>
+      </details>
+    </div>
+    {{- end}}
+  </div>
+</section>
+{{- end}}
+{{end}}

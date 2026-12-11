@@ -1,0 +1,15 @@
+{{define "adframe"}}<!DOCTYPE html>
+<html lang="{{.HTMLLang}}">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="robots" content="noindex, nofollow">
+  <title>{{.Title}}</title>
+  <link rel="stylesheet" href="/static/adframe.css?v={{.Assets}}">
+  <script src="/static/adframe.js?v={{.Assets}}" defer></script>
+</head>
+<body>
+  <div class="ad-frame" id="ad-frame-track" data-ad-frame data-ad-unit="{{.Unit}}" data-size="{{.Size}}" data-npa="{{if .NPA}}1{{else}}0{{end}}" data-gpt-src="{{.ScriptURL}}"></div>
+</body>
+</html>
+{{end}}

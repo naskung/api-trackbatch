@@ -2,6 +2,7 @@
   var STORAGE_KEY = "trackbatch.lang";
   var COOKIE_NAME = "tb_lang";
   var CONSENT_COOKIE = "tb_consent";
+  var CLOSED_COOKIE = "tb_ads_closed";
   var SUPPORTED = ["th", "en", "zh-Hans"];
 
   function readCookie(name) {
@@ -57,11 +58,32 @@
     }
   }
 
-  var select = document.querySelector("[data-lang-select]");
-  if (select) {
-    select.addEventListener("change", function () {
-      remember(select.value);
+  var menu = document.querySelector("[data-lang-menu]");
+  if (menu) {
+    menu.addEventListener("click", function (event) {
+      var option = event.target.closest("[data-lang-option]");
+      if (!option) {
+        return;
+      }
+      event.preventDefault();
+      menu.open = false;
+      var lang = option.getAttribute("data-lang-option");
+      if (lang === current) {
+        return;
+      }
+      remember(lang);
       window.location.reload();
+    });
+    document.addEventListener("click", function (event) {
+      if (menu.open && !menu.contains(event.target)) {
+        menu.open = false;
+      }
+    });
+    document.addEventListener("keydown", function (event) {
+      if (event.key === "Escape" && menu.open) {
+        menu.open = false;
+        menu.querySelector("summary").focus();
+      }
     });
   }
 
@@ -96,6 +118,212 @@
     document.addEventListener("visibilitychange", function () {
       if (document.visibilityState === "visible") {
         ping();
+      }
+    });
+  }
+
+  document.addEventListener("click", function (event) {
+    var button = event.target.closest("[data-dismiss]");
+    if (!button) {
+      return;
+    }
+    var box = button.closest("[data-dismissible]");
+    if (!box) {
+      return;
+    }
+    box.hidden = true;
+    var kind = box.getAttribute("data-dismissible");
+    if (kind) {
+      var closed = (readCookie(CLOSED_COOKIE) || "").split(".").filter(function (part) {
+        return part && part !== kind;
+      });
+      closed.push(kind);
+      document.cookie = CLOSED_COOKIE + "=" + closed.join(".") + "; path=/; SameSite=Lax";
+    }
+  });
+
+  var dock = document.querySelector("[data-dock]");
+  var bar = document.querySelector("[data-consent-bar]");
+  if (dock && bar) {
+    var lift = function () {
+      dock.style.bottom = bar.isConnected && !bar.hidden ? bar.offsetHeight + 12 + "px" : "";
+    };
+    lift();
+    window.addEventListener("resize", lift);
+  }
+
+  var panel = document.querySelector("[data-chat-panel]");
+  var launcher = document.querySelector("[data-chat-launcher]");
+  if (panel && launcher && window.fetch) {
+    setupChat(panel, launcher);
+  }
+
+  function setupChat(panel, launcher) {
+    var log = panel.querySelector("[data-chat-log]");
+    var body = panel.querySelector(".chat-body");
+    var form = panel.querySelector("[data-chat-form]");
+    var input = form.querySelector("textarea");
+    var error = panel.querySelector("[data-chat-error]");
+    var dot = launcher.querySelector("[data-chat-dot]");
+    var lastId = 0;
+    var active = launcher.getAttribute("data-chat-active") === "1";
+    var timer = null;
+    var times = new Intl.DateTimeFormat(document.documentElement.lang || undefined, { hour: "2-digit", minute: "2-digit" });
+
+    launcher.hidden = false;
+
+    function isOpen() {
+      return !panel.hidden;
+    }
+
+    function showError(key) {
+      if (!key) {
+        error.hidden = true;
+        error.textContent = "";
+        return;
+      }
+      error.textContent = panel.getAttribute("data-error-" + key) || panel.getAttribute("data-error-send");
+      error.hidden = false;
+    }
+
+    function append(messages) {
+      var fromTeam = false;
+      messages.forEach(function (message) {
+        if (message.id <= lastId) {
+          return;
+        }
+        lastId = message.id;
+        var item = document.createElement("li");
+        var visitor = message.from === "visitor";
+        item.className = visitor ? "from-visitor" : "from-team";
+        var meta = document.createElement("span");
+        meta.className = "chat-meta";
+        meta.textContent = panel.getAttribute(visitor ? "data-you" : "data-team") + " · " + times.format(new Date(message.at));
+        item.appendChild(meta);
+        item.appendChild(document.createTextNode(message.body));
+        log.appendChild(item);
+        if (!visitor) {
+          fromTeam = true;
+        }
+      });
+      if (messages.length) {
+        body.scrollTop = body.scrollHeight;
+      }
+      return fromTeam;
+    }
+
+    function poll(first) {
+      if (document.visibilityState === "hidden" || (!active && !first)) {
+        return;
+      }
+      window
+        .fetch("/chat/messages?after=" + lastId, { credentials: "same-origin", cache: "no-store" })
+        .then(function (response) {
+          return response.ok ? response.json() : null;
+        })
+        .then(function (data) {
+          if (!data) {
+            return;
+          }
+          active = active || data.active;
+          var fromTeam = append(data.messages || []);
+          if (fromTeam && !first && !isOpen()) {
+            dot.hidden = false;
+          }
+        })
+        .catch(function () {});
+    }
+
+    function schedule() {
+      if (timer) {
+        window.clearInterval(timer);
+      }
+      timer = window.setInterval(poll, isOpen() ? 5000 : 30000);
+    }
+
+    function open() {
+      panel.hidden = false;
+      launcher.hidden = true;
+      dot.hidden = true;
+      if (dock) {
+        dock.classList.add("chat-open");
+      }
+      poll(true);
+      schedule();
+      input.focus();
+    }
+
+    function close() {
+      panel.hidden = true;
+      launcher.hidden = false;
+      if (dock) {
+        dock.classList.remove("chat-open");
+      }
+      schedule();
+    }
+
+    document.addEventListener("click", function (event) {
+      if (event.target.closest("[data-chat-open]")) {
+        open();
+      } else if (event.target.closest("[data-chat-close]")) {
+        close();
+      }
+    });
+
+    input.addEventListener("keydown", function (event) {
+      if (event.key === "Enter" && !event.shiftKey && !event.isComposing) {
+        event.preventDefault();
+        form.requestSubmit();
+      }
+    });
+
+    form.addEventListener("submit", function (event) {
+      event.preventDefault();
+      var text = input.value.trim();
+      if (!text) {
+        return;
+      }
+      showError(null);
+      var button = form.querySelector("button");
+      button.disabled = true;
+      window
+        .fetch("/chat/messages", {
+          method: "POST",
+          credentials: "same-origin",
+          cache: "no-store",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ body: text }),
+        })
+        .then(function (response) {
+          return response.json().then(function (data) {
+            return { ok: response.ok, data: data };
+          });
+        })
+        .then(function (result) {
+          if (!result.ok) {
+            var code = result.data && result.data.error;
+            showError(code === "rate_limited" ? "limit" : code === "too_long" ? "long" : code === "closed" ? "closed" : "send");
+            return;
+          }
+          active = true;
+          input.value = "";
+          append([result.data.message]);
+        })
+        .catch(function () {
+          showError("send");
+        })
+        .then(function () {
+          button.disabled = false;
+        });
+    });
+
+    if (active) {
+      poll(true);
+    }
+    schedule();
+    document.addEventListener("visibilitychange", function () {
+      if (document.visibilityState === "visible") {
+        poll(false);
       }
     });
   }

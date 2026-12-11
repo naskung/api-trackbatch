@@ -85,7 +85,7 @@ func TestCheckDeduplicatesAndFansOutResults(t *testing.T) {
 	fake := &fakeProvider{}
 	svc, _ := newTestService(t, fake, Settings{})
 
-	results, err := svc.Check(context.Background(), "client", []Item{
+	results, err := svc.Check(context.Background(), Caller{ClientID: "client"}, []Item{
 		{Carrier: carrier.Flash, Number: "TH0123456789AB"},
 		{Carrier: carrier.Flash, Number: "th 0123456789ab"},
 		{Carrier: carrier.Flash, Number: "TH0000000001AA"},
@@ -111,10 +111,10 @@ func TestCheckUsesCacheOnSecondRequest(t *testing.T) {
 	svc, _ := newTestService(t, fake, Settings{})
 	items := []Item{{Carrier: carrier.Flash, Number: "TH0123456789AB"}}
 
-	if _, err := svc.Check(context.Background(), "client", items); err != nil {
+	if _, err := svc.Check(context.Background(), Caller{ClientID: "client"}, items); err != nil {
 		t.Fatalf("first check: %v", err)
 	}
-	results, err := svc.Check(context.Background(), "client", items)
+	results, err := svc.Check(context.Background(), Caller{ClientID: "client"}, items)
 	if err != nil {
 		t.Fatalf("second check: %v", err)
 	}
@@ -128,7 +128,7 @@ func TestCheckUsesCacheOnSecondRequest(t *testing.T) {
 
 func TestCheckValidatesInputAndConfiguration(t *testing.T) {
 	svc, _ := newTestService(t, &fakeProvider{}, Settings{})
-	results, err := svc.Check(context.Background(), "client", []Item{
+	results, err := svc.Check(context.Background(), Caller{ClientID: "client"}, []Item{
 		{Carrier: "kerry", Number: "KER123456789"},
 		{Carrier: carrier.Flash, Number: "12345"},
 		{Carrier: carrier.ThailandPost, Number: "EF123456789TH"},
@@ -147,7 +147,7 @@ func TestCheckValidatesInputAndConfiguration(t *testing.T) {
 func TestCheckStopsAtQuotaButKeepsSuccessfulItems(t *testing.T) {
 	fake := &fakeProvider{}
 	svc, store := newTestService(t, fake, Settings{DailyLookupLimit: 2})
-	results, err := svc.Check(context.Background(), "client", []Item{
+	results, err := svc.Check(context.Background(), Caller{ClientID: "client"}, []Item{
 		{Carrier: carrier.Flash, Number: "TH0000000001AA"},
 		{Carrier: carrier.Flash, Number: "TH0000000002AA"},
 		{Carrier: carrier.Flash, Number: "TH0000000003AA"},
@@ -176,7 +176,7 @@ func TestCheckStopsAtQuotaButKeepsSuccessfulItems(t *testing.T) {
 func TestCheckReleasesQuotaWhenProviderFails(t *testing.T) {
 	fake := &fakeProvider{err: provider.Fail(shipment.ErrProviderUnavailable, errors.New("boom"))}
 	svc, store := newTestService(t, fake, Settings{})
-	results, err := svc.Check(context.Background(), "client", []Item{{Carrier: carrier.Flash, Number: "TH0000000001AA"}})
+	results, err := svc.Check(context.Background(), Caller{ClientID: "client"}, []Item{{Carrier: carrier.Flash, Number: "TH0000000001AA"}})
 	if err != nil {
 		t.Fatalf("check: %v", err)
 	}
@@ -200,7 +200,7 @@ func TestConcurrentRequestsShareOneProviderLookup(t *testing.T) {
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
-			results, err := svc.Check(context.Background(), "client", items)
+			results, err := svc.Check(context.Background(), Caller{ClientID: "client"}, items)
 			if err == nil && results[0].Report != nil {
 				reports.Add(1)
 			}
@@ -229,7 +229,7 @@ func TestConcurrentRequestsShareOneProviderLookup(t *testing.T) {
 func TestBatchesRespectProviderLimit(t *testing.T) {
 	fake := &fakeProvider{}
 	svc, _ := newTestService(t, fake, Settings{})
-	_, err := svc.Check(context.Background(), "client", []Item{
+	_, err := svc.Check(context.Background(), Caller{ClientID: "client"}, []Item{
 		{Carrier: carrier.Flash, Number: "TH0000000001AA"},
 		{Carrier: carrier.Flash, Number: "TH0000000002AA"},
 		{Carrier: carrier.Flash, Number: "TH0000000003AA"},
@@ -314,29 +314,29 @@ func TestMeteredBudgetIsSpreadOverTheDaysLeftInTheMonth(t *testing.T) {
 		}
 	}
 
-	quota, err := svc.Quota(ctx, "a")
+	quota, err := svc.Quota(ctx, Caller{ClientID: "a"})
 	if err != nil {
 		t.Fatalf("quota: %v", err)
 	}
-	want := MeteredQuota{MonthlyLimit: 72, UsedThisMonth: 24, TodayLimit: 2, Available: 2}
+	want := MeteredQuota{MonthlyLimit: 72, UsedThisMonth: 24, TodayLimit: 2, Available: 2, Source: SourceFree}
 	if quota.Metered == nil || *quota.Metered != want {
 		t.Fatalf("metered quota = %+v, want %+v (48 left over 24 days)", quota.Metered, want)
 	}
 
-	results, err := svc.Check(ctx, "a", flashItems("TH0000000001AA", "TH0000000002AA", "TH0000000003AA"))
+	results, err := svc.Check(ctx, Caller{ClientID: "a"}, flashItems("TH0000000001AA", "TH0000000002AA", "TH0000000003AA"))
 	if err != nil {
 		t.Fatalf("check: %v", err)
 	}
 	if ok, exceeded := countOutcomes(results); ok != 2 || exceeded != 1 {
 		t.Fatalf("ok=%d exceeded=%d, want 2 and 1", ok, exceeded)
 	}
-	quota, _ = svc.Quota(ctx, "a")
+	quota, _ = svc.Quota(ctx, Caller{ClientID: "a"})
 	if quota.Metered.UsedToday != 2 || quota.Metered.UsedThisMonth != 26 || quota.Metered.Available != 0 {
 		t.Fatalf("after check: %+v", quota.Metered)
 	}
 
 	svc.SetClock(func() time.Time { return time.Date(2026, 12, 31, 9, 0, 0, 0, bangkokTest) })
-	if quota, _ := svc.Quota(ctx, "a"); quota.Metered.TodayLimit != 46 {
+	if quota, _ := svc.Quota(ctx, Caller{ClientID: "a"}); quota.Metered.TodayLimit != 46 {
 		t.Fatalf("on the last day the whole remainder is available, got %+v", quota.Metered)
 	}
 }
@@ -346,16 +346,16 @@ func TestMeteredClientLimitLeavesFreeCarriersAlone(t *testing.T) {
 	free := &fakeProvider{}
 	svc, store := newMeteredService(t, free, &meteredProvider{fakeProvider: &fakeProvider{}}, Settings{MeteredMonthlyLimit: 1000, MeteredClientDailyLimit: 1})
 
-	results, _ := svc.Check(ctx, "a", flashItems("TH0000000001AA", "TH0000000002AA"))
+	results, _ := svc.Check(ctx, Caller{ClientID: "a"}, flashItems("TH0000000001AA", "TH0000000002AA"))
 	if ok, exceeded := countOutcomes(results); ok != 1 || exceeded != 1 {
 		t.Fatalf("client a: ok=%d exceeded=%d, want 1 and 1", ok, exceeded)
 	}
-	results, _ = svc.Check(ctx, "b", flashItems("TH0000000003AA"))
+	results, _ = svc.Check(ctx, Caller{ClientID: "b"}, flashItems("TH0000000003AA"))
 	if ok, _ := countOutcomes(results); ok != 1 {
 		t.Fatal("the per-person limit must not block someone else")
 	}
 
-	results, _ = svc.Check(ctx, "a", []Item{
+	results, _ = svc.Check(ctx, Caller{ClientID: "a"}, []Item{
 		{Carrier: carrier.ThailandPost, Number: "EF123456789TH"},
 		{Carrier: carrier.ThailandPost, Number: "EF123456790TH"},
 	})
@@ -375,7 +375,7 @@ func TestUnchargedLookupsGiveMeteredQuotaBack(t *testing.T) {
 	metered := &meteredProvider{fakeProvider: &fakeProvider{}, uncharged: map[string]bool{"TH0000000001AA": true}}
 	svc, store := newMeteredService(t, &fakeProvider{}, metered, Settings{MeteredMonthlyLimit: 1000, MeteredClientDailyLimit: 5})
 
-	results, _ := svc.Check(ctx, "a", flashItems("TH0000000001AA", "TH0000000002AA"))
+	results, _ := svc.Check(ctx, Caller{ClientID: "a"}, flashItems("TH0000000001AA", "TH0000000002AA"))
 	if ok, _ := countOutcomes(results); ok != 2 {
 		t.Fatalf("both numbers should be found: %+v", results)
 	}
@@ -396,7 +396,7 @@ func TestMeteredProviderFailureReleasesEveryScope(t *testing.T) {
 	metered := &meteredProvider{fakeProvider: &fakeProvider{err: provider.Fail(shipment.ErrProviderUnavailable, errors.New("boom"))}}
 	svc, store := newMeteredService(t, &fakeProvider{}, metered, Settings{MeteredMonthlyLimit: 1000, MeteredClientDailyLimit: 5})
 
-	if _, err := svc.Check(ctx, "a", flashItems("TH0000000001AA")); err != nil {
+	if _, err := svc.Check(ctx, Caller{ClientID: "a"}, flashItems("TH0000000001AA")); err != nil {
 		t.Fatalf("check: %v", err)
 	}
 	for _, scope := range []string{globalQuotaScope, meteredQuotaScope, meteredClientScope("a")} {
@@ -416,11 +416,120 @@ func TestMeteredCarriersAreOffWithoutAMonthlyBudget(t *testing.T) {
 	if !svc.CarrierConfigured(carrier.ThailandPost) || svc.CarrierMetered(carrier.ThailandPost) {
 		t.Fatal("a free carrier stays available and is not metered")
 	}
-	results, _ := svc.Check(ctx, "a", flashItems("TH0000000001AA"))
+	results, _ := svc.Check(ctx, Caller{ClientID: "a"}, flashItems("TH0000000001AA"))
 	if results[0].Error != shipment.ErrNotConfigured {
 		t.Fatalf("error = %q, want not_configured", results[0].Error)
 	}
-	if quota, _ := svc.Quota(ctx, "a"); quota.Metered != nil {
+	if quota, _ := svc.Quota(ctx, Caller{ClientID: "a"}); quota.Metered != nil {
 		t.Fatalf("no metered quota without budget, got %+v", quota.Metered)
+	}
+}
+
+type fakeCredits struct {
+	mu      sync.Mutex
+	balance map[int64]int
+	fail    bool
+}
+
+func (f *fakeCredits) Available(ctx context.Context, memberID int64) (int, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.balance[memberID], nil
+}
+
+func (f *fakeCredits) Reserve(ctx context.Context, memberID int64, want int) (int, func(context.Context, int) error, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.fail {
+		return 0, nil, errors.New("database is down")
+	}
+	granted := min(want, f.balance[memberID])
+	f.balance[memberID] -= granted
+	return granted, func(ctx context.Context, amount int) error {
+		f.mu.Lock()
+		defer f.mu.Unlock()
+		f.balance[memberID] += min(amount, granted)
+		return nil
+	}, nil
+}
+
+func TestMembersWithCreditsUseThemInsteadOfTheFreeQuota(t *testing.T) {
+	ctx := context.Background()
+	metered := &meteredProvider{fakeProvider: &fakeProvider{}, uncharged: map[string]bool{"TH0000000002AA": true}}
+	svc, store := newMeteredService(t, &fakeProvider{}, metered, Settings{MeteredMonthlyLimit: 0, MeteredClientDailyLimit: 5})
+	credits := &fakeCredits{balance: map[int64]int{7: 3}}
+	svc.UseCredits(credits)
+
+	if !svc.CarrierConfigured(carrier.Flash) {
+		t.Fatal("credits alone should make metered carriers available")
+	}
+	guest, _ := svc.Quota(ctx, Caller{ClientID: "a"})
+	if guest.SignedIn || guest.Metered == nil || guest.Metered.Available != 0 || guest.Metered.Source != SourceFree {
+		t.Fatalf("guest without a free budget = %+v %+v", guest, guest.Metered)
+	}
+	member := Caller{ClientID: "a", MemberID: 7}
+	quota, _ := svc.Quota(ctx, member)
+	if !quota.SignedIn || quota.Credits != 3 || quota.Metered.Available != 3 || quota.Metered.Source != SourceCredits {
+		t.Fatalf("member quota = %+v %+v", quota, quota.Metered)
+	}
+
+	results, err := svc.Check(ctx, member, flashItems("TH0000000001AA", "TH0000000002AA", "TH0000000003AA", "TH0000000004AA"))
+	if err != nil {
+		t.Fatalf("check: %v", err)
+	}
+	if ok, exceeded := countOutcomes(results); ok != 3 || exceeded != 1 {
+		t.Fatalf("ok=%d exceeded=%d, want 3 checked with credits and 1 refused", ok, exceeded)
+	}
+	if left, _ := credits.Available(ctx, 7); left != 1 {
+		t.Fatalf("credits left = %d, want 1 (the uncharged number is given back)", left)
+	}
+	for _, scope := range []string{globalQuotaScope, clientScope("a"), meteredQuotaScope, meteredClientScope("a")} {
+		if used, _ := store.QuotaUsed(ctx, "2026-12-08", scope); used != 0 {
+			t.Errorf("credit lookups must not touch the free quota, %s used %d", scope, used)
+		}
+	}
+
+	results, _ = svc.Check(ctx, Caller{ClientID: "b"}, flashItems("TH0000000005AA"))
+	if results[0].Error != shipment.ErrQuotaExceeded {
+		t.Fatalf("guests get no free private-carrier checks without a monthly budget, got %+v", results[0])
+	}
+}
+
+func TestMembersWithoutCreditsFallBackToTheFreeQuota(t *testing.T) {
+	ctx := context.Background()
+	svc, store := newMeteredService(t, &fakeProvider{}, &meteredProvider{fakeProvider: &fakeProvider{}}, Settings{MeteredMonthlyLimit: 300})
+	svc.UseCredits(&fakeCredits{balance: map[int64]int{}})
+	member := Caller{ClientID: "a", MemberID: 9}
+	quota, _ := svc.Quota(ctx, member)
+	if !quota.SignedIn || quota.Credits != 0 || quota.Metered.Source != SourceFree || quota.Metered.Available != 13 {
+		t.Fatalf("quota = %+v %+v", quota, quota.Metered)
+	}
+	results, _ := svc.Check(ctx, member, flashItems("TH0000000001AA"))
+	if results[0].Report == nil {
+		t.Fatalf("result = %+v", results[0])
+	}
+	if used, _ := store.QuotaUsed(ctx, "2026-12-08", meteredQuotaScope); used != 1 {
+		t.Fatalf("metered scope used %d, want 1", used)
+	}
+}
+
+func TestCreditsComeBackWhenTheProviderFails(t *testing.T) {
+	ctx := context.Background()
+	failing := &meteredProvider{fakeProvider: &fakeProvider{err: provider.Fail(shipment.ErrProviderUnavailable, errors.New("boom"))}}
+	svc, _ := newMeteredService(t, &fakeProvider{}, failing, Settings{MeteredMonthlyLimit: 0})
+	credits := &fakeCredits{balance: map[int64]int{7: 5}}
+	svc.UseCredits(credits)
+	results, _ := svc.Check(ctx, Caller{ClientID: "a", MemberID: 7}, flashItems("TH0000000001AA", "TH0000000002AA"))
+	if results[0].Error != shipment.ErrProviderUnavailable {
+		t.Fatalf("result = %+v", results[0])
+	}
+	if left, _ := credits.Available(ctx, 7); left != 5 {
+		t.Fatalf("credits left = %d, want all 5 back", left)
+	}
+
+	credits.fail = true
+	results, _ = svc.Check(ctx, Caller{ClientID: "a", MemberID: 7}, flashItems("TH0000000003AA"))
+	if results[0].Error != shipment.ErrProviderUnavailable {
+		t.Fatalf("credit store failure should read as unavailable, got %+v", results[0])
 	}
 }

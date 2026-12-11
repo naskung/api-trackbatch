@@ -1,0 +1,42 @@
+{{define "content"}}
+<h1>{{.T "admin.nav.settings"}}</h1>
+{{- with .Data}}
+<form method="post" action="{{$.Base}}/settings" class="stack">
+  <section class="card">
+    <h2>{{$.T "admin.settings.payments"}}</h2>
+    <label class="switch"><input type="checkbox" name="auto_top_up" value="1"{{if .Values.AutoTopUp}} checked{{end}}> {{$.T "admin.settings.auto"}}</label>
+    {{- if not .StripeConfigured}}
+    <p class="flash flash-warn">{{$.T "admin.settings.stripe_missing"}}</p>
+    {{- end}}
+    <div class="grid-form">
+      <label>{{$.T "admin.settings.promptpay_account"}}<input name="promptpay_account" value="{{.Values.PromptPayAccount}}" maxlength="80"></label>
+      <label>{{$.T "admin.settings.promptpay_name"}}<input name="promptpay_name" value="{{.Values.PromptPayName}}" maxlength="80"></label>
+    </div>
+  </section>
+  <section class="card">
+    <h2>{{$.T "admin.settings.credits"}}</h2>
+    <div class="grid-form">
+      <label class="wide">{{$.T "admin.settings.packages"}}<input name="packages" value="{{.PackagesText}}" placeholder="100:99, 500:399, 2000:1290"><small class="muted">{{$.T "admin.settings.packages_hint"}}</small></label>
+      <label>{{$.T "admin.settings.pool"}}<input name="credit_pool" type="number" min="0" value="{{.Values.CreditPool}}"><small class="muted">{{$.T "admin.settings.pool_hint"}}</small></label>
+      <label>{{$.T "admin.settings.expiry"}}<input name="credit_expiry_months" type="number" min="1" max="60" value="{{.Values.CreditExpiryMonths}}" required></label>
+    </div>
+  </section>
+  <section class="card">
+    <h2>{{$.T "admin.settings.support"}}</h2>
+    <div class="grid-form">
+      <label>{{$.T "admin.settings.phone"}}<input name="support_phone" value="{{.Values.SupportPhone}}" maxlength="80" placeholder="090-000-0000"></label>
+      <label>{{$.T "admin.settings.hours"}}<input name="support_hours" value="{{.Values.SupportHours}}" maxlength="80" placeholder="09.00–17.00"></label>
+      <label>{{$.T "admin.settings.days"}}
+        <select name="support_days">
+          {{- range .Days}}
+          <option value="{{.}}"{{if eq . $.Data.Values.SupportDays}} selected{{end}}>{{$.T (printf "support.days.%s" .)}}</option>
+          {{- end}}
+        </select>
+      </label>
+    </div>
+    <label class="switch"><input type="checkbox" name="chat_enabled" value="1"{{if .Values.ChatEnabled}} checked{{end}}> {{$.T "admin.settings.chat"}}</label>
+  </section>
+  <button class="btn btn-primary" type="submit">{{$.T "admin.save"}}</button>
+</form>
+{{- end}}
+{{end}}

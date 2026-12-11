@@ -4,13 +4,19 @@
 
 ```text
 เบราว์เซอร์
-  │  /  /guide  /privacy        → internal/web (เทมเพลต + ข้อความ 3 ภาษา + ช่องโฆษณา)
+  │  /  /guide  /privacy        → internal/web (เทมเพลต + ข้อความ 3 ภาษา + ป้ายสปอนเซอร์ + โฆษณา Google + แชท)
+  │  /account /account/...       → internal/web (account.go) → members.Service (Google, Stripe)
+  │  /chat/messages              → internal/web (chatapi.go) → chat.Service
+  │  /media/sponsor/{id}         → internal/web → storage.SponsorAdImage
+  │  /webhooks/stripe            → internal/web → members.HandleStripeWebhook
+  │  /trackbatch-admin/...       → internal/backoffice (ADMIN_PATH) → members, chat, sitesettings, storage
   │  /track/...                  → internal/web.FlutterApp (ไฟล์จาก FLUTTER_WEB_DIR)
   │  /api/meta                   → internal/httpapi
   │  /api/presence               → internal/httpapi → visitors.Counter (หน่วยความจำ + daily_visitors)
   │  /api/tracking/check         → internal/httpapi → ratelimit → tracking.Service
   │                                                        │
-  │                                   storage (SQLite) ◄───┤ แคช, โควตา, salt
+  │                                   storage (SQLite) ◄───┤ แคช, โควตา, salt, สมาชิก, เครดิต
+  │                                   members.Service ◄────┤ หักเครดิตของสมาชิก (tracking.Credits)
   │                                                        │
   │                                   provider.Router ─────┴→ thailandpost / seventeentrack → API ภายนอก
 ```
@@ -21,7 +27,8 @@
 
 | แพ็กเกจ | หน้าที่ |
 | --- | --- |
-| `cmd/server` | อ่าน `.env` และ config, เปิด SQLite, ประกอบ provider router, service, เว็บ และ HTTP server, ลบข้อมูลหมดอายุทุกชั่วโมง, ปิดอย่างนุ่มนวล |
+| `cmd/server` | อ่าน `.env` และ config, เปิด SQLite, ประกอบ provider router, service, สมาชิก, แชท, เว็บ, หลังบ้าน และ HTTP server (mux หน้า: `ADMIN_PATH` → หลังบ้าน, ที่เหลือ → เว็บ), ลบข้อมูลหมดอายุทุกชั่วโมง, ปิดอย่างนุ่มนวล |
+| `cmd/admin` | คำสั่งจัดการผู้ใช้หลังบ้านบนเครื่องเซิร์ฟเวอร์: `add-user`, `set-password`, `set-role`, `enable`, `disable`, `list-users` อ่านรหัสผ่านจาก stdin (ปิด echo เมื่อเป็น terminal) |
 | `internal/config` | อ่านและตรวจตัวแปรทั้งหมด (`Load`) และอ่านไฟล์ `.env` (`LoadDotEnv`) |
 | `internal/carrier` | รายชื่อขนส่ง (ไปรษณีย์ไทย, Flash, KEX, J&T, SPX, LEX, Ninja Van, BEST, Nim และ `other`) รูปแบบเลข ลิงก์ทางการ และ `NormalizeNumber` |
 | `internal/shipment` | รหัสสถานะกลาง รหัสข้อผิดพลาด และโครง `Report`/`Event` |
@@ -33,7 +40,11 @@
 | `internal/ratelimit` | token bucket ต่อผู้ใช้ในหน่วยความจำ |
 | `internal/visitors` | ตัวนับผู้เข้าชม: คนออนไลน์ (สัญญาณใน 5 นาที) และคนไม่ซ้ำต่อวัน |
 | `internal/httpapi` | handler ของ API, security headers, log คำขอ |
-| `internal/web` | หน้าเว็บ, ข้อความหลายภาษา, ภาษาจากคุกกี้, โฆษณา, ads.txt, เสิร์ฟแอป Flutter |
+| `internal/web` | หน้าเว็บ, ข้อความหลายภาษา (รวมข้อความหลังบ้าน `admin.*`), ภาษาจากคุกกี้, โฆษณา, ป้ายสปอนเซอร์, หน้าสมาชิก, API แชทของผู้เยี่ยมชม, ads.txt, เสิร์ฟแอป Flutter |
+| `internal/members` | สมาชิก: เข้าสู่ระบบด้วย Google, session `tb_session`, เครดิต (จอง/คืน), เติมโดยแอดมิน, Stripe Checkout + webhook, ลบบัญชี |
+| `internal/sitesettings` | ค่าที่เจ้าของตั้งในหลังบ้าน (แพ็กเกจ โควตาเครดิต อายุเครดิต บัญชีรับโอน เปิดเติมอัตโนมัติ เบอร์และเวลา support เปิดปิดแชท) เก็บใน `app_settings` คีย์ `site.*` มี cache ในหน่วยความจำ |
+| `internal/chat` | บทสนทนาผู้เยี่ยมชมกับแอดมิน: คุกกี้ `tb_chat`, rate limit, ความยาวข้อความ, อ่านแล้ว/ยังไม่อ่าน, ลบหลัง 90 วัน |
+| `internal/backoffice` | หลังบ้าน: login (PBKDF2, ล็อกบัญชี), สิทธิ์ owner/admin/support, หน้าภาพรวม เครดิต แชท โฆษณา ตั้งค่า ผู้ใช้ เปลี่ยนรหัสผ่าน |
 
 ## ลำดับการทำงานของ `POST /api/tracking/check`
 
@@ -80,16 +91,20 @@ type Provider interface {
 - `app_settings.client_hash_salt` สุ่มครั้งแรกที่เปิดเซิร์ฟเวอร์ ใช้แฮช IP
 - `daily_visitors` (migration 2) คีย์หลัก `day` (วันที่ตามเวลาไทย) เก็บแค่จำนวนผู้เข้าชมไม่ซ้ำของวันนั้น ไม่มี IP หรือค่าแฮช `purgeLoop` ไม่ลบตารางนี้ เพราะยอดสะสมคือผลรวมทุกแถว
 - `cmd/server.purgeLoop` ลบแคชที่หมดอายุ โควตารายผู้ใช้ (`client:%`) ที่เก่ากว่า 7 วัน และโควตารวมทั้งเว็บที่เก่ากว่า 40 วัน (ต้องเกินหนึ่งเดือนเพื่อรวมยอดของเดือน) ตอนเริ่มและทุกชั่วโมง
+- migration 3: `members` (AUTOINCREMENT เพื่อไม่ให้ id ของบัญชีที่ลบถูกใช้ซ้ำแล้วไปผูกกับเครดิตเก่า), `member_sessions`, `credit_lots` (`payment_id` UNIQUE กันเติมซ้ำ), `credit_usage`, `payments`
+- migration 4: `admin_users` (`username` ไม่สนตัวพิมพ์เล็กใหญ่), `admin_sessions`, `sponsor_ads` (รูปเก็บเป็น BLOB), `chat_threads` (AUTOINCREMENT), `chat_messages`
+- `purgeLoop` เรียก `members.Purge` (session สมาชิกและหลังบ้านที่หมดอายุ, `credit_usage` เก่ากว่า 400 วัน) และ `chat.Purge` (บทสนทนาที่ไม่มีความเคลื่อนไหว 90 วัน)
 - เพิ่มตารางหรือคอลัมน์ใหม่ด้วยการต่อท้าย `migrations` ใน `internal/storage/migrations.go` (ห้ามแก้ migration ที่มีอยู่)
 
 ## เว็บไซต์ (`internal/web`)
 
 - เทมเพลตอยู่ใน `templates/*.html` (`layout.html` + หน้าละไฟล์) ข้อความอยู่ใน `locales/{th,en,zh-Hans}.json` ทั้งหมดฝังด้วย `embed`
-- ภาษาเลือกจากคุกกี้ `tb_lang` ไม่มีคุกกี้ใช้ไทย `?lang=` ตั้งคุกกี้แล้ว redirect ไป path เดิม `static/site.js` เก็บภาษาในคุกกี้ (และ localStorage `trackbatch.lang` เมื่อยินยอม) เพื่อใช้ร่วมกับแอป Flutter
+- ภาษาเลือกจากคุกกี้ `tb_lang` ไม่มีคุกกี้ใช้ไทย `?lang=` ตั้งคุกกี้แล้ว redirect ไป path เดิม `static/site.js` เก็บภาษาในคุกกี้ (และ localStorage `trackbatch.lang` เมื่อยินยอม) เพื่อใช้ร่วมกับแอป Flutter ปุ่มภาษาเป็น `<details data-lang-menu>` หน้าตาเดียวกับ `LanguageMenu` ของแอป (ไอคอนแปลภาษา ชื่อภาษา ▾ และเครื่องหมายถูกที่ภาษาปัจจุบัน) เลือกแล้ว site.js บันทึกภาษาและโหลดหน้าใหม่ ถ้าไม่มี JavaScript ลิงก์ `?lang=` ก็ยังใช้ได้
 - การยินยอมคุกกี้ (`consent.go`): ถ้ายังไม่มีคุกกี้ `tb_consent` ทุกหน้าที่ Go render จะมีแถบยินยอมด้านล่าง (sticky ไม่บังเนื้อหาถาวร ปุ่มยอมรับ/ไม่ยอมรับเด่นเท่ากัน) ฟอร์ม `POST /consent` (`choice=accepted|declined`, `return` ต้องอยู่ใน allowlist `/`, `/guide`, `/privacy`, `/privacy#cookies` ไม่อย่างนั้นไป `/`) ห่อด้วย `http.CrossOriginProtection` ตั้ง `tb_consent` 180 วัน แล้ว 303 กลับหน้าเดิม ทำงานได้แม้ไม่มี JavaScript
   - ยอมรับ: `tb_lang` อยู่ 1 ปี, site.js และแอปเก็บ localStorage, หน้าที่มีโฆษณาโหลด `ads.js`
   - ไม่ยอมรับหรือยังไม่เลือก: `tb_lang` เป็น session cookie, site.js และแอปลบ localStorage, ไม่ render ช่องโฆษณาและส่ง CSP แบบเข้มงวด
   - หน้า `/privacy#cookies` แสดงตัวเลือกปัจจุบันและฟอร์มเปลี่ยนใจ ท้ายทุกหน้ามีลิงก์ "ตั้งค่าคุกกี้"
+  - แอป `/track/` แสดงแถบเดียวกันเมื่อไม่มี `tb_consent` และเขียนคุกกี้เองด้วยค่าเดียวกัน (180 วัน, `SameSite=Lax`, ไม่ HttpOnly เพื่อให้แอปอ่านได้) แล้วบันทึกภาษาใหม่ตามคำตอบ เลือกที่ไหนก็หายทุกหน้า
 - หน้าแรก: ป้าย "ขนส่งที่รองรับ" สร้างจาก `guideCarriers()` ตัวเดียวกับคู่มือ (ไม่รวม `other`) พร้อมลิงก์ไป `/guide#carriers` `TestHomeListsEveryCarrier` ตรวจทุกภาษา
 - คู่มือ (`guide.go`): การ์ดขนส่งสร้างจาก `carrier.All()` ป้ายลิงก์มาจาก `DirectURLTemplate()`/`OfficialSearchURL` คำที่ระบบรู้จักอยู่ใน `guideKeywords` ต้องตรงกับ `../trackbatch/lib/core/carriers/carrier_label.dart` ลักษณะเลขของแต่ละขนส่งอยู่ใน `guideShapes` (ชี้ไปข้อความ `guide.carriers.shape.*`) ตัวอย่างเลขใน `guideExamples` มีเฉพาะขนส่งที่รูปแบบยืนยันแล้ว (ไปรษณีย์ไทย, Flash) ที่มาของข้อมูลอยู่ใน `PROVIDERS.md` `TestGuideListsEveryCarrier` ตรวจว่าทุกขนส่งมีการ์ด คำ และลักษณะเลขที่แสดงจริง ตัวอย่างเลขผ่าน `ValidNumber` และขนส่งที่มีตัวอย่างต้องไม่ใช่ลักษณะ "หลายแบบ"
 - ไฟล์ตัวอย่าง `static/samples/sample-bill.pdf` และ `sample-orders.xlsx` คัดลอกจาก `../trackbatch/test/fixtures/guide_sample_bill.pdf` และ `guide_sample_orders.xlsx` (ข้อมูลสมมติ มีทุกขนส่ง) เทสต์ของ Flutter ตรวจว่าอ่านได้ทุกแถว
@@ -97,14 +112,38 @@ type Provider interface {
 - หน้า `/privacy` ดึงอายุแคชจาก config จริง (`privacyFacts`) จึงไม่ต้องแก้ข้อความเมื่อเปลี่ยน TTL
 - `TestEveryLocaleHasEveryKey` บังคับให้ทุกภาษามีคีย์ครบ
 - `/static/` ส่ง `Cache-Control: max-age=3600` เทมเพลตจึงอ้าง `site.css`, `site.js`, `ads.js` แบบ `?v=<hash>` (`assetVersion` คำนวณ SHA-256 ของไฟล์ .css/.js ตอนเริ่มเซิร์ฟเวอร์) แก้ CSS/JS แล้วเบราว์เซอร์โหลดใหม่ทันที ไม่ค้างของเก่า
-- ช่องโฆษณา (`{{template "ad" .}}`) แสดงเมื่อ `AdsConfig.UnitFor(page)` คืนค่า ซึ่งมีแค่ `home` และ `guide` สคริปต์ `static/ads.js` โหลด GPT, กำหนดขนาดตามจอ, ขอโฆษณาแบบไม่ปรับตามบุคคลเมื่อ `ADS_NON_PERSONALIZED=true` และซ่อนช่องเมื่อไม่มีโฆษณา
+- โฆษณา Google (`{{template "ad" .}}`) อยู่ใน corner dock (`[data-dock]`, fixed มุมขวาล่าง) เหนือปุ่มแชท แสดงเมื่อ `AdsConfig.UnitFor(page)` คืนค่า (`home`, `privacy`, `account`, `track` ใช้ `ADS_GAM_HOME_AD_UNIT`, `guide` ใช้ของตัวเอง หน้าอื่นไม่มี) ผู้ใช้ยอมรับคุกกี้ และยังไม่ได้ปิดโฆษณาในรอบนี้ (`tb_ads_closed` ไม่มี `ad`) สคริปต์ `static/ads.js` โหลด GPT, กำหนดขนาดตามจอ (ค่าเริ่มต้น 300x250 / 320x50), ขอโฆษณาแบบไม่ปรับตามบุคคลเมื่อ `ADS_NON_PERSONALIZED=true` และซ่อนช่องเมื่อไม่มีโฆษณา ปุ่ม `[data-dismiss]` ซ่อนกล่อง `[data-dismissible]` ใน `site.js` และเพิ่มชนิดของกล่อง (`ad` หรือ `sponsor`) ในคุกกี้ session `tb_ads_closed` (คั่นด้วย `.`) หน้าถัดไปที่ Go render และแอปจึงไม่แสดงกล่องนั้นอีกจนปิดเบราว์เซอร์ dock ถูกยกขึ้นเหนือแถบยินยอมคุกกี้ด้วย CSSOM (`style.bottom`) และซ่อนโฆษณาตอนเปิดแชท
+- ป้ายสปอนเซอร์ (`{{template "sponsor" .}}`) แสดงในหน้า `sponsorPages` (`home`, `guide`, `privacy`, `account`) และในแอป `sponsorSlot` สุ่มป้ายที่เปิดใช้ 1 ป้าย (คืน nil เมื่อไม่มีฐานข้อมูลหรือ `tb_ads_closed` มี `sponsor`) ถ้าไม่มีแสดงพื้นที่ว่างพร้อมเบอร์ support และปุ่มแชท จอ ≥ 1544px ลอยด้านขวา (`.sponsor-rail` fixed) จอแคบอยู่ก่อน footer รูปเสิร์ฟที่ `/media/sponsor/{id}?v=<updated>` เฉพาะป้ายที่เปิดอยู่ พร้อม `Content-Security-Policy: default-src 'none'; sandbox` ลิงก์ใช้ `rel="sponsored noopener noreferrer"`
+- โฆษณา Google ใน `/track/` (`adframe.go`): หน้าแอปไม่มีสคริปต์โฆษณา แอปเปิด iframe `GET /ads/frame?size=WxH` แทน `serveAdFrame` ใส่ ad unit ขนาด NPA และ URL ของ GPT ลง `templates/adframe.html` (เทมเพลตแยก ไม่ใช้ `layout.html`) เฉพาะเมื่อ `UnitFor("track")` มีค่า `tb_ads_closed` ไม่มี `ad` ผู้ใช้ยอมรับคุกกี้ และ `size` ตรงกับ `ADS_DESKTOP_SIZE` หรือ `ADS_MOBILE_SIZE` ไม่อย่างนั้นตอบ 404 ด้วยหน้าว่างและ CSP เข้มงวด (`frame-ancestors 'self'`) หน้าที่มีโฆษณาตั้ง CSP แค่ `frame-ancestors 'self'` เพราะ GPT ต้องโหลดสคริปต์และกรอบจากโดเมนของ Google ทุกคำตอบเป็น `no-store`, `Vary: Cookie`, `X-Frame-Options: SAMEORIGIN`, `X-Robots-Tag: noindex` สคริปต์ `static/adframe.js` กำหนดช่องขนาดเดียว แล้ว `postMessage({source: "trackbatch-ad", state: "filled"|"empty"}, location.origin)` ไปหน้าแม่ (ว่างเมื่อไม่มีโฆษณา GPT โหลดไม่ได้ หรือหน้าไม่มี ad unit) CSP ของ `/track/` เพิ่ม `frame-src 'self'` เพื่อฝังกรอบนี้ได้อย่างเดียว เหตุที่ใช้กรอบ origin เดียวกัน: GPT เขียนคุกกี้และไม่แสดงโฆษณาใน iframe ที่ sandbox ไม่มี `allow-same-origin` (ทดสอบแล้ว) จึงแยกสคริปต์โฆษณาออกจากเอกสารของแอปได้ แต่ไม่ใช่การแยก origin
+- ข้อมูลส่วนหัว/ท้ายหน้าของแอป (`appinfo.go`): `Site.AppInfo(r)` คืน `AppSite` (`adsEnabled`, `membersEnabled`, `signedIn`, `support`, `chat`, `sponsor`, `googleAd` ที่มีแค่ path ของกรอบและขนาดสองแบบ เมื่อมี ad unit ของ `track` และยังไม่ปิดโฆษณา) จากค่าชุดเดียวกับที่ `decorate` ใช้ `cmd/server` ส่งฟังก์ชันนี้เป็น `httpapi.Options.Site` แล้ว `/api/meta` ใส่ผลไว้ในบล็อก `site` แอป Flutter วาดส่วนหัว ท้ายหน้า แชท แถบคุกกี้ และกล่องผู้สนับสนุนจากบล็อกนี้ให้เหมือนหน้าเว็บ (โค้ดอยู่ใน `../trackbatch/lib/features/site`) แก้ `layout.html`/`site.css` แล้วต้องแก้ฝั่งแอปด้วย
+- footer แสดง "ติดต่อ support <เบอร์> · เวลา <เวลา> <วัน>" จาก `sitesettings` (ค่าเริ่มต้น 090-9966818, 09.00–17.00, จันทร์–เสาร์) ลิงก์ `tel:` สร้างจากตัวเลขเท่านั้น (`template.URL`)
+- แชท (`chatapi.go`, `static/site.js` `setupChat`): ปุ่มใน dock เปิดแผงแชท ส่ง `POST /chat/messages` (JSON) ครั้งแรกสร้างบทสนทนาและคุกกี้ `tb_chat` (HttpOnly 30 วัน) แล้วถาม `GET /chat/messages?after=` ทุก 5 วินาทีขณะเปิด 30 วินาทีขณะปิด (เฉพาะเมื่อมีบทสนทนา) แสดงจุดแจ้งเตือนเมื่อแอดมินตอบ ปิดทั้งหมดได้ด้วย "เปิดช่องแชท" ในหลังบ้าน แอป `/track/` ใช้ endpoint และคุกกี้ `tb_chat` เดียวกัน บทสนทนาจึงต่อกันทุกหน้า
+- หน้าสมาชิก (`account.go`, `templates/account.html`): มีเมื่อ `members.Enabled()` แสดงเครดิต รหัสสมาชิก แพ็กเกจ วิธีโอนเข้าบัญชี ประวัติ และลบบัญชี หน้า `/account` ส่ง `Cache-Control: no-store` และ CSP `form-action 'self' <STRIPE_CHECKOUT_ORIGIN>` (Chrome ใช้ form-action กับ redirect หลัง POST ด้วย)
 - `FlutterApp` เปิดไฟล์ผ่าน `os.OpenRoot` จึงอ่านไฟล์นอก `FLUTTER_WEB_DIR` ไม่ได้ path ที่ไม่มีนามสกุลและไม่มีไฟล์จะได้ `index.html` (ลิงก์ตรงและรีเฟรชได้) path ที่มีนามสกุลแต่ไม่มีไฟล์ได้ 404 ถ้ายังไม่ build ได้หน้า "แอปเช็กพัสดุยังไม่พร้อม" ทุกไฟล์ได้ `Cache-Control: no-cache` พร้อม `Last-Modified` เบราว์เซอร์จึงเก็บไฟล์ใหญ่อย่างตัวอ่านรูป `/track/ocr/` (ประมาณ 6 MB) ไว้ใน HTTP cache แล้วถามซ้ำได้ 304 เมื่อไฟล์ไม่เปลี่ยน
+
+## สมาชิกและเครดิต (`internal/members`)
+
+- เข้าสู่ระบบ: `/account/login` สร้าง state, PKCE verifier และ nonce เก็บในคุกกี้ `tb_oauth` (Path `/account`, 10 นาที) แล้ว redirect ไป Google (`scope=openid`) `/account/callback` ตรวจ state แลก code ที่ token endpoint แล้วอ่าน `id_token` (ได้มาตรงจาก Google ผ่าน TLS จึงไม่ตรวจลายเซ็น แต่ตรวจ `iss`, `aud`, `exp`, `nonce`) คีย์สมาชิก = `sha256("google|"+sub)` สร้างรหัสสมาชิก 8 ตัวจากตัวอักษรที่ไม่สับสน แล้วตั้ง `tb_session` (สุ่ม 32 ไบต์, เก็บแฮช, HttpOnly, SameSite=Lax, 30 วัน)
+- เครดิตเก็บเป็นก้อน (`credit_lots`) แต่ละก้อนมีวันหมดอายุ (`site.credit_expiry_months`) `ReserveCredits` หักจากก้อนที่หมดอายุก่อนในทรานแซกชันเดียวและเพิ่ม `credit_usage` `ReleaseCredits` คืนเข้าก้อนในลำดับกลับ
+- `tracking.Service` ได้ `Credits` ผ่าน `UseCredits` (เฉพาะเมื่อเปิดสมาชิก) `httpapi` หา `MemberID` จากคุกกี้ แล้วส่ง `tracking.Caller{ClientID, MemberID}` ถ้าสมาชิกมีเครดิต เลขของขนส่งที่คิดเงินจะใช้เครดิตแทนโควตาฟรี (`quota.metered.source = "credits"`) เลขที่ไม่ได้ถามบริการ (แคช) ไม่หัก เลขที่ `Uncharged` หรือบริการล่มได้คืน ถ้าเครดิตเป็น 0 ใช้โควตาฟรีตามปกติ
+- โควตาเครดิต: `CreditsForSale = pool − (credits − revoked ทั้งหมด) − ยอดที่รอจ่ายใน 24 ชั่วโมง` ตรวจใน `GrantCredits` และ `CreatePayment` ในทรานแซกชันเดียวกับการเขียน
+- Stripe: `StartCheckout` สร้าง payment `tb_…` สถานะ pending ก่อน แล้วสร้าง Checkout Session (`payment_method_types[0]=promptpay`, THB, `client_reference_id`, `Idempotency-Key`) webhook ตรวจ `Stripe-Signature` (HMAC-SHA256, ยอมเวลาคลาด 5 นาที) แล้ว `checkout.session.completed` ที่ `payment_status=paid` หรือ `async_payment_succeeded` → ตรวจยอดและสกุลเงิน → `CompletePayment` (เติมครั้งเดียวด้วย `payment_id` UNIQUE) `async_payment_failed`/`expired` → ปิด payment
+- ลบบัญชี: ลบ session, `credit_usage`, บทสนทนา ตั้งเครดิตที่เหลือเป็น 0 ปิด payment ที่รออยู่ แล้วลบแถวสมาชิก ก้อนเครดิตและ payment ที่จ่ายแล้วเก็บไว้เป็นบัญชีขาย (ไม่มีข้อมูลระบุตัว)
+
+## หลังบ้าน (`internal/backoffice`)
+
+- `Office` เป็น `http.Handler` ที่ mount ที่ `ADMIN_PATH` เทมเพลต `templates/<หน้า>.html` + `layout.html` ไฟล์ `static/admin.css`, `admin.js` ฝังใน binary อ้างแบบ `?v=<hash>` ทุกคำตอบส่ง `no-store`, `X-Robots-Tag: noindex`, `X-Frame-Options: DENY` และ CSP เข้ม
+- login: `POST /login` จำกัด 10 ครั้งต่อนาทีต่อเครื่อง ล็อกชื่อผู้ใช้ 15 นาทีหลังผิด 5 ครั้ง ผู้ใช้ที่ไม่มีอยู่ตรวจกับ hash หลอกเพื่อให้เวลาตอบเท่ากัน สำเร็จแล้วตั้ง `tb_admin` (Path = ADMIN_PATH, HttpOnly, SameSite=Strict, 12 ชั่วโมง) รหัสผ่าน `pbkdf2-sha256$<รอบ>$<salt>$<key>` (600,000 รอบ, `crypto/pbkdf2`)
+- `require(roles, handler)`: ไม่มี session → GET ไป `/login`, POST และ `/messages` ได้ 401 สิทธิ์ไม่พอ → 403 ทุก POST ห่อด้วย `http.CrossOriginProtection`
+- หน้าและสิทธิ์: ภาพรวม (ทุกสิทธิ์), เครดิตลูกค้า (owner, admin: ค้นรหัสสมาชิก, เติมตามแพ็กเกจหรือกำหนดเอง, ยกเลิกเครดิตที่เหลือ), แชท (ทุกสิทธิ์: รายการเปิด/ปิด, ตอบ, ปิดบทสนทนา, `admin.js` ถามข้อความใหม่ทุก 5 วินาที), โฆษณา (owner, admin: อัปโหลดรูป ≤ 1 MB ตรวจชนิดด้วย `http.DetectContentType` รับเฉพาะ PNG/JPEG/WebP/GIF ลิงก์ต้องเป็น https), ตั้งค่า (owner), ผู้ใช้หลังบ้าน (owner: สร้าง เปลี่ยนสิทธิ์ ปิดใช้ ตั้งรหัสใหม่ ห้ามแก้สิทธิ์ตัวเองและต้องเหลือ owner อย่างน้อย 1), เปลี่ยนรหัสผ่าน (ทุกสิทธิ์)
+- ผลของฟอร์มส่งกลับด้วย redirect `?ok=<key>` หรือ `?err=<key>` (allowlist `flashKeys`) ข้อความอยู่ที่ `admin.ok.*`, `admin.err.*`
+- log หลังบ้านบันทึกแค่ id ของแอดมินและจำนวน ไม่มีรหัสผ่าน ข้อความแชท หรือรหัสสมาชิก
 
 ## ความปลอดภัยและความเป็นส่วนตัว
 
 | เรื่อง | ทำอย่างไร |
 | --- | --- |
-| CSP ของ `/track/` | `script-src 'self' 'wasm-unsafe-eval'` (CanvasKit และ OCR ใน `/track/ocr/` ใช้ WebAssembly), `worker-src 'self' blob:` (worker ของ pdf.js และ tesseract.js มาจาก origin เรา), `connect-src 'self' https://fonts.gstatic.com`, `frame-ancestors 'none'` ไม่มีโดเมนโฆษณา |
+| CSP ของ `/track/` | `script-src 'self' 'wasm-unsafe-eval'` (CanvasKit และ OCR ใน `/track/ocr/` ใช้ WebAssembly), `worker-src 'self' blob:` (worker ของ pdf.js และ tesseract.js มาจาก origin เรา), `connect-src 'self' https://fonts.gstatic.com`, `frame-src 'self'` (ฝังได้เฉพาะกรอบโฆษณา `/ads/frame` ของเรา), `frame-ancestors 'none'` ไม่มีโดเมนโฆษณาในเอกสารของแอป |
 | CSP ของหน้าเว็บ | `default-src 'self'` เมื่อไม่มีโฆษณา (รวมเมื่อผู้ใช้ยังไม่ยินยอมคุกกี้) หน้าที่มีโฆษณาไม่ส่ง CSP |
 | header อื่น | `X-Content-Type-Options: nosniff`, `Permissions-Policy`, `X-Frame-Options: DENY`, `Referrer-Policy` (`no-referrer` สำหรับ API และแอป) |
 | log | `method`, `path`, `status`, `duration_ms` เท่านั้น ไม่มี query string, body หรือเลขพัสดุ |
@@ -112,3 +151,7 @@ type Provider interface {
 | IP | เก็บเป็นค่าแฮชผสม salt ในตารางโควตา 7 วัน ยอดรวมทั้งเว็บที่เก็บ 40 วันไม่มีค่าแฮช |
 | ตัวนับผู้เข้าชม | `visitors.Counter` แปลง IP เป็น HMAC-SHA256 ด้วย salt สุ่มที่อยู่ในหน่วยความจำและเปลี่ยนทุกวัน (เวลาไทย) ตอนขึ้นวันใหม่ล้าง salt และรายการแฮชทั้งหมด จำกัดไว้ 200,000 รายการต่อวัน เกินแล้วไม่นับคนใหม่ ฐานข้อมูลเก็บแค่จำนวนต่อวัน รีสตาร์ตกลางวันทำให้คนที่เข้ามาแล้วในวันนั้นถูกนับซ้ำได้ คนที่ใช้ IP เดียวกันนับเป็นคนเดียว `POST /api/presence` ไม่อ่าน body และห่อด้วย `http.CrossOriginProtection` หน้าเว็บส่งสัญญาณจาก `static/site.js` (เฉพาะตอน `visibilityState` ไม่ใช่ `hidden`) แอปส่งจาก `PresenceReporter` |
 | ขนาดคำขอ | จำกัด body, จำนวนรายการ และความยาวฟิลด์ |
+| สมาชิก | เก็บแค่แฮชของรหัสบัญชี Google และรหัสสมาชิก ไม่มีอีเมล ชื่อ หรือรูป คุกกี้ session เก็บเป็นแฮชในฐานข้อมูล |
+| ฟอร์มและ POST | `/api/tracking/check`, `/account/*`, `/chat/messages`, `/consent` และทุก POST ของหลังบ้านห่อด้วย `http.CrossOriginProtection` คุกกี้ใช้ SameSite |
+| อัปโหลด | มีที่เดียวคือรูปป้ายสปอนเซอร์ในหลังบ้าน (เฉพาะ owner/admin) ผู้เยี่ยมชมส่งไฟล์มาที่เซิร์ฟเวอร์ไม่ได้ |
+| รหัสผ่านหลังบ้าน | PBKDF2-SHA256 600,000 รอบ ไม่มีรหัสผ่านจริงใน repo หรือ log |

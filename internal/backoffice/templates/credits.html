@@ -1,0 +1,71 @@
+{{define "content"}}
+<h1>{{.T "admin.nav.credits"}}</h1>
+{{- with .Data}}
+<div class="stats">
+  <div class="stat"><span>{{$.T "admin.dash.for_sale"}}</span><strong>{{$.Num .Totals.ForSale}}</strong><small>{{$.T "admin.dash.pool_of" "sold" ($.Num .Totals.Sold) "pool" ($.Num .Totals.Pool)}}</small></div>
+  <div class="stat"><span>{{$.T "admin.dash.outstanding"}}</span><strong>{{$.Num .Totals.Outstanding}}</strong></div>
+  <div class="stat"><span>{{$.T "admin.dash.used_month"}}</span><strong>{{$.Num .Totals.UsedInPeriod}}</strong></div>
+</div>
+
+<section class="card">
+  <h2>{{$.T "admin.credits.lookup"}}</h2>
+  <form method="get" action="{{$.Base}}/credits" class="row">
+    <label class="grow">{{$.T "admin.field.code"}}<input name="code" value="{{.Query}}" placeholder="ABCD-EFGH" autocomplete="off"></label>
+    <button class="btn" type="submit">{{$.T "admin.credits.find"}}</button>
+  </form>
+  {{- if .NotFound}}
+  <p class="flash flash-error">{{$.T "admin.err.unknown_member"}}</p>
+  {{- end}}
+  {{- with .Detail}}
+  <p class="member-line"><code>{{$.Data.Query}}</code> · {{$.T "admin.credits.balance" "n" ($.Num .Balance.Credits)}}{{if not .Balance.NextExpiry.IsZero}} · {{$.T "admin.credits.next_expiry" "date" ($.Date .Balance.NextExpiry)}}{{end}} · {{$.T "admin.credits.since" "date" ($.Date .Member.CreatedAt)}}</p>
+  {{- end}}
+</section>
+
+<section class="card">
+  <h2>{{$.T "admin.credits.grant"}}</h2>
+  <p class="muted">{{$.T "admin.credits.grant_hint"}}</p>
+  <form method="post" action="{{$.Base}}/credits/grant" class="grid-form">
+    <label>{{$.T "admin.field.code"}}<input name="code" value="{{.Query}}" required autocomplete="off"></label>
+    <label>{{$.T "admin.field.package"}}
+      <select name="package" data-package-select>
+        {{- range .Packages}}
+        <option value="{{.Credits}}">{{$.T "admin.credits.package_option" "n" ($.Num .Credits) "price" .PriceBaht}}</option>
+        {{- end}}
+        <option value="custom"{{if not .Packages}} selected{{end}}>{{$.T "admin.credits.custom"}}</option>
+      </select>
+    </label>
+    <label data-custom>{{$.T "admin.field.credits"}}<input name="credits" type="number" min="1" max="1000000" inputmode="numeric"></label>
+    <label data-custom>{{$.T "admin.field.amount"}}<input name="amount" type="number" min="0" step="0.01" inputmode="decimal"></label>
+    <button class="btn btn-primary" type="submit">{{$.T "admin.credits.grant_button"}}</button>
+  </form>
+</section>
+
+<section class="card">
+  <h2>{{if .Detail}}{{$.T "admin.credits.member_lots"}}{{else}}{{$.T "admin.credits.recent"}}{{end}}</h2>
+  {{- $lots := .Recent}}{{with .Detail}}{{$lots = .Lots}}{{end}}
+  {{- if $lots}}
+  <div class="table-wrap">
+    <table>
+      <thead><tr><th>{{$.T "account.col_date"}}</th><th>{{$.T "admin.field.code"}}</th><th>{{$.T "account.col_credits"}}</th><th>{{$.T "account.col_left"}}</th><th>{{$.T "account.col_source"}}</th><th>{{$.T "admin.field.amount"}}</th><th>{{$.T "account.col_expires"}}</th><th></th></tr></thead>
+      <tbody>
+        {{- range $lots}}
+        <tr>
+          <td>{{$.DateTime .CreatedAt}}</td>
+          <td>{{if .MemberCode}}<a href="{{$.Base}}/credits?code={{.MemberCode}}"><code>{{$.Code .MemberCode}}</code></a>{{else}}<span class="muted">{{$.T "admin.credits.deleted_member"}}</span>{{end}}</td>
+          <td>{{$.Num .Credits}}</td>
+          <td>{{$.Num .Remaining}}{{if .Revoked}} <span class="muted">({{$.T "admin.credits.revoked" "n" ($.Num .Revoked)}})</span>{{end}}</td>
+          <td>{{$.T (printf "account.source.%s" .Source)}}{{if .AdminName}} · {{.AdminName}}{{end}}</td>
+          <td>{{if .AmountSatang}}{{$.Baht .AmountSatang}}{{end}}</td>
+          <td>{{$.Date .ExpiresAt}}</td>
+          <td>{{if .Remaining}}<form method="post" action="{{$.Base}}/credits/revoke" data-confirm="{{$.T "admin.credits.revoke_confirm"}}"><input type="hidden" name="lot" value="{{.ID}}"><input type="hidden" name="code" value="{{$.Data.Query}}"><button class="btn btn-small btn-danger" type="submit">{{$.T "admin.credits.revoke"}}</button></form>{{end}}</td>
+        </tr>
+        {{- end}}
+      </tbody>
+    </table>
+  </div>
+  {{- else}}
+  <p class="muted">{{$.T "account.no_lots"}}</p>
+  {{- end}}
+</section>
+{{- end}}
+{{end}}

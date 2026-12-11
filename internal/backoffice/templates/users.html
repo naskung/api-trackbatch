@@ -1,0 +1,48 @@
+{{define "content"}}
+<h1>{{.T "admin.nav.users"}}</h1>
+{{- with .Data}}
+<section class="card">
+  <h2>{{$.T "admin.users.add"}}</h2>
+  <p class="muted">{{$.T "admin.users.roles_hint"}}</p>
+  <form method="post" action="{{$.Base}}/users" class="grid-form">
+    <label>{{$.T "admin.field.username"}}<input name="username" required minlength="3" maxlength="64" pattern="[A-Za-z0-9._\-]+" autocomplete="off"></label>
+    <label>{{$.T "admin.field.password"}}<input name="password" type="password" required minlength="10" autocomplete="new-password"></label>
+    <label>{{$.T "admin.field.role"}}
+      <select name="role">
+        {{- range .Roles}}<option value="{{.}}"{{if eq . "support"}} selected{{end}}>{{$.T (printf "admin.role.%s" .)}}</option>{{end}}
+      </select>
+    </label>
+    <button class="btn btn-primary" type="submit">{{$.T "admin.users.create"}}</button>
+  </form>
+</section>
+<section class="card">
+  <h2>{{$.T "admin.users.list"}}</h2>
+  <div class="table-wrap">
+    <table>
+      <thead><tr><th>{{$.T "admin.field.username"}}</th><th>{{$.T "admin.field.role"}}</th><th>{{$.T "admin.users.created"}}</th><th>{{$.T "admin.users.reset"}}</th></tr></thead>
+      <tbody>
+        {{- range .Users}}
+        <tr class="{{if .Disabled}}inactive{{end}}">
+          <td><strong>{{.Username}}</strong>{{if eq .ID $.User.ID}} <span class="muted">({{$.T "admin.users.you"}})</span>{{end}}</td>
+          <td>
+            <form method="post" action="{{$.Base}}/users/{{.ID}}" class="row">
+              <select name="role">{{$role := .Role}}{{range $.Data.Roles}}<option value="{{.}}"{{if eq . $role}} selected{{end}}>{{$.T (printf "admin.role.%s" .)}}</option>{{end}}</select>
+              <label class="switch"><input type="checkbox" name="disabled" value="1"{{if .Disabled}} checked{{end}}> {{$.T "admin.users.disabled"}}</label>
+              <button class="btn btn-small" type="submit">{{$.T "admin.save"}}</button>
+            </form>
+          </td>
+          <td>{{$.Date .CreatedAt}}</td>
+          <td>
+            <form method="post" action="{{$.Base}}/users/{{.ID}}/password" class="row">
+              <input name="password" type="password" minlength="10" required autocomplete="new-password" aria-label="{{$.T "admin.users.new_password"}}" placeholder="{{$.T "admin.users.new_password"}}">
+              <button class="btn btn-small" type="submit">{{$.T "admin.users.reset"}}</button>
+            </form>
+          </td>
+        </tr>
+        {{- end}}
+      </tbody>
+    </table>
+  </div>
+</section>
+{{- end}}
+{{end}}

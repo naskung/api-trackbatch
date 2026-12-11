@@ -48,6 +48,106 @@ var migrations = []migration{
 			)`,
 		},
 	},
+	{
+		version: 3,
+		name:    "members, sessions, credits and payments",
+		statements: []string{
+			`CREATE TABLE IF NOT EXISTS members (
+				id INTEGER PRIMARY KEY AUTOINCREMENT,
+				google_key TEXT NOT NULL UNIQUE,
+				code TEXT NOT NULL UNIQUE,
+				created_at INTEGER NOT NULL
+			)`,
+			`CREATE TABLE IF NOT EXISTS member_sessions (
+				token_hash TEXT PRIMARY KEY,
+				member_id INTEGER NOT NULL REFERENCES members (id) ON DELETE CASCADE,
+				expires_at INTEGER NOT NULL
+			)`,
+			`CREATE INDEX IF NOT EXISTS idx_member_sessions_member ON member_sessions (member_id)`,
+			`CREATE TABLE IF NOT EXISTS credit_lots (
+				id INTEGER PRIMARY KEY,
+				member_id INTEGER NOT NULL,
+				credits INTEGER NOT NULL,
+				remaining INTEGER NOT NULL,
+				revoked INTEGER NOT NULL DEFAULT 0,
+				source TEXT NOT NULL,
+				payment_id TEXT UNIQUE,
+				amount_satang INTEGER NOT NULL DEFAULT 0,
+				admin_id INTEGER,
+				created_at INTEGER NOT NULL,
+				expires_at INTEGER NOT NULL
+			)`,
+			`CREATE INDEX IF NOT EXISTS idx_credit_lots_member ON credit_lots (member_id, expires_at)`,
+			`CREATE TABLE IF NOT EXISTS credit_usage (
+				member_id INTEGER NOT NULL,
+				day TEXT NOT NULL,
+				used INTEGER NOT NULL DEFAULT 0,
+				PRIMARY KEY (member_id, day)
+			)`,
+			`CREATE TABLE IF NOT EXISTS payments (
+				id TEXT PRIMARY KEY,
+				member_id INTEGER NOT NULL,
+				provider TEXT NOT NULL,
+				session_id TEXT,
+				credits INTEGER NOT NULL,
+				amount_satang INTEGER NOT NULL,
+				status TEXT NOT NULL,
+				created_at INTEGER NOT NULL,
+				updated_at INTEGER NOT NULL
+			)`,
+			`CREATE INDEX IF NOT EXISTS idx_payments_member ON payments (member_id, created_at)`,
+		},
+	},
+	{
+		version: 4,
+		name:    "back office users, sponsor ads and support chat",
+		statements: []string{
+			`CREATE TABLE IF NOT EXISTS admin_users (
+				id INTEGER PRIMARY KEY,
+				username TEXT NOT NULL UNIQUE COLLATE NOCASE,
+				password_hash TEXT NOT NULL,
+				role TEXT NOT NULL,
+				disabled INTEGER NOT NULL DEFAULT 0,
+				created_at INTEGER NOT NULL,
+				updated_at INTEGER NOT NULL
+			)`,
+			`CREATE TABLE IF NOT EXISTS admin_sessions (
+				token_hash TEXT PRIMARY KEY,
+				admin_id INTEGER NOT NULL REFERENCES admin_users (id) ON DELETE CASCADE,
+				expires_at INTEGER NOT NULL
+			)`,
+			`CREATE INDEX IF NOT EXISTS idx_admin_sessions_admin ON admin_sessions (admin_id)`,
+			`CREATE TABLE IF NOT EXISTS sponsor_ads (
+				id INTEGER PRIMARY KEY,
+				title TEXT NOT NULL,
+				link_url TEXT NOT NULL,
+				image BLOB NOT NULL,
+				image_type TEXT NOT NULL,
+				active INTEGER NOT NULL DEFAULT 1,
+				created_at INTEGER NOT NULL,
+				updated_at INTEGER NOT NULL
+			)`,
+			`CREATE TABLE IF NOT EXISTS chat_threads (
+				id INTEGER PRIMARY KEY AUTOINCREMENT,
+				token_hash TEXT NOT NULL UNIQUE,
+				member_id INTEGER,
+				status TEXT NOT NULL,
+				admin_read_id INTEGER NOT NULL DEFAULT 0,
+				created_at INTEGER NOT NULL,
+				updated_at INTEGER NOT NULL
+			)`,
+			`CREATE INDEX IF NOT EXISTS idx_chat_threads_updated ON chat_threads (updated_at)`,
+			`CREATE TABLE IF NOT EXISTS chat_messages (
+				id INTEGER PRIMARY KEY,
+				thread_id INTEGER NOT NULL REFERENCES chat_threads (id) ON DELETE CASCADE,
+				sender TEXT NOT NULL,
+				admin_id INTEGER,
+				body TEXT NOT NULL,
+				created_at INTEGER NOT NULL
+			)`,
+			`CREATE INDEX IF NOT EXISTS idx_chat_messages_thread ON chat_messages (thread_id, id)`,
+		},
+	},
 }
 
 func (s *Store) Migrate(ctx context.Context) error {

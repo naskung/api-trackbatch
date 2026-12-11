@@ -1,6 +1,7 @@
 package web
 
 import (
+	"encoding/json"
 	"html/template"
 	"net/http"
 	"net/http/httptest"
@@ -112,7 +113,7 @@ func TestPrivacyPageShowsConfiguredCacheDurations(t *testing.T) {
 	}
 }
 
-func TestAdSlotOnlyWhenEnabledAndNeverOnTrack(t *testing.T) {
+func TestAdSlotOnlyWhenEnabledAndNeverInTheTrackDocument(t *testing.T) {
 	dir := t.TempDir()
 	os.WriteFile(filepath.Join(dir, "index.html"), []byte("<html>app</html>"), 0o644)
 
@@ -129,7 +130,8 @@ func TestAdSlotOnlyWhenEnabledAndNeverOnTrack(t *testing.T) {
 	on := newTestSite(t, ads, dir)
 	accepted := &http.Cookie{Name: ConsentCookie, Value: ConsentAccepted}
 	declined := &http.Cookie{Name: ConsentCookie, Value: ConsentDeclined}
-	for _, path := range []string{"/", "/guide"} {
+	closed := &http.Cookie{Name: AdsClosedCookie, Value: "sponsor.ad"}
+	for _, path := range []string{"/", "/guide", "/privacy"} {
 		body := get(on, path, accepted).Body.String()
 		if !strings.Contains(body, "data-ad-slot") || !strings.Contains(body, "/static/ads.js") || !strings.Contains(body, "โฆษณา") {
 			t.Errorf("%s should carry a labelled ad slot after consent", path)
@@ -143,13 +145,110 @@ func TestAdSlotOnlyWhenEnabledAndNeverOnTrack(t *testing.T) {
 				t.Errorf("%s should keep the strict CSP without consent", path)
 			}
 		}
+		rec := get(on, path, accepted, closed)
+		if strings.Contains(rec.Body.String(), "data-ad-slot") || strings.Contains(rec.Body.String(), "ads.js") {
+			t.Errorf("%s must not load an ad the visitor closed", path)
+		}
+		if !strings.Contains(rec.Header().Get("Content-Security-Policy"), "script-src 'self';") {
+			t.Errorf("%s should keep the strict CSP once the ad is closed", path)
+		}
 	}
-	if strings.Contains(get(on, "/privacy", accepted).Body.String(), "data-ad-slot") {
-		t.Error("privacy page should not show ads")
+	if strings.Contains(get(on, "/notfound-page", accepted).Body.String(), "data-ad-slot") {
+		t.Error("error pages must not show ads")
 	}
-	track := get(on, "/track/")
-	if strings.Contains(track.Body.String(), "ads.js") || strings.Contains(track.Body.String(), "gpt.js") {
-		t.Error("track app must not load ad scripts")
+	for _, cookies := range [][]*http.Cookie{nil, {accepted}} {
+		track := get(on, "/track/", cookies...)
+		if strings.Contains(track.Body.String(), "ads.js") || strings.Contains(track.Body.String(), "gpt.js") {
+			t.Error("the track document must not load ad scripts itself")
+		}
+		if csp := track.Header().Get("Content-Security-Policy"); !strings.Contains(csp, "script-src 'self' 'wasm-unsafe-eval';") || !strings.Contains(csp, "frame-src 'self';") {
+			t.Errorf("the track document keeps its strict CSP: %q", csp)
+		}
+	}
+}
+
+func TestTrackAdFrameNeedsConsentAKnownSizeAndAnOpenAd(t *testing.T) {
+	ads := config.AdsConfig{
+		Enabled: true, Provider: config.AdsProviderGAM, HomeAdUnit: "/123/home",
+		DesktopSize: config.AdSize{Width: 300, Height: 250}, MobileSize: config.AdSize{Width: 320, Height: 50},
+		NonPersonalized: true, GPTScriptURL: "https://securepubads.g.doubleclick.net/tag/js/gpt.js",
+	}
+	site := newTestSite(t, ads, t.TempDir())
+	accepted := &http.Cookie{Name: ConsentCookie, Value: ConsentAccepted}
+	declined := &http.Cookie{Name: ConsentCookie, Value: ConsentDeclined}
+
+	for _, size := range []string{"300x250", "320x50"} {
+		rec := get(site, AdFramePath+"?size="+size, accepted)
+		body := rec.Body.String()
+		if rec.Code != http.StatusOK {
+			t.Fatalf("%s frame status = %d", size, rec.Code)
+		}
+		for _, want := range []string{`data-ad-unit="/123/home"`, `data-size="` + size + `"`, `data-npa="1"`, `data-gpt-src="https://securepubads.g.doubleclick.net/tag/js/gpt.js"`, "/static/adframe.js?v=", "<title>โฆษณา</title>"} {
+			if !strings.Contains(body, want) {
+				t.Errorf("%s frame should contain %s", size, want)
+			}
+		}
+		h := rec.Header()
+		if h.Get("X-Frame-Options") != "SAMEORIGIN" || h.Get("Content-Security-Policy") != "frame-ancestors 'self'" {
+			t.Errorf("%s frame may be framed only by our own pages: %v", size, h)
+		}
+		if h.Get("Cache-Control") != "no-store" || h.Get("Vary") != "Cookie" || !strings.Contains(h.Get("X-Robots-Tag"), "noindex") {
+			t.Errorf("%s frame headers = %v", size, h)
+		}
+	}
+
+	refused := map[string][]*http.Cookie{
+		"?size=300x250 no consent":   nil,
+		"?size=300x250 declined":     {declined},
+		"?size=300x250 closed":       {accepted, {Name: AdsClosedCookie, Value: ClosedCornerAd}},
+		"?size=301x250 unknown size": {accepted},
+		"?size=300x250x1 bad size":   {accepted},
+		" no size":                   {accepted},
+	}
+	for name, cookies := range refused {
+		query := strings.SplitN(name, " ", 2)[0]
+		rec := get(site, AdFramePath+query, cookies...)
+		body := rec.Body.String()
+		if rec.Code != http.StatusNotFound || strings.Contains(body, "/123/home") || strings.Contains(body, "gpt.js") {
+			t.Errorf("%s: status %d, frame must not carry an ad", name, rec.Code)
+		}
+		if !strings.Contains(body, "/static/adframe.js") || !strings.Contains(rec.Header().Get("Content-Security-Policy"), "script-src 'self';") {
+			t.Errorf("%s: the empty frame should still tell the app and keep a strict CSP", name)
+		}
+	}
+
+	for _, guide := range []config.AdsConfig{{}, {Enabled: true, Provider: config.AdsProviderGAM, GuideAdUnit: "/123/guide"}} {
+		off := newTestSite(t, guide, t.TempDir())
+		if rec := get(off, AdFramePath+"?size=300x250", accepted); rec.Code != http.StatusNotFound || strings.Contains(rec.Body.String(), "gpt.js") {
+			t.Errorf("without a home ad unit the frame must stay empty, got %d", rec.Code)
+		}
+		if info := off.AppInfo(httptest.NewRequest(http.MethodGet, "/api/meta", nil)); info.GoogleAd != nil {
+			t.Errorf("without a home ad unit the app must not get a Google ad: %+v", info.GoogleAd)
+		}
+	}
+}
+
+func TestAppInfoOffersTheGoogleAdUntilItIsClosed(t *testing.T) {
+	ads := config.AdsConfig{
+		Enabled: true, Provider: config.AdsProviderGAM, HomeAdUnit: "/123/home",
+		DesktopSize: config.AdSize{Width: 300, Height: 250}, MobileSize: config.AdSize{Width: 320, Height: 50},
+	}
+	site := newTestSite(t, ads, t.TempDir())
+	info := site.AppInfo(httptest.NewRequest(http.MethodGet, "/api/meta", nil))
+	if ad := info.GoogleAd; ad == nil || ad.Frame != AdFramePath || ad.Desktop != "300x250" || ad.Mobile != "320x50" {
+		t.Fatalf("google ad = %+v", info.GoogleAd)
+	}
+	raw, _ := json.Marshal(info)
+	if !strings.Contains(string(raw), `"googleAd":{"frame":"/ads/frame","desktop":"300x250","mobile":"320x50"}`) {
+		t.Errorf("site info JSON = %s", raw)
+	}
+	if strings.Contains(string(raw), "/123/home") {
+		t.Error("the ad unit stays inside the frame page")
+	}
+	req := httptest.NewRequest(http.MethodGet, "/api/meta", nil)
+	req.AddCookie(&http.Cookie{Name: AdsClosedCookie, Value: "sponsor.ad"})
+	if info := site.AppInfo(req); info.GoogleAd != nil {
+		t.Error("a closed Google ad must stay closed in the app")
 	}
 }
 

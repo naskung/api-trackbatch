@@ -4,7 +4,9 @@ import (
 	"bufio"
 	"errors"
 	"fmt"
+	"net/url"
 	"os"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -29,6 +31,20 @@ type Config struct {
 	ProviderTimeout         time.Duration
 	Providers               ProvidersConfig
 	Ads                     AdsConfig
+	Members                 MembersConfig
+	AdminPath               string
+}
+
+type MembersConfig struct {
+	PublicBaseURL        string
+	GoogleClientID       string
+	GoogleClientSecret   string
+	GoogleAuthURL        string
+	GoogleTokenURL       string
+	StripeSecretKey      string
+	StripeWebhookSecret  string
+	StripeBaseURL        string
+	StripeCheckoutOrigin string
 }
 
 type ProvidersConfig struct {
@@ -100,12 +116,24 @@ func Load(lookup Lookup) (Config, error) {
 			Provider:        strings.ToLower(r.str("ADS_PROVIDER", AdsProviderGAM)),
 			HomeAdUnit:      r.str("ADS_GAM_HOME_AD_UNIT", ""),
 			GuideAdUnit:     r.str("ADS_GAM_GUIDE_AD_UNIT", ""),
-			DesktopSize:     r.size("ADS_DESKTOP_SIZE", AdSize{Width: 640, Height: 360}),
-			MobileSize:      r.size("ADS_MOBILE_SIZE", AdSize{Width: 300, Height: 300}),
+			DesktopSize:     r.size("ADS_DESKTOP_SIZE", AdSize{Width: 300, Height: 250}),
+			MobileSize:      r.size("ADS_MOBILE_SIZE", AdSize{Width: 320, Height: 50}),
 			NonPersonalized: r.boolean("ADS_NON_PERSONALIZED", true),
 			GPTScriptURL:    r.str("ADS_GPT_SCRIPT_URL", "https://securepubads.g.doubleclick.net/tag/js/gpt.js"),
 			TxtPath:         r.str("ADS_TXT_PATH", ""),
 		},
+		Members: MembersConfig{
+			PublicBaseURL:        strings.TrimRight(r.str("PUBLIC_BASE_URL", ""), "/"),
+			GoogleClientID:       r.str("GOOGLE_CLIENT_ID", ""),
+			GoogleClientSecret:   r.str("GOOGLE_CLIENT_SECRET", ""),
+			GoogleAuthURL:        r.str("GOOGLE_AUTH_URL", "https://accounts.google.com/o/oauth2/v2/auth"),
+			GoogleTokenURL:       r.str("GOOGLE_TOKEN_URL", "https://oauth2.googleapis.com/token"),
+			StripeSecretKey:      r.str("STRIPE_SECRET_KEY", ""),
+			StripeWebhookSecret:  r.str("STRIPE_WEBHOOK_SECRET", ""),
+			StripeBaseURL:        strings.TrimRight(r.str("STRIPE_BASE_URL", "https://api.stripe.com"), "/"),
+			StripeCheckoutOrigin: strings.TrimRight(r.str("STRIPE_CHECKOUT_ORIGIN", "https://checkout.stripe.com"), "/"),
+		},
+		AdminPath: "/" + strings.Trim(r.str("ADMIN_PATH", "/trackbatch-admin"), "/"),
 	}
 	if len(r.errs) > 0 {
 		return Config{}, errors.Join(r.errs...)
@@ -152,7 +180,71 @@ func (c Config) validate() error {
 	if c.Ads.Enabled && c.Ads.Provider != AdsProviderGAM {
 		errs = append(errs, fmt.Errorf("ADS_PROVIDER %q is not supported", c.Ads.Provider))
 	}
+	errs = append(errs, c.Members.validate()...)
+	if !validAdminPath(c.AdminPath) {
+		errs = append(errs, errors.New("ADMIN_PATH must be one path segment of letters, digits and dashes, such as /trackbatch-admin"))
+	}
 	return errors.Join(errs...)
+}
+
+func (m MembersConfig) validate() []error {
+	var errs []error
+	if m.PublicBaseURL != "" {
+		u, err := url.Parse(m.PublicBaseURL)
+		if err != nil || (u.Scheme != "https" && u.Scheme != "http") || u.Host == "" || (u.Path != "" && u.Path != "/") || u.RawQuery != "" {
+			errs = append(errs, errors.New("PUBLIC_BASE_URL must look like https://example.com"))
+		}
+	}
+	if (m.GoogleClientID == "") != (m.GoogleClientSecret == "") {
+		errs = append(errs, errors.New("set both GOOGLE_CLIENT_ID and GOOGLE_CLIENT_SECRET, or neither"))
+	}
+	if m.GoogleClientID != "" && m.PublicBaseURL == "" {
+		errs = append(errs, errors.New("PUBLIC_BASE_URL is required for Google sign-in"))
+	}
+	if (m.StripeSecretKey == "") != (m.StripeWebhookSecret == "") {
+		errs = append(errs, errors.New("set both STRIPE_SECRET_KEY and STRIPE_WEBHOOK_SECRET, or neither"))
+	}
+	if m.StripeSecretKey != "" && !m.Enabled() {
+		errs = append(errs, errors.New("Stripe payments need Google sign-in (GOOGLE_CLIENT_ID, GOOGLE_CLIENT_SECRET, PUBLIC_BASE_URL)"))
+	}
+	return errs
+}
+
+var reservedPaths = []string{"/api", "/track", "/static", "/account", "/guide", "/privacy", "/consent", "/chat", "/media", "/webhooks", "/healthz", "/ads.txt"}
+
+func validAdminPath(path string) bool {
+	name := strings.TrimPrefix(path, "/")
+	if len(name) < 4 || len(name) > 64 || slices.Contains(reservedPaths, path) {
+		return false
+	}
+	for _, r := range name {
+		if !(r >= 'a' && r <= 'z' || r >= 'A' && r <= 'Z' || r >= '0' && r <= '9' || r == '-' || r == '_') {
+			return false
+		}
+	}
+	return true
+}
+
+func (m MembersConfig) Enabled() bool {
+	return m.GoogleClientID != "" && m.GoogleClientSecret != "" && m.PublicBaseURL != ""
+}
+
+func (m MembersConfig) StripeEnabled() bool {
+	return m.Enabled() && m.StripeSecretKey != "" && m.StripeWebhookSecret != ""
+}
+
+func (m MembersConfig) SecureCookies() bool {
+	return strings.HasPrefix(m.PublicBaseURL, "https://")
+}
+
+func NormalizeMemberCode(raw string) string {
+	var b strings.Builder
+	for _, r := range strings.ToUpper(raw) {
+		if (r >= 'A' && r <= 'Z') || (r >= '0' && r <= '9') {
+			b.WriteRune(r)
+		}
+	}
+	return b.String()
 }
 
 func (a AdsConfig) UnitFor(page string) (string, bool) {
@@ -161,7 +253,7 @@ func (a AdsConfig) UnitFor(page string) (string, bool) {
 	}
 	var unit string
 	switch page {
-	case "home":
+	case "home", "privacy", "account", "track":
 		unit = a.HomeAdUnit
 	case "guide":
 		unit = a.GuideAdUnit

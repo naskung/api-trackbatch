@@ -1,0 +1,42 @@
+{{define "content"}}
+<h1>{{.T "admin.nav.ads"}}</h1>
+{{- with .Data}}
+<section class="card">
+  <h2>{{$.T "admin.ads.google"}}</h2>
+  <p>{{if .GoogleAdsEnabled}}{{$.T "admin.ads.google_on"}}{{else}}{{$.T "admin.ads.google_off"}}{{end}}</p>
+</section>
+<section class="card">
+  <h2>{{$.T "admin.ads.add"}}</h2>
+  <p class="muted">{{$.T "admin.ads.hint"}}</p>
+  <form method="post" action="{{$.Base}}/ads" enctype="multipart/form-data" class="grid-form">
+    <label>{{$.T "admin.field.ad_title"}}<input name="title" maxlength="120" required></label>
+    <label>{{$.T "admin.field.link"}}<input name="link" type="url" pattern="https://.*" placeholder="https://" required></label>
+    <label>{{$.T "admin.field.image"}}<input name="image" type="file" accept="image/png,image/jpeg,image/webp,image/gif" required></label>
+    <button class="btn btn-primary" type="submit">{{$.T "admin.ads.upload"}}</button>
+  </form>
+</section>
+<section class="card">
+  <h2>{{$.T "admin.ads.list"}}</h2>
+  {{- if .Ads}}
+  <ul class="ad-list">
+    {{- range .Ads}}
+    <li class="{{if not .Active}}inactive{{end}}">
+      <img src="{{$.Base}}/ads/{{.ID}}/image" alt="{{.Title}}">
+      <div class="ad-info">
+        <strong>{{.Title}}</strong>
+        <a href="{{.LinkURL}}" target="_blank" rel="noopener noreferrer">{{.LinkURL}}</a>
+        <span class="muted">{{if .Active}}{{$.T "admin.ads.active"}}{{else}}{{$.T "admin.ads.inactive"}}{{end}} · {{$.Date .CreatedAt}}</span>
+      </div>
+      <div class="ad-actions">
+        <form method="post" action="{{$.Base}}/ads/{{.ID}}/toggle"><input type="hidden" name="active" value="{{if .Active}}0{{else}}1{{end}}"><button class="btn btn-small" type="submit">{{if .Active}}{{$.T "admin.ads.hide"}}{{else}}{{$.T "admin.ads.show"}}{{end}}</button></form>
+        <form method="post" action="{{$.Base}}/ads/{{.ID}}/delete" data-confirm="{{$.T "admin.ads.delete_confirm"}}"><button class="btn btn-small btn-danger" type="submit">{{$.T "admin.ads.delete"}}</button></form>
+      </div>
+    </li>
+    {{- end}}
+  </ul>
+  {{- else}}
+  <p class="muted">{{$.T "admin.ads.empty"}}</p>
+  {{- end}}
+</section>
+{{- end}}
+{{end}}

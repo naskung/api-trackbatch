@@ -16,6 +16,7 @@ const appContentSecurityPolicy = "default-src 'self'; " +
 	"font-src 'self' data: https://fonts.gstatic.com; " +
 	"connect-src 'self' https://fonts.gstatic.com; " +
 	"worker-src 'self' blob:; " +
+	"frame-src 'self'; " +
 	"object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'"
 
 type FlutterApp struct {

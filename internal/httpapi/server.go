@@ -22,6 +22,12 @@ type Options struct {
 	TrustProxyHeaders  bool
 	ClientHashSalt     string
 	Presence           Presence
+	Accounts           Accounts
+	Site               func(*http.Request) any
+}
+
+type Accounts interface {
+	MemberID(r *http.Request) (int64, bool)
 }
 
 type Presence interface {
@@ -44,7 +50,7 @@ func NewServer(service *tracking.Service, limiter *ratelimit.Limiter, options Op
 
 func (s *Server) Routes(site http.Handler) http.Handler {
 	mux := http.NewServeMux()
-	mux.HandleFunc("POST /api/tracking/check", s.handleCheck)
+	mux.Handle("POST /api/tracking/check", http.NewCrossOriginProtection().Handler(http.HandlerFunc(s.handleCheck)))
 	mux.HandleFunc("/api/tracking/check", methodNotAllowed(http.MethodPost))
 	mux.HandleFunc("GET /api/meta", s.handleMeta)
 	mux.HandleFunc("/api/meta", methodNotAllowed(http.MethodGet))
@@ -68,9 +74,21 @@ func (s *Server) handlePresence(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, s.options.Presence.Seen(r.Context(), s.clientIP(r)))
 }
 
+func (s *Server) ClientID(r *http.Request) string {
+	return s.clientID(r)
+}
+
 func (s *Server) clientID(r *http.Request) string {
 	sum := sha256.Sum256([]byte(s.options.ClientHashSalt + "|" + s.clientIP(r)))
 	return hex.EncodeToString(sum[:16])
+}
+
+func (s *Server) caller(r *http.Request) tracking.Caller {
+	caller := tracking.Caller{ClientID: s.clientID(r)}
+	if s.options.Accounts != nil {
+		caller.MemberID, _ = s.options.Accounts.MemberID(r)
+	}
+	return caller
 }
 
 func (s *Server) clientIP(r *http.Request) string {

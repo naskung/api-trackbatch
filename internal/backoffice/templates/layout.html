@@ -1,0 +1,45 @@
+{{define "layout"}}<!DOCTYPE html>
+<html lang="{{.HTMLLang}}">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="robots" content="noindex, nofollow">
+  <title>{{.T (printf "admin.nav.%s" .Page)}} — {{.T "admin.title"}}</title>
+  <link rel="icon" href="/static/favicon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="{{.Base}}/static/admin.css?v={{.Assets}}">
+  <script src="{{.Base}}/static/admin.js?v={{.Assets}}" defer></script>
+</head>
+<body class="admin admin-{{.Page}}">
+  <header class="admin-header">
+    <div class="admin-bar">
+      <a class="admin-brand" href="{{.Base}}/">{{.T "site.name"}} · {{.T "admin.title"}}</a>
+      <form class="admin-lang" method="get" action="{{.Path}}">
+        <label class="visually-hidden" for="admin-lang">{{.T "lang.label"}}</label>
+        <select id="admin-lang" name="lang" data-auto-submit>
+          {{- range .Languages}}
+          <option value="{{.Code}}"{{if .Current}} selected{{end}}>{{.Label}}</option>
+          {{- end}}
+        </select>
+      </form>
+      {{- with .User}}
+      <span class="admin-user">{{.Username}} · {{$.T (printf "admin.role.%s" .Role)}}</span>
+      <form method="post" action="{{$.Base}}/logout"><button class="btn btn-ghost" type="submit">{{$.T "admin.logout"}}</button></form>
+      {{- end}}
+    </div>
+    {{- if .Nav}}
+    <nav class="admin-nav" aria-label="{{.T "nav.menu"}}">
+      {{- range .Nav}}
+      <a href="{{.Href}}"{{if .Active}} aria-current="page"{{end}}>{{$.T (printf "admin.nav.%s" .Key)}}{{if .Badge}} <span class="badge" data-unread>{{.Badge}}</span>{{end}}</a>
+      {{- end}}
+    </nav>
+    {{- end}}
+  </header>
+  <main class="admin-main">
+    {{- if .Flash}}
+    <p class="flash flash-{{.FlashTone}}" role="status">{{.Flash}}</p>
+    {{- end}}
+    {{template "content" .}}
+  </main>
+</body>
+</html>
+{{end}}

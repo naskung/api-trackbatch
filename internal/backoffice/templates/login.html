@@ -1,0 +1,14 @@
+{{define "content"}}
+<section class="card login-card">
+  <h1>{{.T "admin.login.title"}}</h1>
+  <p class="muted">{{.T "admin.login.body"}}</p>
+  {{- with .Data.Problem}}
+  <p class="flash flash-error" role="alert">{{$.T (printf "admin.login.%s" .)}}</p>
+  {{- end}}
+  <form method="post" action="{{.Base}}/login" class="stack">
+    <label>{{.T "admin.field.username"}}<input name="username" autocomplete="username" required autofocus></label>
+    <label>{{.T "admin.field.password"}}<input name="password" type="password" autocomplete="current-password" required></label>
+    <button class="btn btn-primary" type="submit">{{.T "admin.login.submit"}}</button>
+  </form>
+</section>
+{{end}}

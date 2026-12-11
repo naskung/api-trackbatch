@@ -1,0 +1,25 @@
+{{define "content"}}
+<h1>{{.T "admin.nav.dashboard"}}</h1>
+{{- with .Data}}
+<div class="stats">
+  <a class="stat" href="{{$.Base}}/chat"><span>{{$.T "admin.dash.unread"}}</span><strong>{{$.Num .Unread}}</strong></a>
+  <div class="stat"><span>{{$.T "admin.dash.outstanding"}}</span><strong>{{$.Num .Totals.Outstanding}}</strong></div>
+  <div class="stat"><span>{{$.T "admin.dash.used_month"}}</span><strong>{{$.Num .Totals.UsedInPeriod}}</strong></div>
+  <div class="stat"><span>{{$.T "admin.dash.for_sale"}}</span><strong>{{$.Num .Totals.ForSale}}</strong><small>{{$.T "admin.dash.pool_of" "sold" ($.Num .Totals.Sold) "pool" ($.Num .Totals.Pool)}}</small></div>
+  <div class="stat"><span>{{$.T "admin.dash.revenue"}}</span><strong>{{$.Baht .Totals.RevenueSatang}}</strong></div>
+  <div class="stat"><span>{{$.T "admin.dash.pending"}}</span><strong>{{$.Num .Totals.PendingCredits}}</strong></div>
+</div>
+<section class="card">
+  <h2>{{$.T "admin.dash.setup"}}</h2>
+  <ul class="checks">
+    <li class="{{if .GoogleConfigured}}on{{else}}off{{end}}">{{$.T "admin.dash.google"}} — {{if .GoogleConfigured}}{{$.T "admin.dash.ready"}}{{else}}{{$.T "admin.dash.google_missing"}}{{end}}</li>
+    <li class="{{if and .StripeConfigured .Settings.AutoTopUp}}on{{else}}off{{end}}">{{$.T "admin.dash.auto"}} — {{if not .StripeConfigured}}{{$.T "admin.dash.stripe_missing"}}{{else if .Settings.AutoTopUp}}{{$.T "admin.dash.on"}}{{else}}{{$.T "admin.dash.off"}}{{end}}</li>
+    <li class="{{if .Settings.PromptPayAccount}}on{{else}}off{{end}}">{{$.T "admin.dash.manual"}} — {{if .Settings.PromptPayAccount}}{{.Settings.PromptPayAccount}}{{else}}{{$.T "admin.dash.manual_missing"}}{{end}}</li>
+    <li class="{{if .Settings.Packages}}on{{else}}off{{end}}">{{$.T "admin.dash.packages"}} — {{if .Settings.Packages}}{{len .Settings.Packages}}{{else}}{{$.T "admin.dash.packages_missing"}}{{end}}</li>
+    <li class="{{if .Settings.ChatEnabled}}on{{else}}off{{end}}">{{$.T "admin.dash.chat"}} — {{if .Settings.ChatEnabled}}{{$.T "admin.dash.on"}}{{else}}{{$.T "admin.dash.off"}}{{end}}</li>
+    <li class="{{if .SponsorAds}}on{{else}}off{{end}}">{{$.T "admin.dash.sponsor"}} — {{$.Num .SponsorAds}}</li>
+    <li class="{{if .GoogleAdsEnabled}}on{{else}}off{{end}}">{{$.T "admin.dash.google_ads"}} — {{if .GoogleAdsEnabled}}{{$.T "admin.dash.on"}}{{else}}{{$.T "admin.dash.off"}}{{end}}</li>
+  </ul>
+</section>
+{{- end}}
+{{end}}

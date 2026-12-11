@@ -1,0 +1,202 @@
+package sitesettings
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"slices"
+	"strconv"
+	"strings"
+	"sync"
+	"unicode/utf8"
+)
+
+type Package struct {
+	Credits   int
+	PriceBaht int
+}
+
+const (
+	DaysMonSat   = "mon-sat"
+	DaysMonFri   = "mon-fri"
+	DaysEveryday = "everyday"
+)
+
+var SupportDays = []string{DaysMonSat, DaysMonFri, DaysEveryday}
+
+type Values struct {
+	AutoTopUp          bool
+	PromptPayAccount   string
+	PromptPayName      string
+	Packages           []Package
+	CreditPool         int
+	CreditExpiryMonths int
+	SupportPhone       string
+	SupportHours       string
+	SupportDays        string
+	ChatEnabled        bool
+}
+
+const (
+	DefaultSupportPhone = "090-9966818"
+	DefaultSupportHours = "09.00–17.00"
+)
+
+func Defaults() Values {
+	return Values{
+		CreditExpiryMonths: 12,
+		SupportPhone:       DefaultSupportPhone,
+		SupportHours:       DefaultSupportHours,
+		SupportDays:        DaysMonSat,
+		ChatEnabled:        true,
+	}
+}
+
+func (v Values) Package(credits int) (Package, bool) {
+	i := slices.IndexFunc(v.Packages, func(p Package) bool { return p.Credits == credits })
+	if i < 0 {
+		return Package{}, false
+	}
+	return v.Packages[i], true
+}
+
+func (v Values) Validate() error {
+	var errs []error
+	if v.CreditPool < 0 {
+		errs = append(errs, errors.New("credit pool must not be negative"))
+	}
+	if v.CreditExpiryMonths < 1 || v.CreditExpiryMonths > 60 {
+		errs = append(errs, errors.New("credit expiry must be 1 to 60 months"))
+	}
+	if !slices.Contains(SupportDays, v.SupportDays) {
+		errs = append(errs, errors.New("unknown support days"))
+	}
+	for _, text := range []string{v.PromptPayAccount, v.PromptPayName, v.SupportPhone, v.SupportHours} {
+		if utf8.RuneCountInString(text) > 80 || strings.ContainsAny(text, "\r\n") {
+			errs = append(errs, errors.New("text settings must be one line of at most 80 characters"))
+			break
+		}
+	}
+	return errors.Join(errs...)
+}
+
+func ParsePackages(text string) ([]Package, error) {
+	var out []Package
+	for _, part := range strings.Split(text, ",") {
+		part = strings.TrimSpace(part)
+		if part == "" {
+			continue
+		}
+		credits, price, ok := strings.Cut(part, ":")
+		c, errC := strconv.Atoi(strings.TrimSpace(credits))
+		p, errP := strconv.Atoi(strings.TrimSpace(price))
+		if !ok || errC != nil || errP != nil || c < 1 || p < 1 || c > 1000000 || p > 10000000 {
+			return nil, fmt.Errorf("%q must look like 100:99 (credits:baht)", part)
+		}
+		if slices.ContainsFunc(out, func(pkg Package) bool { return pkg.Credits == c }) {
+			return nil, fmt.Errorf("%d credits appears twice", c)
+		}
+		out = append(out, Package{Credits: c, PriceBaht: p})
+	}
+	slices.SortFunc(out, func(a, b Package) int { return a.Credits - b.Credits })
+	return out, nil
+}
+
+func FormatPackages(packages []Package) string {
+	parts := make([]string, len(packages))
+	for i, p := range packages {
+		parts[i] = strconv.Itoa(p.Credits) + ":" + strconv.Itoa(p.PriceBaht)
+	}
+	return strings.Join(parts, ", ")
+}
+
+type Store interface {
+	Settings(ctx context.Context, prefix string) (map[string]string, error)
+	SaveSettings(ctx context.Context, values map[string]string) error
+}
+
+type Service struct {
+	store  Store
+	mu     sync.Mutex
+	cached *Values
+}
+
+const prefix = "site."
+
+func New(store Store) *Service {
+	return &Service{store: store}
+}
+
+func (s *Service) Get(ctx context.Context) (Values, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.cached != nil {
+		return clone(*s.cached), nil
+	}
+	raw, err := s.store.Settings(ctx, prefix)
+	if err != nil {
+		return Defaults(), err
+	}
+	v := Defaults()
+	v.AutoTopUp = raw[prefix+"auto_top_up"] == "1"
+	v.ChatEnabled = raw[prefix+"chat_enabled"] != "0"
+	v.PromptPayAccount = raw[prefix+"promptpay_account"]
+	v.PromptPayName = raw[prefix+"promptpay_name"]
+	if phone, ok := raw[prefix+"support_phone"]; ok {
+		v.SupportPhone = phone
+	}
+	if hours, ok := raw[prefix+"support_hours"]; ok {
+		v.SupportHours = hours
+	}
+	if days := raw[prefix+"support_days"]; slices.Contains(SupportDays, days) {
+		v.SupportDays = days
+	}
+	if packages, err := ParsePackages(raw[prefix+"packages"]); err == nil {
+		v.Packages = packages
+	}
+	if n, err := strconv.Atoi(raw[prefix+"credit_pool"]); err == nil && n >= 0 {
+		v.CreditPool = n
+	}
+	if n, err := strconv.Atoi(raw[prefix+"credit_expiry_months"]); err == nil && n >= 1 && n <= 60 {
+		v.CreditExpiryMonths = n
+	}
+	s.cached = &v
+	return clone(v), nil
+}
+
+func (s *Service) Save(ctx context.Context, v Values) error {
+	if err := v.Validate(); err != nil {
+		return err
+	}
+	values := map[string]string{
+		prefix + "auto_top_up":          flag(v.AutoTopUp),
+		prefix + "chat_enabled":         flag(v.ChatEnabled),
+		prefix + "promptpay_account":    strings.TrimSpace(v.PromptPayAccount),
+		prefix + "promptpay_name":       strings.TrimSpace(v.PromptPayName),
+		prefix + "support_phone":        strings.TrimSpace(v.SupportPhone),
+		prefix + "support_hours":        strings.TrimSpace(v.SupportHours),
+		prefix + "support_days":         v.SupportDays,
+		prefix + "packages":             FormatPackages(v.Packages),
+		prefix + "credit_pool":          strconv.Itoa(v.CreditPool),
+		prefix + "credit_expiry_months": strconv.Itoa(v.CreditExpiryMonths),
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if err := s.store.SaveSettings(ctx, values); err != nil {
+		return err
+	}
+	s.cached = nil
+	return nil
+}
+
+func flag(on bool) string {
+	if on {
+		return "1"
+	}
+	return "0"
+}
+
+func clone(v Values) Values {
+	v.Packages = slices.Clone(v.Packages)
+	return v
+}

@@ -1,0 +1,586 @@
+package backoffice
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"mime/multipart"
+	"net/http"
+	"net/http/httptest"
+	"net/url"
+	"os"
+	"path/filepath"
+	"strconv"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/naskung/api-trackbatch/internal/chat"
+	"github.com/naskung/api-trackbatch/internal/members"
+	"github.com/naskung/api-trackbatch/internal/sitesettings"
+	"github.com/naskung/api-trackbatch/internal/storage"
+	"github.com/naskung/api-trackbatch/internal/web"
+)
+
+const base = "/trackbatch-admin"
+
+func TestMain(m *testing.M) {
+	hashIterations = 1000
+	os.Exit(m.Run())
+}
+
+type office struct {
+	t        *testing.T
+	office   *Office
+	store    *storage.Store
+	settings *sitesettings.Service
+	members  *members.Service
+	chat     *chat.Service
+	now      time.Time
+}
+
+func newOffice(t *testing.T) *office {
+	t.Helper()
+	ctx := context.Background()
+	store, err := storage.Open(ctx, filepath.Join(t.TempDir(), "office.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { store.Close() })
+	catalog, err := web.LoadCatalog()
+	if err != nil {
+		t.Fatal(err)
+	}
+	env := &office{t: t, store: store, settings: sitesettings.New(store), now: time.Date(2026, 12, 8, 3, 0, 0, 0, time.UTC)}
+	clock := func() time.Time { return env.now }
+	location := time.FixedZone("ICT", 7*3600)
+	env.members = members.New(members.Options{Store: store, Settings: env.settings, Location: location})
+	env.members.SetClock(clock)
+	env.chat = chat.New(store, false)
+	env.chat.SetClock(clock)
+	values := sitesettings.Defaults()
+	values.CreditPool = 1000
+	values.Packages = []sitesettings.Package{{Credits: 100, PriceBaht: 99}}
+	if err := env.settings.Save(ctx, values); err != nil {
+		t.Fatal(err)
+	}
+	env.office, err = New(Options{
+		Base: base, Store: store, Members: env.members, Settings: env.settings, Chat: env.chat, Catalog: catalog,
+		ClientKey: func(*http.Request) string { return "client" }, Location: location,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	env.office.SetClock(clock)
+	return env
+}
+
+func (e *office) addUser(username, password, role string) storage.AdminUser {
+	e.t.Helper()
+	hash, err := HashPassword(password)
+	if err != nil {
+		e.t.Fatal(err)
+	}
+	user, err := e.store.CreateAdmin(context.Background(), username, hash, role, e.now)
+	if err != nil {
+		e.t.Fatal(err)
+	}
+	return user
+}
+
+func (e *office) do(method, path string, form url.Values, session *http.Cookie) *httptest.ResponseRecorder {
+	e.t.Helper()
+	var req *http.Request
+	if form != nil {
+		req = httptest.NewRequest(method, path, strings.NewReader(form.Encode()))
+		req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	} else {
+		req = httptest.NewRequest(method, path, nil)
+	}
+	if session != nil {
+		req.AddCookie(session)
+	}
+	rec := httptest.NewRecorder()
+	e.office.ServeHTTP(rec, req)
+	return rec
+}
+
+func (e *office) login(username, password string) (*http.Cookie, *httptest.ResponseRecorder) {
+	e.t.Helper()
+	rec := e.do(http.MethodPost, base+"/login", url.Values{"username": {username}, "password": {password}}, nil)
+	for _, c := range rec.Result().Cookies() {
+		if c.Name == SessionCookie && c.Value != "" {
+			return c, rec
+		}
+	}
+	return nil, rec
+}
+
+func (e *office) mustLogin(username, password string) *http.Cookie {
+	e.t.Helper()
+	cookie, rec := e.login(username, password)
+	if cookie == nil {
+		e.t.Fatalf("login %s failed: %d %s", username, rec.Code, rec.Body.String())
+	}
+	return cookie
+}
+
+func location(rec *httptest.ResponseRecorder) string {
+	return rec.Header().Get("Location")
+}
+
+func TestSignedOutVisitorsOnlySeeTheLoginPage(t *testing.T) {
+	env := newOffice(t)
+
+	rec := env.do(http.MethodGet, base, nil, nil)
+	if rec.Code != http.StatusMovedPermanently || location(rec) != base+"/" {
+		t.Fatalf("bare base path = %d %q", rec.Code, location(rec))
+	}
+	for _, path := range []string{"/", "/credits", "/chat", "/ads", "/settings", "/users", "/password"} {
+		rec := env.do(http.MethodGet, base+path, nil, nil)
+		if rec.Code != http.StatusSeeOther || location(rec) != base+"/login" {
+			t.Fatalf("GET %s signed out = %d %q", path, rec.Code, location(rec))
+		}
+	}
+	if rec := env.do(http.MethodPost, base+"/credits/grant", url.Values{"code": {"X"}}, nil); rec.Code != http.StatusUnauthorized {
+		t.Fatalf("signed-out POST = %d", rec.Code)
+	}
+
+	rec = env.do(http.MethodGet, base+"/login", nil, nil)
+	body := rec.Body.String()
+	if rec.Code != http.StatusOK || !strings.Contains(body, `action="`+base+`/login"`) || strings.Contains(body, "register") {
+		t.Fatalf("login page = %d\n%s", rec.Code, body)
+	}
+	h := rec.Header()
+	if h.Get("Cache-Control") != "no-store" || h.Get("X-Robots-Tag") != "noindex, nofollow" || h.Get("X-Frame-Options") != "DENY" ||
+		!strings.Contains(h.Get("Content-Security-Policy"), "script-src 'self'") {
+		t.Fatalf("login headers = %v", h)
+	}
+	if strings.Contains(body, " style=") {
+		t.Fatal("inline styles break the CSP")
+	}
+	if rec := env.do(http.MethodGet, base+"/static/admin.css", nil, nil); rec.Code != http.StatusOK {
+		t.Fatalf("admin.css = %d", rec.Code)
+	}
+}
+
+func TestLoginLocksAfterRepeatedFailures(t *testing.T) {
+	env := newOffice(t)
+	env.addUser("OwnerOne", "correct horse battery", RoleOwner)
+
+	for i := 0; i < maxFailures; i++ {
+		if cookie, rec := env.login("ownerone", "wrong password!"); cookie != nil || rec.Code != http.StatusUnauthorized {
+			t.Fatalf("attempt %d = %d", i, rec.Code)
+		}
+	}
+	if cookie, rec := env.login("OwnerOne", "correct horse battery"); cookie != nil || rec.Code != http.StatusTooManyRequests {
+		t.Fatalf("locked account must refuse even the right password, got %d", rec.Code)
+	}
+	env.now = env.now.Add(lockoutPeriod + time.Minute)
+	cookie, rec := env.login("ownerone", "correct horse battery")
+	if cookie == nil || rec.Code != http.StatusSeeOther || location(rec) != base+"/" {
+		t.Fatalf("login after lockout = %d %q", rec.Code, location(rec))
+	}
+	if !cookie.HttpOnly || cookie.SameSite != http.SameSiteStrictMode || cookie.Path != base {
+		t.Fatalf("session cookie = %+v", cookie)
+	}
+	if cookie, rec := env.login("nobody", "whatever12345"); cookie != nil || rec.Code != http.StatusUnauthorized {
+		t.Fatalf("unknown user = %d", rec.Code)
+	}
+
+	rec = env.do(http.MethodGet, base+"/", nil, cookie)
+	if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), "OwnerOne") {
+		t.Fatalf("dashboard = %d", rec.Code)
+	}
+	env.do(http.MethodPost, base+"/logout", url.Values{}, cookie)
+	if rec := env.do(http.MethodGet, base+"/", nil, cookie); rec.Code != http.StatusSeeOther {
+		t.Fatalf("session should end on logout, got %d", rec.Code)
+	}
+}
+
+func TestRolesLimitWhatStaffCanOpen(t *testing.T) {
+	env := newOffice(t)
+	env.addUser("owner", "owner password", RoleOwner)
+	env.addUser("admin", "admin password", RoleAdmin)
+	env.addUser("support", "support password", RoleSupport)
+	owner := env.mustLogin("owner", "owner password")
+	admin := env.mustLogin("admin", "admin password")
+	support := env.mustLogin("support", "support password")
+
+	cases := []struct {
+		session *http.Cookie
+		path    string
+		want    int
+	}{
+		{owner, "/settings", http.StatusOK},
+		{owner, "/users", http.StatusOK},
+		{admin, "/credits", http.StatusOK},
+		{admin, "/ads", http.StatusOK},
+		{admin, "/settings", http.StatusForbidden},
+		{admin, "/users", http.StatusForbidden},
+		{support, "/chat", http.StatusOK},
+		{support, "/password", http.StatusOK},
+		{support, "/credits", http.StatusForbidden},
+		{support, "/ads", http.StatusForbidden},
+	}
+	for _, c := range cases {
+		if rec := env.do(http.MethodGet, base+c.path, nil, c.session); rec.Code != c.want {
+			t.Fatalf("GET %s = %d, want %d", c.path, rec.Code, c.want)
+		}
+	}
+	if rec := env.do(http.MethodPost, base+"/settings", url.Values{"credit_expiry_months": {"12"}}, admin); rec.Code != http.StatusForbidden {
+		t.Fatalf("admin saving settings = %d", rec.Code)
+	}
+	body := env.do(http.MethodGet, base+"/", nil, support).Body.String()
+	if strings.Contains(body, base+"/credits") || !strings.Contains(body, base+"/chat") {
+		t.Fatal("support nav should only show what support can open")
+	}
+}
+
+func TestStaffAddAndRevokeCustomerCredits(t *testing.T) {
+	env := newOffice(t)
+	ctx := context.Background()
+	user := env.addUser("admin", "admin password", RoleAdmin)
+	session := env.mustLogin("admin", "admin password")
+	member, err := env.store.CreateMember(ctx, "google-key", "ABCD2345", env.now)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	rec := env.do(http.MethodPost, base+"/credits/grant", url.Values{"code": {"abcd-2345"}, "package": {"100"}}, session)
+	if rec.Code != http.StatusSeeOther || !strings.Contains(location(rec), "ok=granted") {
+		t.Fatalf("grant package = %d %q", rec.Code, location(rec))
+	}
+	rec = env.do(http.MethodPost, base+"/credits/grant", url.Values{"code": {"ABCD2345"}, "package": {"custom"}, "credits": {"5"}, "amount": {"12.50"}}, session)
+	if !strings.Contains(location(rec), "ok=granted") {
+		t.Fatalf("grant custom = %q", location(rec))
+	}
+	balance, _ := env.store.CreditBalance(ctx, member.ID, env.now)
+	if balance.Credits != 105 {
+		t.Fatalf("balance = %+v", balance)
+	}
+	lots, _ := env.store.MemberLots(ctx, member.ID, 10)
+	if len(lots) != 2 || lots[0].AdminName != user.Username || lots[0].AmountSatang != 1250 || lots[1].AmountSatang != 9900 {
+		t.Fatalf("lots = %+v", lots)
+	}
+
+	for _, c := range []struct {
+		form url.Values
+		want string
+	}{
+		{url.Values{"code": {"ZZZZ9999"}, "package": {"100"}}, "err=unknown_member"},
+		{url.Values{"code": {"ABCD2345"}, "package": {"999"}}, "err=bad_amount"},
+		{url.Values{"code": {"ABCD2345"}, "package": {"custom"}, "credits": {"-3"}}, "err=bad_amount"},
+		{url.Values{"code": {"ABCD2345"}, "package": {"custom"}, "credits": {"5000"}}, "err=soldout"},
+	} {
+		if rec := env.do(http.MethodPost, base+"/credits/grant", c.form, session); !strings.Contains(location(rec), c.want) {
+			t.Fatalf("grant %v = %q, want %s", c.form, location(rec), c.want)
+		}
+	}
+
+	page := env.do(http.MethodGet, base+"/credits?code=abcd-2345", nil, session).Body.String()
+	if !strings.Contains(page, "ABCD2345") || !strings.Contains(page, "105") {
+		t.Fatalf("lookup page does not show the member:\n%s", page)
+	}
+
+	rec = env.do(http.MethodPost, base+"/credits/revoke", url.Values{"lot": {itoa(lots[0].ID)}, "code": {"ABCD2345"}}, session)
+	if !strings.Contains(location(rec), "ok=revoked") {
+		t.Fatalf("revoke = %q", location(rec))
+	}
+	if balance, _ := env.store.CreditBalance(ctx, member.ID, env.now); balance.Credits != 100 {
+		t.Fatalf("balance after revoke = %+v", balance)
+	}
+}
+
+func TestOwnerChangesPaymentAndSupportSettings(t *testing.T) {
+	env := newOffice(t)
+	env.addUser("owner", "owner password", RoleOwner)
+	session := env.mustLogin("owner", "owner password")
+	form := url.Values{
+		"auto_top_up": {"1"}, "chat_enabled": {"1"}, "promptpay_account": {"0812345678"}, "promptpay_name": {"Test Shop"},
+		"packages": {"100:99, 500:399"}, "credit_pool": {"2000"}, "credit_expiry_months": {"6"},
+		"support_phone": {"090-000-0000"}, "support_hours": {"09.00–17.00"}, "support_days": {sitesettings.DaysMonSat},
+	}
+	rec := env.do(http.MethodPost, base+"/settings", form, session)
+	if !strings.Contains(location(rec), "ok=saved") {
+		t.Fatalf("save = %d %q", rec.Code, location(rec))
+	}
+	values, _ := env.settings.Get(context.Background())
+	if !values.AutoTopUp || values.PromptPayAccount != "0812345678" || len(values.Packages) != 2 || values.CreditPool != 2000 ||
+		values.CreditExpiryMonths != 6 || values.SupportPhone != "090-000-0000" || !values.ChatEnabled {
+		t.Fatalf("saved values = %+v", values)
+	}
+
+	form.Del("auto_top_up")
+	form.Del("chat_enabled")
+	env.do(http.MethodPost, base+"/settings", form, session)
+	if values, _ := env.settings.Get(context.Background()); values.AutoTopUp || values.ChatEnabled {
+		t.Fatalf("unchecked boxes should switch off, got %+v", values)
+	}
+
+	bad := url.Values{}
+	for k, v := range form {
+		bad[k] = v
+	}
+	bad.Set("packages", "lots")
+	if rec := env.do(http.MethodPost, base+"/settings", bad, session); !strings.Contains(location(rec), "err=bad_packages") {
+		t.Fatalf("bad packages = %q", location(rec))
+	}
+	bad.Set("packages", "")
+	bad.Set("credit_expiry_months", "0")
+	if rec := env.do(http.MethodPost, base+"/settings", bad, session); !strings.Contains(location(rec), "err=bad_settings") {
+		t.Fatalf("bad expiry = %q", location(rec))
+	}
+	page := env.do(http.MethodGet, base+"/settings", nil, session).Body.String()
+	if !strings.Contains(page, `value="0812345678"`) || !strings.Contains(page, "100:99, 500:399") {
+		t.Fatalf("settings page does not show saved values:\n%s", page)
+	}
+}
+
+func TestOwnerManagesStaffAccounts(t *testing.T) {
+	env := newOffice(t)
+	ctx := context.Background()
+	owner := env.addUser("owner", "owner password", RoleOwner)
+	session := env.mustLogin("owner", "owner password")
+
+	for _, c := range []struct {
+		form url.Values
+		want string
+	}{
+		{url.Values{"username": {"helper"}, "password": {"helper password"}, "role": {RoleSupport}}, "ok=user_created"},
+		{url.Values{"username": {"HELPER"}, "password": {"helper password"}, "role": {RoleSupport}}, "err=duplicate"},
+		{url.Values{"username": {"x"}, "password": {"helper password"}, "role": {RoleSupport}}, "err=bad_username"},
+		{url.Values{"username": {"other"}, "password": {"short"}, "role": {RoleSupport}}, "err=weak_password"},
+		{url.Values{"username": {"other"}, "password": {"helper password"}, "role": {"root"}}, "err=bad_role"},
+	} {
+		if rec := env.do(http.MethodPost, base+"/users", c.form, session); !strings.Contains(location(rec), c.want) {
+			t.Fatalf("create %v = %q, want %s", c.form, location(rec), c.want)
+		}
+	}
+	helper, ok, _ := env.store.AdminByUsername(ctx, "helper")
+	if !ok || helper.Role != RoleSupport || strings.Contains(helper.PasswordHash, "helper password") {
+		t.Fatalf("helper = %+v", helper)
+	}
+	helperSession := env.mustLogin("helper", "helper password")
+
+	if rec := env.do(http.MethodPost, base+"/users/"+itoa(owner.ID), url.Values{"role": {RoleAdmin}}, session); !strings.Contains(location(rec), "err=self") {
+		t.Fatalf("demoting yourself = %q", location(rec))
+	}
+	if rec := env.do(http.MethodPost, base+"/users/"+itoa(owner.ID), url.Values{"role": {RoleOwner}, "disabled": {"1"}}, session); !strings.Contains(location(rec), "err=self") {
+		t.Fatalf("disabling yourself = %q", location(rec))
+	}
+	if rec := env.do(http.MethodPost, base+"/users/"+itoa(helper.ID), url.Values{"role": {"root"}}, session); !strings.Contains(location(rec), "err=bad_role") {
+		t.Fatalf("bad role = %q", location(rec))
+	}
+
+	if rec := env.do(http.MethodPost, base+"/users/"+itoa(helper.ID)+"/password", url.Values{"password": {"brand new password"}}, session); !strings.Contains(location(rec), "ok=password_reset") {
+		t.Fatalf("reset = %q", location(rec))
+	}
+	if rec := env.do(http.MethodGet, base+"/chat", nil, helperSession); rec.Code != http.StatusSeeOther {
+		t.Fatalf("a reset must sign the user out, got %d", rec.Code)
+	}
+	helperSession = env.mustLogin("helper", "brand new password")
+
+	if rec := env.do(http.MethodPost, base+"/users/"+itoa(helper.ID), url.Values{"role": {RoleSupport}, "disabled": {"1"}}, session); !strings.Contains(location(rec), "ok=user_updated") {
+		t.Fatalf("disable = %q", location(rec))
+	}
+	if rec := env.do(http.MethodGet, base+"/chat", nil, helperSession); rec.Code != http.StatusSeeOther {
+		t.Fatalf("a disabled user must be signed out, got %d", rec.Code)
+	}
+	if cookie, _ := env.login("helper", "brand new password"); cookie != nil {
+		t.Fatal("a disabled user must not sign in")
+	}
+}
+
+func TestStaffChangeTheirOwnPassword(t *testing.T) {
+	env := newOffice(t)
+	env.addUser("admin", "first password", RoleAdmin)
+	session := env.mustLogin("admin", "first password")
+	other := env.mustLogin("admin", "first password")
+
+	for _, c := range []struct {
+		form url.Values
+		want string
+	}{
+		{url.Values{"current": {"nope nope nope"}, "password": {"second password"}, "confirm": {"second password"}}, "err=wrong_password"},
+		{url.Values{"current": {"first password"}, "password": {"second password"}, "confirm": {"second passwordX"}}, "err=mismatch"},
+		{url.Values{"current": {"first password"}, "password": {"short"}, "confirm": {"short"}}, "err=weak_password"},
+		{url.Values{"current": {"first password"}, "password": {"second password"}, "confirm": {"second password"}}, "ok=password_changed"},
+	} {
+		if rec := env.do(http.MethodPost, base+"/password", c.form, session); !strings.Contains(location(rec), c.want) {
+			t.Fatalf("change %v = %q, want %s", c.form, location(rec), c.want)
+		}
+	}
+	if rec := env.do(http.MethodGet, base+"/", nil, session); rec.Code != http.StatusOK {
+		t.Fatalf("the current session should stay, got %d", rec.Code)
+	}
+	if rec := env.do(http.MethodGet, base+"/", nil, other); rec.Code != http.StatusSeeOther {
+		t.Fatalf("other sessions should end, got %d", rec.Code)
+	}
+	if cookie, _ := env.login("admin", "first password"); cookie != nil {
+		t.Fatal("the old password must stop working")
+	}
+	env.mustLogin("admin", "second password")
+}
+
+func TestStaffAnswerVisitorChats(t *testing.T) {
+	env := newOffice(t)
+	env.addUser("support", "support password", RoleSupport)
+	session := env.mustLogin("support", "support password")
+
+	visitorReq := httptest.NewRequest(http.MethodPost, "/chat/messages", nil)
+	visitorRec := httptest.NewRecorder()
+	if _, err := env.chat.Send(visitorRec, visitorReq, "visitor", 0, "สวัสดีครับ เติมเครดิตยังไง"); err != nil {
+		t.Fatal(err)
+	}
+	visitorCookie := visitorRec.Result().Cookies()[0]
+	thread, _ := env.chat.Thread(withCookie(visitorCookie))
+
+	list := env.do(http.MethodGet, base+"/chat", nil, session).Body.String()
+	if !strings.Contains(list, "สวัสดีครับ เติมเครดิตยังไง") || !strings.Contains(list, `data-unread>1<`) {
+		t.Fatalf("chat list:\n%s", list)
+	}
+	page := env.do(http.MethodGet, base+"/chat/"+itoa(thread.ID), nil, session).Body.String()
+	if !strings.Contains(page, "สวัสดีครับ เติมเครดิตยังไง") {
+		t.Fatalf("thread page:\n%s", page)
+	}
+	if unread, _ := env.chat.Unread(context.Background()); unread != 0 {
+		t.Fatalf("opening a thread should mark it read, unread = %d", unread)
+	}
+
+	if rec := env.do(http.MethodPost, base+"/chat/"+itoa(thread.ID)+"/reply", url.Values{"body": {"  "}}, session); !strings.Contains(location(rec), "err=empty") {
+		t.Fatalf("empty reply = %q", location(rec))
+	}
+	rec := env.do(http.MethodPost, base+"/chat/"+itoa(thread.ID)+"/reply", url.Values{"body": {"โอนแล้วส่งสลิปพร้อมรหัสสมาชิกได้เลยครับ"}}, session)
+	if rec.Code != http.StatusSeeOther {
+		t.Fatalf("reply = %d", rec.Code)
+	}
+	messages, _, _ := env.chat.VisitorMessages(withCookie(visitorCookie), 0)
+	if len(messages) != 2 || messages[1].Sender != storage.SenderAdmin || messages[1].AdminName != "support" {
+		t.Fatalf("visitor sees = %+v", messages)
+	}
+
+	rec = env.do(http.MethodGet, base+"/chat/"+itoa(thread.ID)+"/messages?after="+itoa(messages[0].ID), nil, session)
+	var poll struct {
+		Messages []struct {
+			ID   int64  `json:"id"`
+			From string `json:"from"`
+			Body string `json:"body"`
+		} `json:"messages"`
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &poll); err != nil || len(poll.Messages) != 1 || poll.Messages[0].From != "admin" {
+		t.Fatalf("poll = %s, %v", rec.Body.String(), err)
+	}
+	if rec := env.do(http.MethodGet, base+"/chat/"+itoa(thread.ID)+"/messages", nil, nil); rec.Code != http.StatusUnauthorized {
+		t.Fatalf("signed-out poll = %d", rec.Code)
+	}
+
+	env.do(http.MethodPost, base+"/chat/"+itoa(thread.ID)+"/status", url.Values{"status": {storage.ChatClosed}}, session)
+	if closed := env.do(http.MethodGet, base+"/chat?status=closed", nil, session).Body.String(); !strings.Contains(closed, "/chat/"+itoa(thread.ID)) {
+		t.Fatal("closed thread should be listed under closed")
+	}
+}
+
+func TestStaffUploadSponsorAds(t *testing.T) {
+	env := newOffice(t)
+	env.addUser("admin", "admin password", RoleAdmin)
+	session := env.mustLogin("admin", "admin password")
+	png := append([]byte("\x89PNG\r\n\x1a\n"), bytes.Repeat([]byte{0}, 64)...)
+
+	upload := func(title, link string, image []byte) *httptest.ResponseRecorder {
+		var body bytes.Buffer
+		mw := multipart.NewWriter(&body)
+		mw.WriteField("title", title)
+		mw.WriteField("link", link)
+		part, _ := mw.CreateFormFile("image", "ad.png")
+		part.Write(image)
+		mw.Close()
+		req := httptest.NewRequest(http.MethodPost, base+"/ads", &body)
+		req.Header.Set("Content-Type", mw.FormDataContentType())
+		req.AddCookie(session)
+		rec := httptest.NewRecorder()
+		env.office.ServeHTTP(rec, req)
+		return rec
+	}
+
+	if rec := upload("Shop", "http://shop.example", png); !strings.Contains(location(rec), "err=bad_ad") {
+		t.Fatalf("http link = %q", location(rec))
+	}
+	if rec := upload("Shop", "https://shop.example", []byte("<svg onload=alert(1)>")); !strings.Contains(location(rec), "err=bad_image") {
+		t.Fatalf("svg = %q", location(rec))
+	}
+	if rec := upload("Shop", "https://shop.example", bytes.Repeat(png, 20000)); !strings.Contains(location(rec), "err=bad_image") {
+		t.Fatalf("large image = %q", location(rec))
+	}
+	if rec := upload("Shop", "https://shop.example/promo", png); !strings.Contains(location(rec), "ok=ad_created") {
+		t.Fatalf("upload = %q", location(rec))
+	}
+	ads, _ := env.store.SponsorAds(context.Background(), true)
+	if len(ads) != 1 || ads[0].ImageType != "image/png" || ads[0].LinkURL != "https://shop.example/promo" {
+		t.Fatalf("ads = %+v", ads)
+	}
+	id := itoa(ads[0].ID)
+	if rec := env.do(http.MethodGet, base+"/ads/"+id+"/image", nil, session); rec.Code != http.StatusOK || rec.Header().Get("Content-Type") != "image/png" {
+		t.Fatalf("preview = %d %q", rec.Code, rec.Header().Get("Content-Type"))
+	}
+	env.do(http.MethodPost, base+"/ads/"+id+"/toggle", url.Values{"active": {"0"}}, session)
+	if ads, _ := env.store.SponsorAds(context.Background(), true); len(ads) != 0 {
+		t.Fatal("hidden ad should not be active")
+	}
+	env.do(http.MethodPost, base+"/ads/"+id+"/delete", url.Values{}, session)
+	if ads, _ := env.store.SponsorAds(context.Background(), false); len(ads) != 0 {
+		t.Fatal("ad should be deleted")
+	}
+}
+
+func TestPostsFromOtherSitesAreRefused(t *testing.T) {
+	env := newOffice(t)
+	env.addUser("owner", "owner password", RoleOwner)
+	session := env.mustLogin("owner", "owner password")
+	for _, path := range []string{"/login", "/settings", "/credits/grant", "/users"} {
+		req := httptest.NewRequest(http.MethodPost, base+path, strings.NewReader("x=1"))
+		req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+		req.Header.Set("Sec-Fetch-Site", "cross-site")
+		req.AddCookie(session)
+		rec := httptest.NewRecorder()
+		env.office.ServeHTTP(rec, req)
+		if rec.Code != http.StatusForbidden {
+			t.Fatalf("cross-site POST %s = %d", path, rec.Code)
+		}
+	}
+}
+
+func TestPasswordHashesVerifyAndRejectTampering(t *testing.T) {
+	hash, err := HashPassword("a long enough password")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.HasPrefix(hash, "pbkdf2-sha256$") || strings.Contains(hash, "a long enough password") {
+		t.Fatalf("hash = %q", hash)
+	}
+	if !CheckPassword(hash, "a long enough password") || CheckPassword(hash, "a long enough passwore") {
+		t.Fatal("check password")
+	}
+	again, _ := HashPassword("a long enough password")
+	if again == hash {
+		t.Fatal("hashes must be salted")
+	}
+	for _, broken := range []string{"", "plain", "pbkdf2-sha256$x$y$z", strings.Replace(hash, "$1000$", "$1$", 1)} {
+		if CheckPassword(broken, "a long enough password") {
+			t.Fatalf("broken hash %q accepted", broken)
+		}
+	}
+	if _, err := HashPassword("short"); err == nil {
+		t.Fatal("short passwords must be refused")
+	}
+}
+
+func withCookie(c *http.Cookie) *http.Request {
+	req := httptest.NewRequest(http.MethodGet, "/chat/messages", nil)
+	req.AddCookie(c)
+	return req
+}
+
+func itoa(n int64) string {
+	return strconv.FormatInt(n, 10)
+}

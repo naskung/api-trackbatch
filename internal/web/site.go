@@ -16,7 +16,11 @@ import (
 	"strings"
 	"time"
 
+	"github.com/naskung/api-trackbatch/internal/chat"
 	"github.com/naskung/api-trackbatch/internal/config"
+	"github.com/naskung/api-trackbatch/internal/members"
+	"github.com/naskung/api-trackbatch/internal/sitesettings"
+	"github.com/naskung/api-trackbatch/internal/storage"
 	"github.com/naskung/api-trackbatch/internal/visitors"
 )
 
@@ -35,6 +39,13 @@ type Options struct {
 	TTLNotFound   time.Duration
 	Presence      PresenceStats
 	Logger        *slog.Logger
+	Members       *members.Service
+	Settings      *sitesettings.Service
+	Store         *storage.Store
+	Chat          *chat.Service
+	ClientKey     func(*http.Request) string
+	CheckoutURL   string
+	Location      *time.Location
 }
 
 type PresenceStats interface {
@@ -47,12 +58,15 @@ type Site struct {
 	carriers []guideCarrier
 	catalog  Catalog
 	pages    map[string]*template.Template
+	adFrame  *template.Template
 	options  Options
 	logger   *slog.Logger
 	mux      *http.ServeMux
 }
 
-var pageNames = []string{"home", "guide", "privacy", "notfound", "appmissing"}
+var pageNames = []string{"home", "guide", "privacy", "notfound", "appmissing", "account"}
+
+var sponsorPages = map[string]bool{"home": true, "guide": true, "privacy": true, "account": true}
 
 const xlsxMIME = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
 
@@ -72,11 +86,21 @@ func NewSite(options Options) (*Site, error) {
 		}
 		pages[name] = tmpl
 	}
+	adFrame, err := parseAdFrame()
+	if err != nil {
+		return nil, fmt.Errorf("parse template adframe: %w", err)
+	}
 	logger := options.Logger
 	if logger == nil {
 		logger = slog.Default()
 	}
-	site := &Site{catalog: catalog, pages: pages, options: options, logger: logger, carriers: guideCarriers()}
+	if options.Location == nil {
+		options.Location = time.UTC
+	}
+	if options.ClientKey == nil {
+		options.ClientKey = func(r *http.Request) string { return r.RemoteAddr }
+	}
+	site := &Site{catalog: catalog, pages: pages, adFrame: adFrame, options: options, logger: logger, carriers: guideCarriers()}
 	if options.Ads.TxtPath != "" {
 		content, err := os.ReadFile(options.Ads.TxtPath)
 		if err != nil {
@@ -99,10 +123,16 @@ func NewSite(options Options) (*Site, error) {
 	mux.HandleFunc("GET /guide", site.page("guide", http.StatusOK))
 	mux.HandleFunc("GET /privacy", site.page("privacy", http.StatusOK))
 	mux.HandleFunc("GET /ads.txt", site.serveAdsTxt)
+	mux.HandleFunc("GET "+AdFramePath, site.serveAdFrame)
 	mux.Handle("POST /consent", http.NewCrossOriginProtection().Handler(http.HandlerFunc(site.saveConsent)))
 	mux.Handle("GET /static/", cacheFor(time.Hour, http.StripPrefix("/static/", http.FileServerFS(staticRoot))))
 	mux.Handle("GET /track", http.RedirectHandler("/track/", http.StatusMovedPermanently))
 	mux.Handle("GET /track/", app)
+	site.accountRoutes(mux)
+	site.chatRoutes(mux)
+	if options.Store != nil {
+		mux.HandleFunc("GET /media/sponsor/{id}", site.serveSponsorImage)
+	}
 	mux.HandleFunc("/", site.page("notfound", http.StatusNotFound))
 	site.mux = mux
 	return site, nil
@@ -142,22 +172,47 @@ type presenceView struct {
 	Visitors string
 }
 
+type supportView struct {
+	Phone   string
+	TelHref template.URL
+	Hours   string
+	Days    string
+}
+
+type sponsorView struct {
+	Title    string
+	Link     string
+	ImageURL string
+}
+
+type sponsorSlot struct {
+	Ad *sponsorView
+}
+
 type pageData struct {
-	Lang          string
-	HTMLLang      string
-	Page          string
-	Path          string
-	ReturnPath    string
-	Assets        string
-	Consent       string
-	AdsEnabled    bool
-	Languages     []languageOption
-	Carriers      []guideCarrier
-	PhotoExamples []guidePhoto
-	Presence      *presenceView
-	Ad            *adSlot
-	Privacy       privacyFacts
-	catalog       Catalog
+	Lang           string
+	HTMLLang       string
+	Page           string
+	Path           string
+	ReturnPath     string
+	Assets         string
+	Consent        string
+	AdsEnabled     bool
+	Languages      []languageOption
+	Carriers       []guideCarrier
+	PhotoExamples  []guidePhoto
+	Presence       *presenceView
+	Ad             *adSlot
+	Privacy        privacyFacts
+	MembersEnabled bool
+	SignedIn       bool
+	Support        *supportView
+	Sponsor        *sponsorSlot
+	ChatEnabled    bool
+	ChatActive     bool
+	Account        *accountView
+	formAction     string
+	catalog        Catalog
 }
 
 func (d pageData) T(key string, args ...any) string {
@@ -166,15 +221,27 @@ func (d pageData) T(key string, args ...any) string {
 
 func (s *Site) page(name string, status int) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		if raw := r.URL.Query().Get("lang"); raw != "" && status == http.StatusOK {
-			if lang, ok := NormalizeLanguage(raw); ok {
-				setLanguageCookie(w, lang, ConsentFromRequest(r) == ConsentAccepted)
-			}
-			http.Redirect(w, r, r.URL.Path, http.StatusSeeOther)
+		if status == http.StatusOK && s.redirectLanguage(w, r) {
 			return
 		}
 		s.render(w, r, name, status)
 	}
+}
+
+func (s *Site) redirectLanguage(w http.ResponseWriter, r *http.Request) bool {
+	return RedirectLanguage(w, r)
+}
+
+func RedirectLanguage(w http.ResponseWriter, r *http.Request) bool {
+	raw := r.URL.Query().Get("lang")
+	if raw == "" {
+		return false
+	}
+	if lang, ok := NormalizeLanguage(raw); ok {
+		setLanguageCookie(w, lang, ConsentFromRequest(r) == ConsentAccepted)
+	}
+	http.Redirect(w, r, r.URL.Path, http.StatusSeeOther)
+	return true
 }
 
 func (s *Site) serveAdsTxt(w http.ResponseWriter, r *http.Request) {
@@ -193,6 +260,10 @@ func (s *Site) serveAppMissing(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Site) render(w http.ResponseWriter, r *http.Request, name string, status int) {
+	s.renderWith(w, r, name, status, nil)
+}
+
+func (s *Site) renderWith(w http.ResponseWriter, r *http.Request, name string, status int, fill func(*pageData)) {
 	lang := LanguageFromRequest(r)
 	data := pageData{
 		Lang:       lang,
@@ -229,7 +300,11 @@ func (s *Site) render(w http.ResponseWriter, r *http.Request, name string, statu
 	if name == "privacy" {
 		data.ReturnPath = "/privacy#cookies"
 	}
-	if unit, ok := s.options.Ads.UnitFor(name); ok && data.Consent == ConsentAccepted {
+	s.decorate(r, name, &data)
+	if fill != nil {
+		fill(&data)
+	}
+	if unit, ok := s.options.Ads.UnitFor(name); ok && data.Consent == ConsentAccepted && !closedAds(r)[ClosedCornerAd] {
 		data.Ad = &adSlot{
 			Unit:      unit,
 			Desktop:   sizeText(s.options.Ads.DesktopSize),
@@ -248,15 +323,77 @@ func (s *Site) render(w http.ResponseWriter, r *http.Request, name string, statu
 	h := w.Header()
 	h.Set("Content-Type", "text/html; charset=utf-8")
 	h.Set("Cache-Control", "no-cache")
+	if data.Account != nil {
+		h.Set("Cache-Control", "no-store")
+	}
 	h.Set("Content-Language", data.HTMLLang)
 	h.Set("Vary", "Cookie")
 	h.Set("X-Frame-Options", "DENY")
 	h.Set("Referrer-Policy", "strict-origin-when-cross-origin")
 	if data.Ad == nil {
-		h.Set("Content-Security-Policy", "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'")
+		formAction := "'self'"
+		if data.formAction != "" {
+			formAction += " " + data.formAction
+		}
+		h.Set("Content-Security-Policy", "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; object-src 'none'; base-uri 'self'; form-action "+formAction+"; frame-ancestors 'none'")
 	}
 	w.WriteHeader(status)
 	w.Write(buf.Bytes())
+}
+
+func (s *Site) decorate(r *http.Request, name string, data *pageData) {
+	ctx := r.Context()
+	data.MembersEnabled = s.options.Members.Enabled()
+	if data.MembersEnabled {
+		_, data.SignedIn = s.options.Members.Current(r)
+	}
+	settings := s.siteSettings(ctx)
+	if settings.SupportPhone != "" || settings.SupportHours != "" {
+		data.Support = &supportView{
+			Phone:   settings.SupportPhone,
+			TelHref: telHref(settings.SupportPhone),
+			Hours:   settings.SupportHours,
+			Days:    data.T("support.days." + settings.SupportDays),
+		}
+	}
+	if s.options.Chat != nil && settings.ChatEnabled && name != "appmissing" {
+		data.ChatEnabled = true
+		_, data.ChatActive = s.options.Chat.Thread(r)
+	}
+	if sponsorPages[name] {
+		data.Sponsor = s.sponsorSlot(ctx, r)
+	}
+}
+
+func telHref(phone string) template.URL {
+	var b strings.Builder
+	for _, r := range phone {
+		if r >= '0' && r <= '9' || r == '+' && b.Len() == 0 {
+			b.WriteRune(r)
+		}
+	}
+	if b.Len() == 0 {
+		return ""
+	}
+	return template.URL("tel:" + b.String())
+}
+
+func (s *Site) serveSponsorImage(w http.ResponseWriter, r *http.Request) {
+	id, err := strconv.ParseInt(r.PathValue("id"), 10, 64)
+	if err != nil {
+		s.render(w, r, "notfound", http.StatusNotFound)
+		return
+	}
+	ad, ok, err := s.options.Store.SponsorAdImage(r.Context(), id)
+	if err != nil || !ok || !ad.Active {
+		s.render(w, r, "notfound", http.StatusNotFound)
+		return
+	}
+	h := w.Header()
+	h.Set("Content-Type", ad.ImageType)
+	h.Set("Cache-Control", "public, max-age=3600")
+	h.Set("Content-Security-Policy", "default-src 'none'; sandbox")
+	w.Write(ad.Image)
 }
 
 func (s *Site) humanDuration(lang string, d time.Duration) string {

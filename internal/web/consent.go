@@ -17,6 +17,7 @@ var consentReturnPaths = map[string]bool{
 	"/guide":           true,
 	"/privacy":         true,
 	"/privacy#cookies": true,
+	"/account":         true,
 }
 
 func ConsentFromRequest(r *http.Request) string {

@@ -26,6 +26,15 @@
     <h2>{{.T "privacy.quota.title"}}</h2>
     <p>{{.T "privacy.quota.body"}}</p>
 
+    <h2 id="members">{{.T "privacy.members.title"}}</h2>
+    <p>{{.T "privacy.members.body"}}</p>
+
+    <h2>{{.T "privacy.payments.title"}}</h2>
+    <p>{{.T "privacy.payments.body"}}</p>
+
+    <h2 id="chat">{{.T "privacy.chat.title"}}</h2>
+    <p>{{.T "privacy.chat.body"}}</p>
+
     <h2>{{.T "privacy.logs.title"}}</h2>
     <p>{{.T "privacy.logs.body"}}</p>
 
@@ -35,13 +44,19 @@
     <h2>{{.T "privacy.ads.title"}}</h2>
     <p>{{.T "privacy.ads.body"}}</p>
 
+    <h2>{{.T "privacy.sponsor.title"}}</h2>
+    <p>{{.T "privacy.sponsor.body"}}</p>
+
     <h2 id="cookies">{{.T "privacy.cookies.title"}}</h2>
     <p>{{.T "privacy.cookies.body"}}</p>
     <ul>
       <li>{{.T "privacy.cookies.consent"}}</li>
       <li>{{.T "privacy.cookies.lang"}}</li>
+      <li>{{.T "privacy.cookies.session"}}</li>
+      <li>{{.T "privacy.cookies.chat"}}</li>
       <li>{{.T "privacy.cookies.storage"}}</li>
       <li>{{.T "privacy.cookies.ads"}}</li>
+      <li>{{.T "privacy.cookies.closed"}}</li>
     </ul>
     <div class="consent-panel">
       <p><strong>{{.T "consent.status_label"}}</strong> <span data-consent-status>{{if eq .Consent "accepted"}}{{.T "consent.status_accepted"}}{{else if eq .Consent "declined"}}{{.T "consent.status_declined"}}{{else}}{{.T "consent.status_none"}}{{end}}</span></p>
