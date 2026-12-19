@@ -111,8 +111,8 @@ type grant struct {
 }
 
 const (
-	globalQuotaScope  = "global"
-	meteredQuotaScope = "metered"
+	globalQuotaScope  = storage.QuotaScopeGlobal
+	meteredQuotaScope = storage.QuotaScopeMetered
 )
 
 func NewService(store Store, router *provider.Router, settings Settings, logger *slog.Logger) *Service {

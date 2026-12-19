@@ -1,25 +1,38 @@
 {{define "content"}}
 {{- with .Data}}
-<p><a href="{{$.Base}}/chat">← {{$.T "admin.nav.chat"}}</a></p>
-<div class="thread-head">
-  <h1>#{{.Thread.ID}} · {{if .Thread.MemberCode}}<a href="{{$.Base}}/credits?code={{.Thread.MemberCode}}"><code>{{.Thread.MemberCode}}</code></a>{{else}}{{$.T "admin.chat.visitor"}}{{end}}</h1>
-  <form method="post" action="{{$.Base}}/chat/{{.Thread.ID}}/status">
-    {{- if eq .Thread.Status "open"}}
-    <input type="hidden" name="status" value="closed"><button class="btn" type="submit">{{$.T "admin.chat.close"}}</button>
-    {{- else}}
-    <input type="hidden" name="status" value="open"><button class="btn" type="submit">{{$.T "admin.chat.reopen"}}</button>
+<div class="inbox inbox-open">
+  <aside class="inbox-list">
+    <nav class="tabs">
+      <a href="{{$.Base}}/chat"{{if eq .Thread.Status "open"}} aria-current="page"{{end}}>{{$.T "admin.chat.open"}}</a>
+      <a href="{{$.Base}}/chat?status=closed"{{if eq .Thread.Status "closed"}} aria-current="page"{{end}}>{{$.T "admin.chat.closed"}}</a>
+    </nav>
+    {{- if .Threads}}
+    {{template "thread-list" ($.ThreadList .Threads .Thread.ID)}}
     {{- end}}
-  </form>
+  </aside>
+  <section class="inbox-pane">
+    <div class="thread-head">
+      <a class="icon-btn thread-back" href="{{$.Base}}/chat" aria-label="{{$.T "admin.chat.back"}}" title="{{$.T "admin.chat.back"}}">{{template "icon" "back"}}</a>
+      <h1>#{{.Thread.ID}} · {{if .Thread.MemberCode}}<a href="{{$.Base}}/credits?code={{.Thread.MemberCode}}"><code>{{.Thread.MemberCode}}</code></a>{{else}}{{$.T "admin.chat.visitor"}}{{end}}</h1>
+      <form method="post" action="{{$.Base}}/chat/{{.Thread.ID}}/status">
+        {{- if eq .Thread.Status "open"}}
+        <input type="hidden" name="status" value="closed"><button class="btn btn-small" type="submit">{{$.T "admin.chat.close"}}</button>
+        {{- else}}
+        <input type="hidden" name="status" value="open"><button class="btn btn-small" type="submit">{{$.T "admin.chat.reopen"}}</button>
+        {{- end}}
+      </form>
+    </div>
+    <ol class="messages" data-thread-log data-poll="{{$.Base}}/chat/{{.Thread.ID}}/messages" data-last="{{.LastID}}" data-visitor="{{$.T "admin.chat.visitor"}}">
+      {{- range .Messages}}
+      <li class="msg msg-{{.Sender}}"><span class="msg-meta">{{if eq .Sender "admin"}}{{.AdminName}}{{else}}{{$.T "admin.chat.visitor"}}{{end}} · {{$.DateTime .CreatedAt}}</span>{{.Body}}</li>
+      {{- end}}
+    </ol>
+    <form method="post" action="{{$.Base}}/chat/{{.Thread.ID}}/reply" class="reply-form">
+      <label class="visually-hidden" for="reply">{{$.T "admin.chat.reply"}}</label>
+      <textarea id="reply" name="body" rows="2" maxlength="1000" required placeholder="{{$.T "admin.chat.reply"}}" data-submit-on-enter></textarea>
+      <button class="btn btn-primary" type="submit">{{template "icon" "send"}}<span>{{$.T "chat.send"}}</span></button>
+    </form>
+  </section>
 </div>
-<ol class="messages" data-thread-log data-poll="{{$.Base}}/chat/{{.Thread.ID}}/messages" data-last="{{.LastID}}" data-visitor="{{$.T "admin.chat.visitor"}}">
-  {{- range .Messages}}
-  <li class="msg msg-{{.Sender}}"><span class="msg-meta">{{if eq .Sender "admin"}}{{.AdminName}}{{else}}{{$.T "admin.chat.visitor"}}{{end}} · {{$.DateTime .CreatedAt}}</span>{{.Body}}</li>
-  {{- end}}
-</ol>
-<form method="post" action="{{$.Base}}/chat/{{.Thread.ID}}/reply" class="reply-form">
-  <label class="visually-hidden" for="reply">{{$.T "admin.chat.reply"}}</label>
-  <textarea id="reply" name="body" rows="3" maxlength="1000" required placeholder="{{$.T "admin.chat.reply"}}" data-submit-on-enter></textarea>
-  <button class="btn btn-primary" type="submit">{{$.T "chat.send"}}</button>
-</form>
 {{- end}}
 {{end}}

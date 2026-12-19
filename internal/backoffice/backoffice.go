@@ -118,7 +118,7 @@ func New(options Options) (*Office, error) {
 		now:          time.Now,
 	}
 	for _, name := range pageNames {
-		tmpl, err := template.ParseFS(templateFiles, "templates/layout.html", "templates/"+name+".html")
+		tmpl, err := template.ParseFS(templateFiles, "templates/layout.html", "templates/parts.html", "templates/"+name+".html")
 		if err != nil {
 			return nil, err
 		}
@@ -175,6 +175,7 @@ func (o *Office) routes(staticRoot fs.FS) {
 	post("/credits/transfers/approve", staff, o.resolveTransfer(true))
 	post("/credits/transfers/reject", staff, o.resolveTransfer(false))
 	o.mux.Handle("GET "+b+"/chat", o.require(all, o.chatList))
+	o.mux.Handle("GET "+b+"/chat/inbox", o.require(all, o.chatInbox))
 	o.mux.Handle("GET "+b+"/chat/{id}", o.require(all, o.chatThread))
 	o.mux.Handle("GET "+b+"/chat/{id}/messages", o.require(all, o.chatPoll))
 	post("/chat/{id}/reply", all, o.chatReply)
@@ -212,7 +213,7 @@ func (o *Office) require(roles []string, next http.HandlerFunc) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		user, _ := o.currentUser(r)
 		if user == nil {
-			if r.Method == http.MethodGet && !strings.HasSuffix(r.URL.Path, "/messages") {
+			if r.Method == http.MethodGet && !strings.HasSuffix(r.URL.Path, "/messages") && !strings.HasSuffix(r.URL.Path, "/chat/inbox") {
 				http.Redirect(w, r, o.base+"/login", http.StatusSeeOther)
 				return
 			}
@@ -290,6 +291,13 @@ func (v view) Num(n any) string {
 		return web.GroupDigits(x)
 	}
 	return ""
+}
+
+func (v view) Initial(name string) string {
+	for _, r := range name {
+		return strings.ToUpper(string(r))
+	}
+	return "?"
 }
 
 func (v view) Code(code string) string {

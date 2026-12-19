@@ -411,6 +411,26 @@
   - เจ้าของเว็บยังต้องเปลี่ยน Google client secret ตัวที่หลุดในภาพหน้าจอ แล้วส่งใหม่ด้วย `deploy/deploy.sh root@119.59.113.125 env`
   - ยังไม่ได้ลองเข้าสู่ระบบด้วย Google บนเว็บจริง (ต้องใช้บัญชี Google ของคน)
 
+## 34. หลังบ้านโฉมใหม่: แชทมุมขวาล่าง กราฟแท่งและโดนัทในหน้าภาพรวม (2026-12-19)
+
+- ที่มา: เจ้าของเว็บขอให้แชทหลังบ้านขึ้นมุมขวาเหมือนหน้าเว็บ หน้า dashboard เป็นกราฟแท่งผสมแผนภูมิวงกลม และปรับ UI หลังบ้านทั้งระบบให้น่าใช้
+- ทำ
+  - หน้าตาทั้งระบบ (`layout.html`, `static/admin.css` เขียนใหม่): แถบเมนูซ้ายสีเข้มพร้อมไอคอน SVG (`templates/parts.html`) ใช้สีฟ้าและฟอนต์ IBM Plex Sans Thai ชุดเดียวกับหน้าเว็บ ผู้ใช้และปุ่มออกจากระบบอยู่ท้ายเมนู จอ ≤ 960 px เมนูกลายเป็นหัวหน้าและแถบลิงก์เลื่อนได้ หน้า login ใช้แถบหัวแบบเรียบ
+  - หน้าภาพรวม (`dashboard.go` แยกจาก `handlers.go`, `charts.go`, `templates/dashboard.html`): ปุ่มเลือก 7/14/30 วัน (`?days=`, ค่าอื่นเป็น 30) การ์ดตัวเลขพร้อมไอคอน (ผู้เข้าชม เลขที่เช็ก สมาชิก ยอดเติมเงิน แชทที่ยังไม่อ่าน แจ้งโอนรอตรวจ เซิร์ฟเวอร์) กราฟแท่ง SVG ผู้เข้าชมต่อวัน เลขที่เช็กต่อวัน ยอดเติมเงินต่อวัน และโดนัทสัดส่วนเช็กฟรี/ใช้เครดิต เครดิตในโควตา ที่มาของเครดิต ทุกกราฟมีตัวเลขรวมและสูงสุด `<title>` ต่อแท่ง ตัวอ่านค่าเมื่อชี้ ตารางใน `<details>` และสถานะว่าง support เห็นแค่กราฟผู้เข้าชมและเลขที่เช็ก
+  - สีกราฟ 3 สี (#257de0, #f47230, #00b894) ตรวจด้วย `validate_palette.js` ผ่าน (มี WARN เรื่องคอนทราสต์ จึงใส่ชื่อและตัวเลขไว้ใน legend ทุกชิ้น)
+  - `internal/storage/stats.go`: `VisitorsByDay`, `QuotaByDay`, `LotsSince`, `MemberCounts` และค่าคงที่ `QuotaScopeGlobal`/`QuotaScopeMetered` (`internal/tracking/service.go` ใช้ค่าคงที่นี้แทนสตริงเดิม)
+  - แชท: ปุ่มแชทมุมขวาล่างทุกหน้า (ยกเว้นหน้าแชท) มีตัวเลขยังไม่อ่าน แผงรายการบทสนทนา เปิดอ่านและตอบได้ในแผง (Enter ส่ง) ปุ่มขยายไปหน้าเต็ม route ใหม่ `GET /chat/inbox` (JSON, ไม่มี session ได้ 401) `POST /chat/{id}/reply` ตอบ JSON เมื่อขอ `Accept: application/json` (`{"ok":true}` / `{"error":key}`) และ `/chat/{id}/messages` ส่ง `status` เพิ่ม หน้าแชทเต็มเป็นสองช่อง รายการซ้าย บทสนทนาขวา จอมือถือแสดงทีละช่องพร้อมปุ่มกลับ
+  - `static/admin.js` เขียนใหม่: ตัวอ่านค่ากราฟ แผงแชท (ถาม inbox ทุก 15 วินาที บทสนทนาที่เปิดทุก 4 วินาที เฉพาะตอนแท็บมองเห็น) อัปเดตตัวเลขบนปุ่ม เมนู และการ์ดแชท ไม่รีโหลดหน้า (`data-refresh`) ขณะแผงเปิด
+  - ข้อความใหม่ 3 ภาษา 57 คีย์ (`admin.dash.*` สำหรับกราฟและการ์ด, `admin.chat.*` สำหรับแผงแชท) ลบคีย์ที่ไม่ใช้แล้ว `admin.dash.revenue`, `admin.dash.pending` (559 เป็น 614 คีย์ทุกภาษา)
+- แก้ระหว่างทาง: legend ของโดนัทแน่นเมื่อการ์ดแคบ ใช้ container query เรียงโดนัทกับ legend เป็นแนวตั้ง, พื้นหลังสีเข้มของคอลัมน์เมนูโผล่ระหว่างการ์ดบนมือถือ ปิด gradient ของ `.shell` ที่ ≤ 960 px (E2E ตรวจแล้ว), เทสต์แชทรอบแรกเปิดหน้าบทสนทนาก่อนตรวจ inbox ทำให้ถูกนับว่าอ่านแล้ว ย้ายลำดับ
+- ไฟล์: `internal/backoffice/backoffice.go`, `handlers.go`, `dashboard.go`, `charts.go`, `dashboard_test.go`, `templates/layout.html`, `parts.html`, `dashboard.html`, `chat.html`, `thread.html`, `static/admin.css`, `static/admin.js`, `internal/storage/stats.go`, `stats_test.go`, `internal/tracking/service.go`, `internal/web/locales/*.json`, `README.md`, `docs/ARCHITECTURE.md`, `../trackbatch/e2e/run.mjs`
+- เทสต์ใหม่: `TestDashboardReadsDailyCountsLotsAndMembers` (storage), `TestDashboardDrawsChartsForTheChosenPeriod` (ตัวเลขและสัดส่วนในกราฟ 7 วัน, `?days=99` เป็น 30, ไม่มี `style=`, support ไม่เห็นกราฟของ staff, สถานะว่าง), `TestStaffAnswerChatsFromTheDockOnAnyPage` (inbox JSON, 401, ตอบว่างได้ 400, ตอบแล้วอ่านแล้ว, หน้าแชทไม่มีปุ่มลอย)
+- ผล
+  - `gofmt -l .` ไม่มีไฟล์, `go vet ./...` ผ่าน, `go test ./...` ผ่านทุกแพ็กเกจ
+  - E2E (`cd ../trackbatch/e2e && node run.mjs`): 21/21 scenarios passed (SKIP real bill)
+  - ดูภาพแล้ว: `backoffice-dashboard.png`, `backoffice-dashboard-mobile.png`, `backoffice-chat-dock.png`, `backoffice-thread.png` และภาพตัวอย่างจากข้อมูลสังเคราะห์ (ไทย อังกฤษ มือถือ) ไม่มีหน้าใดล้นจอ ไม่มี error ใน console
+- ยังไม่ได้ deploy รอคำสั่ง "อัปขึ้นเว็บจริง"
+
 ## ผลการทดสอบล่าสุด (2026-12-11)
 
 ```text

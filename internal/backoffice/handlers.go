@@ -7,7 +7,6 @@ import (
 	"math"
 	"net/http"
 	"net/url"
-	"slices"
 	"strconv"
 	"strings"
 	"unicode/utf8"
@@ -36,48 +35,6 @@ func (o *Office) showLogin(w http.ResponseWriter, r *http.Request) {
 
 func (o *Office) renderLogin(w http.ResponseWriter, r *http.Request, problem string, status int) {
 	o.render(w, r, "login", status, map[string]string{"Problem": problem})
-}
-
-type dashboardData struct {
-	Totals           members.Totals
-	Unread           int
-	Settings         sitesettings.Values
-	GoogleConfigured bool
-	StripeConfigured bool
-	GoogleAdsEnabled bool
-	SponsorAds       int
-	Transfers        int
-	ShowTransfers    bool
-	Server           *serverData
-}
-
-func (o *Office) dashboard(w http.ResponseWriter, r *http.Request) {
-	ctx := r.Context()
-	data := dashboardData{
-		GoogleConfigured: o.options.GoogleConfigured,
-		StripeConfigured: o.options.StripeConfigured,
-		GoogleAdsEnabled: o.options.GoogleAdsEnabled,
-	}
-	var err error
-	if data.Totals, err = o.options.Members.Totals(ctx); err != nil {
-		o.logger.Error("read credit totals failed", "error", err)
-	}
-	data.Unread, _ = o.options.Chat.Unread(ctx)
-	data.Settings, _ = o.options.Settings.Get(ctx)
-	if ads, err := o.store.SponsorAds(ctx, true); err == nil {
-		data.SponsorAds = len(ads)
-	}
-	if user := userFrom(ctx); user != nil && slices.Contains(staffRoles, user.Role) {
-		data.ShowTransfers = true
-		if data.Transfers, err = o.options.Members.CountPendingTransfers(ctx); err != nil {
-			o.logger.Error("count transfer reports failed", "error", err)
-		}
-	}
-	if user := userFrom(ctx); user != nil && slices.Contains(serverRoles, user.Role) {
-		status := o.serverStatus()
-		data.Server = &status
-	}
-	o.render(w, r, "dashboard", http.StatusOK, data)
 }
 
 type creditsData struct {
@@ -222,11 +179,7 @@ type chatListData struct {
 	Threads []storage.ChatThread
 }
 
-func (o *Office) chatList(w http.ResponseWriter, r *http.Request) {
-	status := storage.ChatOpen
-	if r.URL.Query().Get("status") == storage.ChatClosed {
-		status = storage.ChatClosed
-	}
+func (o *Office) chatThreads(r *http.Request, status string) []storage.ChatThread {
 	threads, err := o.options.Chat.Threads(r.Context(), status)
 	if err != nil {
 		o.logger.Error("read chat threads failed", "error", err)
@@ -235,13 +188,58 @@ func (o *Office) chatList(w http.ResponseWriter, r *http.Request) {
 		threads[i].MemberCode = members.FormatCode(threads[i].MemberCode)
 		threads[i].LastMessage = preview(threads[i].LastMessage, 90)
 	}
-	o.render(w, r, "chat", http.StatusOK, chatListData{Status: status, Threads: threads})
+	return threads
+}
+
+func (o *Office) chatList(w http.ResponseWriter, r *http.Request) {
+	status := storage.ChatOpen
+	if r.URL.Query().Get("status") == storage.ChatClosed {
+		status = storage.ChatClosed
+	}
+	o.render(w, r, "chat", http.StatusOK, chatListData{Status: status, Threads: o.chatThreads(r, status)})
+}
+
+func (o *Office) chatInbox(w http.ResponseWriter, r *http.Request) {
+	v := o.textView(r)
+	type item struct {
+		ID     int64  `json:"id"`
+		Who    string `json:"who"`
+		Last   string `json:"last"`
+		Mine   bool   `json:"mine"`
+		At     string `json:"at"`
+		Unread int    `json:"unread"`
+	}
+	threads := o.chatThreads(r, storage.ChatOpen)
+	out := make([]item, 0, len(threads))
+	for _, th := range threads {
+		who := v.T("admin.chat.visitor")
+		if th.MemberCode != "" {
+			who = v.T("admin.chat.member", "code", th.MemberCode)
+		}
+		out = append(out, item{
+			ID: th.ID, Who: "#" + strconv.FormatInt(th.ID, 10) + " · " + who, Last: th.LastMessage,
+			Mine: th.LastSender == storage.SenderAdmin, At: v.DateTime(th.UpdatedAt), Unread: th.Unread,
+		})
+	}
+	unread, _ := o.options.Chat.Unread(r.Context())
+	writeJSON(w, http.StatusOK, map[string]any{"unread": unread, "threads": out})
+}
+
+func writeJSON(w http.ResponseWriter, status int, body any) {
+	w.Header().Set("Content-Type", "application/json; charset=utf-8")
+	w.WriteHeader(status)
+	json.NewEncoder(w).Encode(body)
+}
+
+func wantsJSON(r *http.Request) bool {
+	return strings.Contains(r.Header.Get("Accept"), "application/json")
 }
 
 type threadData struct {
 	Thread   storage.ChatThread
 	Messages []storage.ChatMessage
 	LastID   int64
+	Threads  []storage.ChatThread
 }
 
 func (o *Office) chatThread(w http.ResponseWriter, r *http.Request) {
@@ -255,7 +253,7 @@ func (o *Office) chatThread(w http.ResponseWriter, r *http.Request) {
 		o.logger.Error("read chat failed", "error", err)
 	}
 	thread.MemberCode = members.FormatCode(thread.MemberCode)
-	data := threadData{Thread: thread, Messages: messages}
+	data := threadData{Thread: thread, Messages: messages, Threads: o.chatThreads(r, thread.Status)}
 	if len(messages) > 0 {
 		data.LastID = messages[len(messages)-1].ID
 	}
@@ -265,7 +263,7 @@ func (o *Office) chatThread(w http.ResponseWriter, r *http.Request) {
 func (o *Office) chatPoll(w http.ResponseWriter, r *http.Request) {
 	id, _ := strconv.ParseInt(r.PathValue("id"), 10, 64)
 	after, _ := strconv.ParseInt(r.URL.Query().Get("after"), 10, 64)
-	_, messages, err := o.options.Chat.Conversation(r.Context(), id, max(after, 0))
+	thread, messages, err := o.options.Chat.Conversation(r.Context(), id, max(after, 0))
 	if err != nil {
 		http.Error(w, "not found", http.StatusNotFound)
 		return
@@ -282,30 +280,44 @@ func (o *Office) chatPoll(w http.ResponseWriter, r *http.Request) {
 	for i, m := range messages {
 		out[i] = body{ID: m.ID, From: m.Sender, Admin: m.AdminName, Body: m.Body, At: v.DateTime(m.CreatedAt)}
 	}
-	w.Header().Set("Content-Type", "application/json; charset=utf-8")
-	json.NewEncoder(w).Encode(map[string]any{"messages": out})
+	writeJSON(w, http.StatusOK, map[string]any{"messages": out, "status": thread.Status})
 }
 
 func (o *Office) chatReply(w http.ResponseWriter, r *http.Request) {
 	id, _ := strconv.ParseInt(r.PathValue("id"), 10, 64)
 	back := "/chat/" + strconv.FormatInt(id, 10)
+	answer := func(status int, kind, key string) {
+		if wantsJSON(r) {
+			if key == "" {
+				writeJSON(w, status, map[string]any{"ok": true})
+			} else {
+				writeJSON(w, status, map[string]any{"error": key})
+			}
+			return
+		}
+		if status == http.StatusNotFound {
+			o.notFound(w)
+			return
+		}
+		o.redirect(w, r, back, kind, key)
+	}
 	if parseForm(w, r) != nil {
-		o.redirect(w, r, back, "err", "too_long")
+		answer(http.StatusBadRequest, "err", "too_long")
 		return
 	}
 	_, err := o.options.Chat.Reply(r.Context(), id, userFrom(r.Context()).ID, r.PostForm.Get("body"))
 	switch {
 	case errors.Is(err, chat.ErrEmpty):
-		o.redirect(w, r, back, "err", "empty")
+		answer(http.StatusBadRequest, "err", "empty")
 	case errors.Is(err, chat.ErrTooLong):
-		o.redirect(w, r, back, "err", "too_long")
+		answer(http.StatusBadRequest, "err", "too_long")
 	case errors.Is(err, chat.ErrNoThread):
-		o.notFound(w)
+		answer(http.StatusNotFound, "err", "not_found")
 	case err != nil:
 		o.logger.Error("chat reply failed", "error", err)
-		o.redirect(w, r, back, "err", "unavailable")
+		answer(http.StatusServiceUnavailable, "err", "unavailable")
 	default:
-		o.redirect(w, r, back, "", "")
+		answer(http.StatusOK, "", "")
 	}
 }
 

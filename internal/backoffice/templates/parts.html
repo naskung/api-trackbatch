@@ -1,0 +1,140 @@
+{{define "icon"}}<svg class="icon" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+  {{- if eq . "dashboard"}}<rect x="3" y="3" width="7" height="9" rx="1.5"/><rect x="14" y="3" width="7" height="5" rx="1.5"/><rect x="14" y="12" width="7" height="9" rx="1.5"/><rect x="3" y="16" width="7" height="5" rx="1.5"/>
+  {{- else if eq . "credits"}}<rect x="3" y="6" width="18" height="13" rx="2.5"/><path d="M3 10.5h18"/><path d="M15.5 15h2"/>
+  {{- else if or (eq . "chat") (eq . "thread")}}<path d="M4 5h16v11H9l-5 4z"/>
+  {{- else if eq . "ads"}}<path d="M4 10v4a1 1 0 0 0 1 1h2l6 4V5L7 9H5a1 1 0 0 0-1 1z"/><path d="M17 9a4 4 0 0 1 0 6"/><path d="M19.5 6.5a7.5 7.5 0 0 1 0 11"/>
+  {{- else if eq . "server"}}<rect x="4" y="4" width="16" height="6" rx="1.5"/><rect x="4" y="14" width="16" height="6" rx="1.5"/><path d="M8 7h.01M8 17h.01"/>
+  {{- else if eq . "settings"}}<path d="M4 7h9M17 7h3M4 17h3M11 17h9"/><circle cx="15" cy="7" r="2"/><circle cx="9" cy="17" r="2"/>
+  {{- else if eq . "users"}}<circle cx="9" cy="8" r="3.5"/><path d="M2.5 20a6.5 6.5 0 0 1 13 0"/><path d="M16 4.5a3.5 3.5 0 0 1 0 7"/><path d="M18 14.3a6.5 6.5 0 0 1 3.5 5.7"/>
+  {{- else if eq . "password"}}<circle cx="8" cy="15" r="4"/><path d="M11 12l9-9"/><path d="M16 7l3 3"/>
+  {{- else if eq . "visitors"}}<path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/>
+  {{- else if eq . "checks"}}<path d="M3 7.5 12 3l9 4.5v9L12 21l-9-4.5z"/><path d="M3 7.5 12 12l9-4.5"/><path d="M12 12v9"/>
+  {{- else if eq . "members"}}<circle cx="12" cy="8" r="4"/><path d="M4 21a8 8 0 0 1 16 0"/>
+  {{- else if eq . "revenue"}}<circle cx="12" cy="12" r="9"/><path d="M9.5 7.5H13a2 2 0 0 1 0 4H9.5z"/><path d="M9.5 11.5H14a2.25 2.25 0 0 1 0 4.5H9.5z"/><path d="M9.5 7.5v8.5"/><path d="M11.5 6v1.5M11.5 16v1.5"/>
+  {{- else if eq . "transfer"}}<path d="M4 8h15l-3.5-3.5"/><path d="M20 16H5l3.5 3.5"/>
+  {{- else if eq . "logout"}}<path d="M15 4h3a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2h-3"/><path d="M10 16l4-4-4-4"/><path d="M14 12H4"/>
+  {{- else if eq . "back"}}<path d="M15 5l-7 7 7 7"/>
+  {{- else if eq . "close"}}<path d="M6 6l12 12M18 6 6 18"/>
+  {{- else if eq . "expand"}}<path d="M14 4h6v6"/><path d="M20 4l-7 7"/><path d="M10 20H4v-6"/><path d="M4 20l7-7"/>
+  {{- else if eq . "send"}}<path d="M4 12 20 4l-4 16-4-6z"/><path d="M12 14 20 4"/>
+  {{- end -}}
+</svg>{{end}}
+
+{{define "bar-chart"}}{{$v := .V}}{{with .C}}
+<section class="card chart-card" data-chart="{{.Key}}">
+  <header class="chart-head">
+    <div class="chart-titles">
+      <h2>{{.Title}}</h2>
+      <p>{{.Note}}</p>
+    </div>
+    {{- if not .Empty}}
+    <dl class="chart-figures">
+      <div><dt>{{$v.T "admin.dash.total_label"}}</dt><dd>{{.Total}}</dd></div>
+      <div><dt>{{$v.T "admin.dash.peak_label"}}</dt><dd>{{.Peak}}</dd></div>
+    </dl>
+    {{- end}}
+  </header>
+  {{- if .Empty}}
+  <p class="chart-empty">{{$v.T "admin.dash.no_data"}}</p>
+  {{- else}}
+  <p class="chart-readout" data-chart-readout aria-live="polite" data-hint="{{$v.T "admin.dash.hover_hint"}}">{{$v.T "admin.dash.hover_hint"}}</p>
+  <div class="bar-plot">
+    <svg class="bar-axis" width="{{.AxisWidth}}" height="{{.Height}}" aria-hidden="true">
+      {{- range .Ticks}}
+      <text x="{{$.C.AxisLabelX}}" y="{{.LabelY}}">{{.Label}}</text>
+      {{- end}}
+      <text x="{{.AxisLabelX}}" y="{{.ZeroY}}">0</text>
+    </svg>
+    <svg class="bar-svg" width="100%" height="{{.Height}}" role="img" aria-label="{{.Summary}}">
+      {{- range .Ticks}}
+      <line class="bar-grid" x1="0" x2="100%" y1="{{.Y}}" y2="{{.Y}}"/>
+      {{- end}}
+      {{- range .Days}}
+      <g class="bar-day" data-point>
+        <title>{{.Title}}</title>
+        <rect class="bar-hit" x="{{.SlotX}}" y="0" width="{{.SlotW}}" height="{{$.C.Baseline}}"/>
+        {{- if .HasBar}}
+        <rect class="bar-mark" x="{{.BarX}}" y="{{.BarY}}" width="{{.BarW}}" height="{{.BarH}}" rx="{{$.C.Radius}}"/>
+        {{- end}}
+      </g>
+      {{- end}}
+      <rect class="bar-cover" x="0" y="{{.Baseline}}" width="100%" height="{{.Cover}}"/>
+      <line class="bar-base" x1="0" x2="100%" y1="{{.Baseline}}" y2="{{.Baseline}}"/>
+    </svg>
+  </div>
+  <div class="bar-dates"><span>{{.First}}</span><span>{{.Middle}}</span><span>{{.Last}}</span></div>
+  <details class="chart-table">
+    <summary>{{$v.T "admin.dash.table"}}</summary>
+    <div class="table-wrap">
+      <table>
+        <thead><tr><th>{{$v.T "admin.dash.col_day"}}</th><th class="num">{{$v.T "admin.dash.col_value"}}</th></tr></thead>
+        <tbody>
+          {{- range .Rows}}
+          <tr><td>{{.Date}}</td><td class="num">{{.Value}}</td></tr>
+          {{- end}}
+        </tbody>
+      </table>
+    </div>
+  </details>
+  {{- end}}
+</section>
+{{end}}{{end}}
+
+{{define "donut-chart"}}{{$v := .V}}{{with .C}}
+<section class="card chart-card chart-donut" data-chart="{{.Key}}">
+  <header class="chart-head">
+    <div class="chart-titles">
+      <h2>{{.Title}}</h2>
+      <p>{{.Note}}</p>
+    </div>
+  </header>
+  {{- if .EmptyText}}
+  <p class="chart-empty">{{.EmptyText}}</p>
+  {{- else}}
+  <div class="donut-wrap">
+    <svg class="donut" viewBox="0 0 120 120" role="img" aria-label="{{.Summary}}">
+      <circle class="donut-track" cx="60" cy="60" r="48"/>
+      <g transform="rotate(-90 60 60)">
+        {{- range .Parts}}{{if .Drawn}}
+        <circle class="donut-seg s{{.Slot}}" data-point cx="60" cy="60" r="48" stroke-dasharray="{{.Dash}}" stroke-dashoffset="{{.Offset}}"><title>{{.Title}}</title></circle>
+        {{- end}}{{end}}
+      </g>
+      <text class="donut-value" x="60" y="62">{{.Center}}</text>
+      <text class="donut-label" x="60" y="78">{{.CenterLabel}}</text>
+    </svg>
+    <ul class="legend">
+      {{- range .Parts}}
+      <li><span class="swatch s{{.Slot}}" aria-hidden="true"></span><span class="legend-name">{{.Name}}</span><span class="legend-value">{{.Value}}{{with .Share}} <small>{{.}}</small>{{end}}</span></li>
+      {{- end}}
+    </ul>
+  </div>
+  {{- if .Empty}}
+  <p class="chart-empty-note">{{$v.T "admin.dash.no_data"}}</p>
+  {{- end}}
+  {{- with .Footnote}}
+  <p class="chart-empty-note">{{.}}</p>
+  {{- end}}
+  <p class="chart-readout" data-chart-readout aria-live="polite" data-hint=""></p>
+  {{- end}}
+</section>
+{{end}}{{end}}
+
+{{define "thread-list"}}{{$v := .V}}{{$current := .C.Current}}
+<ul class="threads"{{if not $current}} data-refresh="30"{{end}}>
+  {{- range .C.Threads}}
+  <li class="{{if .Unread}}unread{{end}}{{if eq .ID $current}} current{{end}}">
+    <a href="{{$v.Base}}/chat/{{.ID}}"{{if eq .ID $current}} aria-current="page"{{end}}>
+      <span class="avatar avatar-sm{{if .MemberCode}} avatar-member{{end}}" aria-hidden="true">{{if .MemberCode}}{{template "icon" "members"}}{{else}}{{template "icon" "chat"}}{{end}}</span>
+      <span class="thread-main">
+        <span class="thread-who">#{{.ID}} · {{if .MemberCode}}<code>{{.MemberCode}}</code>{{else}}{{$v.T "admin.chat.visitor"}}{{end}}</span>
+        <span class="thread-last">{{if eq .LastSender "admin"}}{{$v.T "admin.chat.you_replied"}} {{end}}{{.LastMessage}}</span>
+      </span>
+      <span class="thread-side">
+        <span class="thread-time">{{$v.DateTime .UpdatedAt}}</span>
+        {{- if .Unread}}<span class="badge">{{.Unread}}</span>{{end}}
+      </span>
+    </a>
+  </li>
+  {{- end}}
+</ul>
+{{end}}

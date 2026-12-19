@@ -1,30 +1,89 @@
 {{define "content"}}
-<h1>{{.T "admin.nav.dashboard"}}</h1>
 {{- with .Data}}
+<div class="page-head">
+  <div>
+    <h1>{{$.T "admin.nav.dashboard"}}</h1>
+    <p>{{$.T "admin.dash.subtitle" "days" .Days "date" .Through}}</p>
+  </div>
+  <nav class="segmented" aria-label="{{$.T "admin.dash.range"}}">
+    {{- range .Ranges}}
+    <a href="{{.Href}}"{{if .Active}} aria-current="true"{{end}}>{{.Label}}</a>
+    {{- end}}
+  </nav>
+</div>
+
 <div class="stats">
-  <a class="stat" href="{{$.Base}}/chat"><span>{{$.T "admin.dash.unread"}}</span><strong>{{$.Num .Unread}}</strong></a>
-  {{- if .ShowTransfers}}
-  <a class="stat" href="{{$.Base}}/credits#transfers" data-transfer-tile><span>{{$.T "admin.dash.transfers"}}</span><strong>{{$.Num .Transfers}}</strong></a>
+  <div class="stat tone-blue" data-kpi="visitors">
+    <span class="stat-icon">{{template "icon" "visitors"}}</span>
+    <span class="stat-label">{{$.T "admin.dash.visitors"}}</span>
+    <strong>{{.Visitors}}</strong>
+    <small>{{$.T "admin.dash.today_n" "n" .VisitorsToday}}</small>
+  </div>
+  <div class="stat tone-teal" data-kpi="checks">
+    <span class="stat-icon">{{template "icon" "checks"}}</span>
+    <span class="stat-label">{{$.T "admin.dash.checks"}}</span>
+    <strong>{{.Checks}}</strong>
+    <small>{{$.T "admin.dash.metered_n" "n" .Metered}}</small>
+  </div>
+  {{- if .Staff}}
+  <div class="stat tone-violet" data-kpi="members">
+    <span class="stat-icon">{{template "icon" "members"}}</span>
+    <span class="stat-label">{{$.T "admin.dash.members"}}</span>
+    <strong>{{.Members}}</strong>
+    <small>{{.MembersNew}}</small>
+  </div>
+  <div class="stat tone-amber" data-kpi="revenue">
+    <span class="stat-icon">{{template "icon" "revenue"}}</span>
+    <span class="stat-label">{{$.T "admin.dash.revenue_range" "days" .Days}}</span>
+    <strong>{{.Revenue}}</strong>
+    <small>{{.RevenueAll}}</small>
+  </div>
   {{- end}}
-  <div class="stat"><span>{{$.T "admin.dash.outstanding"}}</span><strong>{{$.Num .Totals.Outstanding}}</strong></div>
-  <div class="stat"><span>{{$.T "admin.dash.used_month"}}</span><strong>{{$.Num .Totals.UsedInPeriod}}</strong></div>
-  <div class="stat"><span>{{$.T "admin.dash.for_sale"}}</span><strong>{{$.Num .Totals.ForSale}}</strong><small>{{$.T "admin.dash.pool_of" "sold" ($.Num .Totals.Sold) "pool" ($.Num .Totals.Pool)}}</small></div>
-  <div class="stat"><span>{{$.T "admin.dash.revenue"}}</span><strong>{{$.Baht .Totals.RevenueSatang}}</strong></div>
-  <div class="stat"><span>{{$.T "admin.dash.pending"}}</span><strong>{{$.Num .Totals.PendingCredits}}</strong></div>
+  <a class="stat stat-link{{if .Unread}} needs-action{{end}}" href="{{$.Base}}/chat" data-kpi="chat">
+    <span class="stat-icon">{{template "icon" "chat"}}</span>
+    <span class="stat-label">{{$.T "admin.dash.unread"}}</span>
+    <strong>{{$.Num .Unread}}</strong>
+    <small>{{$.T "admin.dash.open_chat"}}</small>
+  </a>
+  {{- if .ShowTransfers}}
+  <a class="stat stat-link{{if .Transfers}} needs-action{{end}}" href="{{$.Base}}/credits#transfers" data-transfer-tile>
+    <span class="stat-icon">{{template "icon" "transfer"}}</span>
+    <span class="stat-label">{{$.T "admin.dash.transfers"}}</span>
+    <strong>{{$.Num .Transfers}}</strong>
+    <small>{{$.T "admin.dash.open_transfers"}}</small>
+  </a>
+  {{- end}}
   {{- with .Server}}
-  <a class="stat" href="{{$.Base}}/server" data-server-tile><span>{{$.T "admin.nav.server"}}</span><strong><span class="level level-{{.Level}}">{{$.T (printf "admin.server.level_%s" .Level)}}</span></strong><small>{{$.T "admin.dash.server_detail" "disk" .Disk.Label "memory" .Memory.Label}}</small></a>
+  <a class="stat stat-link" href="{{$.Base}}/server" data-server-tile>
+    <span class="stat-icon">{{template "icon" "server"}}</span>
+    <span class="stat-label">{{$.T "admin.nav.server"}}</span>
+    <strong><span class="level level-{{.Level}}">{{$.T (printf "admin.server.level_%s" .Level)}}</span></strong>
+    <small>{{$.T "admin.dash.server_detail" "disk" .Disk.Label "memory" .Memory.Label}}</small>
+  </a>
   {{- end}}
 </div>
+
+<div class="chart-grid">
+  <div class="chart-wide">{{template "bar-chart" ($.Part .VisitorChart)}}</div>
+  <div class="chart-side">{{template "donut-chart" ($.Part .SplitChart)}}</div>
+  <div class="chart-wide{{if not .Staff}} chart-full{{end}}">{{template "bar-chart" ($.Part .CheckChart)}}</div>
+  {{- if .Staff}}
+  <div class="chart-side">{{template "donut-chart" ($.Part .PoolChart)}}</div>
+  <div class="chart-wide">{{template "bar-chart" ($.Part .RevenueChart)}}</div>
+  <div class="chart-side">{{template "donut-chart" ($.Part .SourceChart)}}</div>
+  {{- end}}
+</div>
+
 <section class="card">
   <h2>{{$.T "admin.dash.setup"}}</h2>
   <ul class="checks">
-    <li class="{{if .GoogleConfigured}}on{{else}}off{{end}}">{{$.T "admin.dash.google"}} — {{if .GoogleConfigured}}{{$.T "admin.dash.ready"}}{{else}}{{$.T "admin.dash.google_missing"}}{{end}}</li>
-    <li class="{{if and .StripeConfigured .Settings.AutoTopUp}}on{{else}}off{{end}}">{{$.T "admin.dash.auto"}} — {{if not .StripeConfigured}}{{$.T "admin.dash.stripe_missing"}}{{else if .Settings.AutoTopUp}}{{$.T "admin.dash.on"}}{{else}}{{$.T "admin.dash.off"}}{{end}}</li>
-    <li class="{{if .Settings.PromptPayAccount}}on{{else}}off{{end}}">{{$.T "admin.dash.manual"}} — {{if .Settings.PromptPayAccount}}{{.Settings.PromptPayAccount}}{{else}}{{$.T "admin.dash.manual_missing"}}{{end}}</li>
-    <li class="{{if .Settings.Packages}}on{{else}}off{{end}}">{{$.T "admin.dash.packages"}} — {{if .Settings.Packages}}{{len .Settings.Packages}}{{else}}{{$.T "admin.dash.packages_missing"}}{{end}}</li>
-    <li class="{{if .Settings.ChatEnabled}}on{{else}}off{{end}}">{{$.T "admin.dash.chat"}} — {{if .Settings.ChatEnabled}}{{$.T "admin.dash.on"}}{{else}}{{$.T "admin.dash.off"}}{{end}}</li>
-    <li class="{{if .SponsorAds}}on{{else}}off{{end}}">{{$.T "admin.dash.sponsor"}} — {{$.Num .SponsorAds}}</li>
-    <li class="{{if .GoogleAdsEnabled}}on{{else}}off{{end}}">{{$.T "admin.dash.google_ads"}} — {{if .GoogleAdsEnabled}}{{$.T "admin.dash.on"}}{{else}}{{$.T "admin.dash.off"}}{{end}}</li>
+    <li class="{{if .GoogleConfigured}}on{{else}}off{{end}}"><span class="check-name">{{$.T "admin.dash.google"}}</span><span class="check-state">{{if .GoogleConfigured}}{{$.T "admin.dash.ready"}}{{else}}{{$.T "admin.dash.google_missing"}}{{end}}</span></li>
+    <li class="{{if and .StripeConfigured .Settings.AutoTopUp}}on{{else}}off{{end}}"><span class="check-name">{{$.T "admin.dash.auto"}}</span><span class="check-state">{{if not .StripeConfigured}}{{$.T "admin.dash.stripe_missing"}}{{else if .Settings.AutoTopUp}}{{$.T "admin.dash.on"}}{{else}}{{$.T "admin.dash.off"}}{{end}}</span></li>
+    <li class="{{if .Settings.PromptPayAccount}}on{{else}}off{{end}}"><span class="check-name">{{$.T "admin.dash.manual"}}</span><span class="check-state">{{if .Settings.PromptPayAccount}}{{.Settings.PromptPayAccount}}{{else}}{{$.T "admin.dash.manual_missing"}}{{end}}</span></li>
+    <li class="{{if .Settings.Packages}}on{{else}}off{{end}}"><span class="check-name">{{$.T "admin.dash.packages"}}</span><span class="check-state">{{if .Settings.Packages}}{{len .Settings.Packages}}{{else}}{{$.T "admin.dash.packages_missing"}}{{end}}</span></li>
+    <li class="{{if .Settings.ChatEnabled}}on{{else}}off{{end}}"><span class="check-name">{{$.T "admin.dash.chat"}}</span><span class="check-state">{{if .Settings.ChatEnabled}}{{$.T "admin.dash.on"}}{{else}}{{$.T "admin.dash.off"}}{{end}}</span></li>
+    <li class="{{if .SponsorAds}}on{{else}}off{{end}}"><span class="check-name">{{$.T "admin.dash.sponsor"}}</span><span class="check-state">{{$.Num .SponsorAds}}</span></li>
+    <li class="{{if .GoogleAdsEnabled}}on{{else}}off{{end}}"><span class="check-name">{{$.T "admin.dash.google_ads"}}</span><span class="check-state">{{if .GoogleAdsEnabled}}{{$.T "admin.dash.on"}}{{else}}{{$.T "admin.dash.off"}}{{end}}</span></li>
   </ul>
 </section>
 {{- end}}

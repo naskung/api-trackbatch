@@ -9,37 +9,96 @@
   <link rel="stylesheet" href="{{.Base}}/static/admin.css?v={{.Assets}}">
   <script src="{{.Base}}/static/admin.js?v={{.Assets}}" defer></script>
 </head>
-<body class="admin admin-{{.Page}}">
-  <header class="admin-header">
-    <div class="admin-bar">
-      <a class="admin-brand" href="{{.Base}}/">{{.T "site.name"}} · {{.T "admin.title"}}</a>
-      <form class="admin-lang" method="get" action="{{.Path}}">
-        <label class="visually-hidden" for="admin-lang">{{.T "lang.label"}}</label>
-        <select id="admin-lang" name="lang" data-auto-submit>
-          {{- range .Languages}}
-          <option value="{{.Code}}"{{if .Current}} selected{{end}}>{{.Label}}</option>
-          {{- end}}
-        </select>
-      </form>
+<body class="admin admin-{{.Page}}{{if .Nav}} has-nav{{end}}">
+  {{- if .Nav}}
+  <div class="shell">
+    <aside class="sidebar">
+      <a class="brand" href="{{.Base}}/">
+        <span class="brand-mark" aria-hidden="true"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 7.5 12 3l9 4.5v9L12 21l-9-4.5z"/><path d="M8.5 12.5l2.5 2.5 4.5-5"/></svg></span>
+        <span class="brand-text"><strong>{{.T "site.name"}}</strong><small>{{.T "admin.title"}}</small></span>
+      </a>
+      <nav class="side-nav" aria-label="{{.T "nav.menu"}}">
+        {{- range .Nav}}
+        <a href="{{.Href}}"{{if .Active}} aria-current="page"{{end}}>{{template "icon" .Key}}<span class="nav-label">{{$.T (printf "admin.nav.%s" .Key)}}</span>{{if .Badge}} <span class="badge"{{if eq .Key "chat"}} data-unread{{else}} data-badge="{{.Key}}"{{end}}>{{.Badge}}</span>{{end}}</a>
+        {{- end}}
+      </nav>
+      <div class="side-tools">{{template "lang-form" .}}</div>
       {{- with .User}}
-      <span class="admin-user">{{.Username}} · {{$.T (printf "admin.role.%s" .Role)}}</span>
-      <form method="post" action="{{$.Base}}/logout"><button class="btn btn-ghost" type="submit">{{$.T "admin.logout"}}</button></form>
+      <div class="side-user">
+        <span class="avatar" aria-hidden="true">{{$.Initial .Username}}</span>
+        <span class="side-user-text"><strong>{{.Username}}</strong><small>{{$.T (printf "admin.role.%s" .Role)}}</small></span>
+        <form method="post" action="{{$.Base}}/logout"><button class="icon-btn" type="submit" title="{{$.T "admin.logout"}}" aria-label="{{$.T "admin.logout"}}">{{template "icon" "logout"}}</button></form>
+      </div>
       {{- end}}
+    </aside>
+    <div class="workspace">
+      <main class="admin-main" id="main">
+        {{- if .Flash}}
+        <p class="flash flash-{{.FlashTone}}" role="status">{{.Flash}}</p>
+        {{- end}}
+        {{template "content" .}}
+      </main>
     </div>
-    {{- if .Nav}}
-    <nav class="admin-nav" aria-label="{{.T "nav.menu"}}">
-      {{- range .Nav}}
-      <a href="{{.Href}}"{{if .Active}} aria-current="page"{{end}}>{{$.T (printf "admin.nav.%s" .Key)}}{{if .Badge}} <span class="badge"{{if eq .Key "chat"}} data-unread{{else}} data-badge="{{.Key}}"{{end}}>{{.Badge}}</span>{{end}}</a>
+  </div>
+  {{- if and (ne .Page "chat") (ne .Page "thread")}}
+  {{template "chat-dock" .}}
+  {{- end}}
+  {{- else}}
+  <div class="public-shell">
+    <header class="public-bar">
+      <span class="brand brand-light">
+        <span class="brand-mark" aria-hidden="true"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 7.5 12 3l9 4.5v9L12 21l-9-4.5z"/><path d="M8.5 12.5l2.5 2.5 4.5-5"/></svg></span>
+        <span class="brand-text"><strong>{{.T "site.name"}}</strong><small>{{.T "admin.title"}}</small></span>
+      </span>
+      {{template "lang-form" .}}
+    </header>
+    <main class="admin-main" id="main">
+      {{- if .Flash}}
+      <p class="flash flash-{{.FlashTone}}" role="status">{{.Flash}}</p>
       {{- end}}
-    </nav>
-    {{- end}}
-  </header>
-  <main class="admin-main">
-    {{- if .Flash}}
-    <p class="flash flash-{{.FlashTone}}" role="status">{{.Flash}}</p>
-    {{- end}}
-    {{template "content" .}}
-  </main>
+      {{template "content" .}}
+    </main>
+  </div>
+  {{- end}}
 </body>
 </html>
+{{end}}
+
+{{define "lang-form"}}
+<form class="admin-lang" method="get" action="{{.Path}}">
+  <label class="visually-hidden" for="admin-lang">{{.T "lang.label"}}</label>
+  <select id="admin-lang" name="lang" data-auto-submit>
+    {{- range .Languages}}
+    <option value="{{.Code}}"{{if .Current}} selected{{end}}>{{.Label}}</option>
+    {{- end}}
+  </select>
+</form>
+{{end}}
+
+{{define "chat-dock"}}
+<div class="chat-dock" data-admin-chat data-inbox="{{.Base}}/chat/inbox" data-base="{{.Base}}" data-empty="{{.T "admin.chat.empty"}}" data-mine="{{.T "admin.chat.you_replied"}}" data-visitor="{{.T "admin.chat.visitor"}}" data-error="{{.T "admin.chat.error_send"}}" data-loading="{{.T "admin.chat.loading"}}" data-title="{{.T "admin.chat.widget"}}">
+  <section class="chat-panel" data-chat-panel hidden aria-label="{{.T "admin.chat.widget"}}">
+    <header class="chat-head">
+      <button class="icon-btn" type="button" data-chat-back hidden aria-label="{{.T "admin.chat.back"}}" title="{{.T "admin.chat.back"}}">{{template "icon" "back"}}</button>
+      <strong class="chat-title" data-chat-title>{{.T "admin.chat.widget"}}</strong>
+      <a class="icon-btn" href="{{.Base}}/chat" data-chat-full aria-label="{{.T "admin.chat.full"}}" title="{{.T "admin.chat.full"}}">{{template "icon" "expand"}}</a>
+      <button class="icon-btn" type="button" data-chat-close aria-label="{{.T "admin.chat.close_panel"}}" title="{{.T "admin.chat.close_panel"}}">{{template "icon" "close"}}</button>
+    </header>
+    <div class="chat-list" data-chat-list></div>
+    <div class="chat-convo" data-chat-convo hidden>
+      <ol class="chat-log" data-chat-log aria-live="polite"></ol>
+      <p class="chat-error" data-chat-error hidden></p>
+      <form class="chat-form" data-chat-form>
+        <label class="visually-hidden" for="dock-reply">{{.T "admin.chat.placeholder"}}</label>
+        <textarea id="dock-reply" name="body" rows="2" maxlength="1000" required placeholder="{{.T "admin.chat.placeholder"}}"></textarea>
+        <button class="btn btn-primary btn-send" type="submit" aria-label="{{.T "chat.send"}}" title="{{.T "chat.send"}}">{{template "icon" "send"}}</button>
+      </form>
+    </div>
+  </section>
+  <button class="chat-launcher" type="button" data-chat-launcher aria-expanded="false">
+    {{template "icon" "chat"}}
+    <span>{{.T "admin.chat.widget"}}</span>
+    <span class="launcher-badge" data-chat-badge hidden></span>
+  </button>
+</div>
 {{end}}
