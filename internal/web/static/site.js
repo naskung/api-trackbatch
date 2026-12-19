@@ -121,7 +121,7 @@
 
   var usageChart = document.querySelector("[data-usage-chart]");
   if (usageChart) {
-    var readout = usageChart.querySelector("[data-usage-readout]");
+    var readout = document.querySelector("[data-usage-readout]");
     var activeDay = null;
     var showDay = function (day) {
       if (activeDay) {
@@ -132,7 +132,8 @@
         day.classList.add("is-active");
       }
       if (readout) {
-        readout.textContent = day ? day.querySelector("title").textContent : "";
+        readout.textContent = day ? day.querySelector("title").textContent : readout.dataset.hint || "";
+        readout.classList.toggle("is-live", Boolean(day));
       }
     };
     usageChart.addEventListener("pointerover", function (event) {
@@ -143,6 +144,33 @@
     });
     usageChart.addEventListener("pointerleave", function () {
       showDay(null);
+    });
+  }
+
+  if (navigator.clipboard) {
+    document.querySelectorAll("[data-copy]").forEach(function (button) {
+      var label = button.querySelector("[data-copy-label]");
+      var idle = label ? label.textContent : "";
+      var timer = 0;
+      button.hidden = false;
+      button.addEventListener("click", function () {
+        navigator.clipboard
+          .writeText(button.dataset.copy)
+          .then(function () {
+            if (label) {
+              label.textContent = button.dataset.copied || idle;
+            }
+            button.classList.add("is-done");
+            window.clearTimeout(timer);
+            timer = window.setTimeout(function () {
+              if (label) {
+                label.textContent = idle;
+              }
+              button.classList.remove("is-done");
+            }, 2000);
+          })
+          .catch(function () {});
+      });
     });
   }
 

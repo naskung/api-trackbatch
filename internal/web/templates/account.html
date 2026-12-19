@@ -1,226 +1,314 @@
 {{define "title"}}{{.T "meta.account.title"}}{{end}}
 
+{{define "acc-icon"}}<svg class="acc-icon" viewBox="0 0 24 24" width="20" height="20" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+  {{- if eq . "wallet"}}<path d="M4 7.5A2.5 2.5 0 0 1 6.5 5H18v3"/><rect x="4" y="8" width="17" height="11" rx="2.5"/><path d="M16.5 13.5h.01"/>
+  {{- else if eq . "search"}}<circle cx="11" cy="11" r="6.5"/><path d="m20 20-4.2-4.2"/>
+  {{- else if eq . "plus"}}<path d="M12 5v14M5 12h14"/>
+  {{- else if eq . "user"}}<circle cx="12" cy="8" r="4"/><path d="M4 21a8 8 0 0 1 16 0"/>
+  {{- else if eq . "copy"}}<rect x="9" y="9" width="11" height="11" rx="2"/><path d="M5 15V6a2 2 0 0 1 2-2h9"/>
+  {{- else if eq . "clock"}}<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>
+  {{- else if eq . "card"}}<rect x="3" y="6" width="18" height="13" rx="2.5"/><path d="M3 10.5h18"/><path d="M15.5 15h2"/>
+  {{- else if eq . "transfer"}}<path d="M4 8h15l-3.5-3.5"/><path d="M20 16H5l3.5 3.5"/>
+  {{- else if eq . "history"}}<path d="M3.5 12a8.5 8.5 0 1 0 2.5-6"/><path d="M3 4v4h4"/><path d="M12 8v4l2.5 2"/>
+  {{- else if eq . "chart"}}<path d="M4 20h16"/><path d="M7 16v-5M12 16V7M17 16v-8"/>
+  {{- else if eq . "info"}}<circle cx="12" cy="12" r="9"/><path d="M12 11v5M12 8h.01"/>
+  {{- else if eq . "bolt"}}<path d="M13 3 5 13.5h6L10 21l8-10.5h-6z"/>
+  {{- else if eq . "coins"}}<ellipse cx="9" cy="7" rx="5.5" ry="2.5"/><path d="M3.5 7v4c0 1.4 2.5 2.5 5.5 2.5s5.5-1.1 5.5-2.5V7"/><path d="M9.5 16.5c.9.3 2 .5 3.5.5 3 0 5.5-1.1 5.5-2.5v-4c0-1-1.2-1.9-3-2.3"/>
+  {{- else if eq . "shield"}}<path d="M12 3 5 6v5.5c0 4.3 3 7.7 7 9.5 4-1.8 7-5.2 7-9.5V6z"/><path d="m9 12 2 2 4-4"/>
+  {{- else if eq . "logout"}}<path d="M15 4h3a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2h-3"/><path d="M10 16l4-4-4-4"/><path d="M14 12H4"/>
+  {{- else if eq . "trash"}}<path d="M4 7h16M9 7V4.5h6V7"/><path d="M6.5 7l1 13h9l1-13"/><path d="M10 11v5M14 11v5"/>
+  {{- else if eq . "qr"}}<rect x="4" y="4" width="6" height="6" rx="1"/><rect x="14" y="4" width="6" height="6" rx="1"/><rect x="4" y="14" width="6" height="6" rx="1"/><path d="M14 14h2v2h-2zM18 18h2v2h-2zM18 14h2M14 18v2"/>
+  {{- else if eq . "staff"}}<circle cx="12" cy="8" r="3.5"/><path d="M5 20a7 7 0 0 1 14 0"/><path d="m16.5 4.5 1.5-1.5M19 7h2"/>
+  {{- else if eq . "approved"}}<path d="m5 12.5 4.5 4.5L19 7.5"/>
+  {{- else if eq . "rejected"}}<path d="M7 7l10 10M17 7 7 17"/>
+  {{- else if eq . "pending"}}<circle cx="12" cy="12" r="8.5"/><path d="M12 7.5V12l3 2"/>
+  {{- else if eq . "warn"}}<path d="M12 4 2.5 20h19z"/><path d="M12 10v4.5M12 17.2h.01"/>
+  {{- end -}}
+</svg>{{end}}
+
+{{define "acc-how"}}
+<ul class="how-list">
+  <li><span class="how-icon">{{template "acc-icon" "bolt"}}</span><p>{{.T "account.how_use"}}</p></li>
+  <li><span class="how-icon">{{template "acc-icon" "coins"}}</span><p>{{.T "account.how_charge"}}</p></li>
+  <li><span class="how-icon">{{template "acc-icon" "clock"}}</span><p>{{.T "account.how_expiry" "n" .Account.ExpiryMonths}}</p></li>
+  <li><span class="how-icon">{{template "acc-icon" "shield"}}</span><p>{{.T "account.how_privacy"}}</p></li>
+</ul>
+{{end}}
+
+{{define "acc-offers"}}
+{{- with .Account}}
+{{- if .Offers}}
+<ul class="offer-grid">
+  {{- range .Offers}}
+  <li class="offer{{if not .Available}} offer-soldout{{end}}">
+    <p class="offer-credits">{{$.T "account.credits" "n" .CreditsText}}</p>
+    <p class="offer-price">{{$.T "price.baht" "n" .Price}}</p>
+    <p class="offer-per">{{$.T "account.per_number" "n" .PerCredit}}</p>
+    {{- if not .Available}}
+    <span class="offer-status">{{$.T "account.soldout"}}</span>
+    {{- else if and $.Account.SignedIn $.Account.AutoTopUp}}
+    <form method="post" action="/account/buy">
+      <input type="hidden" name="package" value="{{.Credits}}">
+      <button class="button button-primary" type="submit">{{$.T "account.pay_qr"}}</button>
+    </form>
+    {{- end}}
+  </li>
+  {{- end}}
+</ul>
+{{- if not .SignedIn}}
+<p class="acc-note">{{$.T "account.signin_to_buy"}}</p>
+{{- else if .AutoTopUp}}
+<p class="acc-note">{{$.T "account.pay_qr_note"}}</p>
+{{- end}}
+{{- else}}
+<p class="acc-empty">{{$.T "account.no_packages"}}</p>
+{{- end}}
+{{- end}}
+{{end}}
+
 {{define "content"}}
 {{- with .Account}}
-<section class="page-head">
-  <div class="container narrow">
-    <h1>{{$.T "account.title"}}</h1>
-    <p class="lead">{{$.T "account.lead"}}</p>
+{{- if .SignedIn}}
+<section class="acc-hero">
+  <div class="container">
+    <div class="acc-head">
+      <h1>{{$.T "account.title"}}</h1>
+      <form method="post" action="/account/logout" class="acc-signout">
+        <button class="button button-ghost" type="submit">{{template "acc-icon" "logout"}}{{$.T "account.signout"}}</button>
+      </form>
+      <p class="lead">{{$.T "account.lead"}}</p>
+    </div>
     {{- if .Notice}}
     <p class="notice notice-{{.NoticeTone}}" role="status">{{.Notice}}</p>
     {{- end}}
-  </div>
-</section>
-
-<section class="section account-section">
-  <div class="container narrow account-stack">
-    {{- if .SignedIn}}
-    <div class="panel balance-panel">
-      <div class="balance-main">
-        <p class="balance-label">{{$.T "account.balance"}}</p>
+    <div class="acc-overview">
+      <div class="balance-panel wallet">
+        <p class="wallet-label">{{template "acc-icon" "wallet"}}{{$.T "account.balance"}}</p>
         <p class="balance-value" data-balance>{{$.T "account.credits" "n" .Credits}}</p>
         {{- if .HasCredits}}
         <p class="balance-checkable" data-checkable>{{$.T "account.checkable" "n" .Checkable}}</p>
         {{- end}}
         {{- if .NextExpiry}}
-        <p class="muted">{{$.T "account.next_expiry" "n" .ExpiringCredits "date" .NextExpiry}}</p>
+        <p class="wallet-note">{{template "acc-icon" "clock"}}<span>{{$.T "account.next_expiry" "n" .ExpiringCredits "date" .NextExpiry}}</span></p>
         {{- end}}
-      </div>
-      <div class="member-code">
-        <span class="balance-label">{{$.T "account.code"}}</span>
-        <code data-member-code>{{.Code}}</code>
-        <span class="muted">{{$.T "account.code_hint"}}</span>
-      </div>
-      {{- with .Warnings}}
-      <ul class="credit-warnings">
-        {{- range .}}
-        <li class="credit-warning" data-warning="{{.Kind}}"><svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><path fill="currentColor" d="M1 21h22L12 2 1 21zm12-3h-2v-2h2v2zm0-4h-2v-4h2v4z"/></svg><span>{{.Text}}</span></li>
-        {{- end}}
-      </ul>
-      {{- end}}
-      <div class="balance-actions">
-        <a class="button button-primary" href="/track/">{{$.T "account.go_track"}}</a>
-        <a class="button button-ghost" href="#topup">{{$.T "account.menu_topup"}}</a>
-      </div>
-    </div>
-    {{- else}}
-    <div class="panel signin-panel">
-      <h2>{{$.T "account.signin_title"}}</h2>
-      <p>{{$.T "account.signin_body"}}</p>
-      <a class="button button-primary button-large" href="/account/login" data-signin>
-        <svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><path d="M21.6 12.2c0-.7-.1-1.4-.2-2H12v3.8h5.4a4.6 4.6 0 0 1-2 3v2.5h3.2c1.9-1.7 3-4.3 3-7.3z" fill="currentColor"/><path d="M12 22c2.7 0 5-.9 6.6-2.4l-3.2-2.5c-.9.6-2 1-3.4 1-2.6 0-4.8-1.8-5.6-4.1H3.1v2.6A10 10 0 0 0 12 22z" fill="currentColor" opacity=".8"/><path d="M6.4 14c-.2-.6-.3-1.3-.3-2s.1-1.4.3-2V7.4H3.1a10 10 0 0 0 0 9.2z" fill="currentColor" opacity=".6"/><path d="M12 6c1.5 0 2.8.5 3.8 1.5l2.9-2.9A10 10 0 0 0 3.1 7.4L6.4 10C7.2 7.7 9.4 6 12 6z" fill="currentColor" opacity=".9"/></svg>
-        {{$.T "account.signin_google"}}
-      </a>
-      <p class="muted small">{{$.T "account.signin_privacy"}}</p>
-    </div>
-    {{- end}}
-
-    <div class="panel">
-      <h2>{{$.T "account.how_title"}}</h2>
-      <ul class="check-list">
-        <li>{{$.T "account.how_use"}}</li>
-        <li>{{$.T "account.how_charge"}}</li>
-        <li>{{$.T "account.how_expiry" "n" .ExpiryMonths}}</li>
-        <li>{{$.T "account.how_privacy"}}</li>
-      </ul>
-    </div>
-
-    <div class="panel" id="topup">
-      <h2>{{$.T "account.topup_title"}}</h2>
-      {{- if .Offers}}
-      <ul class="offer-list">
-        {{- range .Offers}}
-        <li class="offer{{if not .Available}} offer-soldout{{end}}">
-          <div class="offer-main">
-            <strong>{{$.T "account.credits" "n" .CreditsText}}</strong>
-            <span class="offer-price">{{$.T "price.baht" "n" .Price}}</span>
-            <span class="muted small">{{$.T "account.per_number" "n" .PerCredit}}</span>
-          </div>
-          {{- if not .Available}}
-          <span class="offer-status">{{$.T "account.soldout"}}</span>
-          {{- else if and $.Account.SignedIn $.Account.AutoTopUp}}
-          <form method="post" action="/account/buy">
-            <input type="hidden" name="package" value="{{.Credits}}">
-            <button class="button button-primary" type="submit">{{$.T "account.pay_qr"}}</button>
-          </form>
-          {{- end}}
-        </li>
-        {{- end}}
-      </ul>
-      {{- if not .SignedIn}}
-      <p class="muted">{{$.T "account.signin_to_buy"}}</p>
-      {{- else if .AutoTopUp}}
-      <p class="muted small">{{$.T "account.pay_qr_note"}}</p>
-      {{- end}}
-      {{- else}}
-      <p class="muted">{{$.T "account.no_packages"}}</p>
-      {{- end}}
-
-      {{- if and .SignedIn .PromptPay}}
-      <div class="manual-topup">
-        <h3>{{$.T "account.manual_title"}}</h3>
-        <dl class="kv">
-          <dt>{{$.T "account.manual_account"}}</dt><dd><code>{{.PromptPay.Account}}</code></dd>
-          {{- if .PromptPay.Name}}
-          <dt>{{$.T "account.manual_name"}}</dt><dd>{{.PromptPay.Name}}</dd>
-          {{- end}}
-          <dt>{{$.T "account.code"}}</dt><dd><code>{{.Code}}</code></dd>
-        </dl>
-        <ol class="numbered">
-          <li>{{$.T "account.manual_step1"}}</li>
-          <li>{{$.T "account.manual_step2"}}</li>
-          <li>{{$.T "account.manual_step3"}}{{with $.Support}}{{if .Phone}} {{$.T "account.manual_phone" "phone" .Phone}}{{end}}{{end}}</li>
-        </ol>
-      </div>
-      {{- end}}
-    </div>
-
-    {{- if and .SignedIn (or .Transfer .Transfers)}}
-    <div class="panel" id="transfer">
-      <h2>{{$.T "account.transfer_title"}}</h2>
-      {{- with .Transfer}}
-      <p class="muted">{{$.T "account.transfer_body"}}</p>
-      {{- if .Notice}}
-      <p class="notice notice-{{.NoticeTone}}" role="status" data-transfer-notice>{{.Notice}}</p>
-      {{- end}}
-      {{- if .Full}}
-      <p class="notice notice-warn">{{$.T "account.transfer_full" "n" $.Account.MaxPending}}</p>
-      {{- else if .Packages}}
-      <form method="post" action="/account/transfer" class="transfer-form" data-transfer-form>
-        <fieldset class="transfer-packages">
-          <legend>{{$.T "account.transfer_package"}}</legend>
-          {{- range .Packages}}
-          <label class="transfer-package{{if not .Available}} offer-soldout{{end}}"><input type="radio" name="package" value="{{.Credits}}"{{if .Checked}} checked{{end}}{{if not .Available}} disabled{{end}} required> <span>{{.Label}}</span>{{if not .Available}} <span class="offer-status">{{$.T "account.soldout"}}</span>{{end}}</label>
-          {{- end}}
-        </fieldset>
-        <div class="transfer-when">
-          <label>{{$.T "account.transfer_date"}}<input type="date" name="date" value="{{.Date}}" min="{{.MinDate}}" max="{{.MaxDate}}" required></label>
-          <label>{{$.T "account.transfer_time"}}<input type="time" name="time" value="{{.Time}}" required></label>
-        </div>
-        <button class="button button-primary" type="submit">{{$.T "account.transfer_submit"}}</button>
-      </form>
-      {{- else}}
-      <p class="muted">{{$.T "account.no_packages"}}</p>
-      {{- end}}
-      {{- end}}
-      {{- if .Transfers}}
-      <h3>{{$.T "account.transfer_list"}}</h3>
-      <div class="table-wrap">
-        <table class="sample-table transfer-table">
-          <thead><tr><th>{{$.T "account.transfer_col_time"}}</th><th>{{$.T "account.col_credits"}}</th><th>{{$.T "account.transfer_col_amount"}}</th><th>{{$.T "account.col_status"}}</th></tr></thead>
-          <tbody>
-            {{- range .Transfers}}
-            <tr data-transfer-row="{{.Status}}"><td>{{.Time}}</td><td>{{.Credits}}</td><td>{{.Amount}}</td><td><span class="transfer-status transfer-status-{{.Status}}">{{if eq .Status "approved"}}<svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><path fill="currentColor" d="M9 16.17 4.83 12l-1.42 1.41L9 19 21 7l-1.41-1.41z"/></svg>{{else if eq .Status "rejected"}}<svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><path fill="currentColor" d="M19 6.41 17.59 5 12 10.59 6.41 5 5 6.41 10.59 12 5 17.59 6.41 19 12 13.41 17.59 19 19 17.59 13.41 12z"/></svg>{{else}}<svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><path fill="currentColor" d="M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20zm1 10.4 3.5 2.1-.8 1.3L11 13V7h2z"/></svg>{{end}}{{.Label}}</span></td></tr>
-            {{- end}}
-          </tbody>
-        </table>
-      </div>
-      <p class="muted small">{{$.T "account.transfer_help"}}</p>
-      {{- end}}
-    </div>
-    {{- end}}
-
-    {{- if .SignedIn}}
-    <div class="panel">
-      <h2>{{$.T "account.history_title"}}</h2>
-      {{- if .Lots}}
-      <div class="table-wrap">
-        <table class="sample-table">
-          <thead><tr><th>{{$.T "account.col_date"}}</th><th>{{$.T "account.col_credits"}}</th><th>{{$.T "account.col_left"}}</th><th>{{$.T "account.col_expires"}}</th><th>{{$.T "account.col_source"}}</th><th>{{$.T "account.col_status"}}</th></tr></thead>
-          <tbody>
-            {{- range .Lots}}
-            <tr><td>{{.Date}}</td><td>{{.Credits}}</td><td>{{.Remaining}}</td><td>{{.Expires}}</td><td>{{.Source}}{{if .Amount}} · {{.Amount}}{{end}}</td><td>{{.Status}}</td></tr>
-            {{- end}}
-          </tbody>
-        </table>
-      </div>
-      {{- else}}
-      <p class="muted">{{$.T "account.no_lots"}}</p>
-      {{- end}}
-    </div>
-
-    <div class="panel" id="usage">
-      <h2>{{$.T "account.usage_title"}}</h2>
-      {{- with .Chart}}
-      <p class="usage-summary">{{.Summary}}</p>
-      <figure class="usage-chart" data-usage-chart>
-        <svg width="100%" height="100" role="img" aria-label="{{.Label}}">
-          {{- range .Days}}
-          <g class="usage-day" data-usage-day="{{.Day}}" data-used="{{.Used}}"><title>{{.Title}}</title><rect class="usage-hit" x="{{.SlotX}}" y="0" width="{{.SlotW}}" height="100"/>{{if .HasBars}}<rect class="usage-bar" x="{{.BarX}}" y="{{.BarY}}" width="{{.BarW}}" height="{{.BarH}}" rx="3"/>{{end}}</g>
-          {{- end}}
-          <rect class="usage-cover" x="0" y="{{.Base}}" width="100%" height="4"/>
-          <line class="usage-axis" x1="0" x2="100%" y1="{{.Base}}.5" y2="{{.Base}}.5"/>
-        </svg>
-        <figcaption class="usage-axis-labels"><span>{{.From}}</span><span class="usage-readout" data-usage-readout aria-live="polite"></span><span>{{$.T "account.chart_today"}}</span></figcaption>
-      </figure>
-      <details class="usage-details">
-        <summary>{{$.T "account.chart_table"}}</summary>
-        <ul class="usage-list">
-          {{- range $.Account.Usage}}
-          <li><span>{{.Date}}</span><strong>{{$.T "account.used" "n" .Used}}</strong></li>
+        {{- with .Warnings}}
+        <ul class="credit-warnings">
+          {{- range .}}
+          <li class="credit-warning" data-warning="{{.Kind}}">{{template "acc-icon" "warn"}}<span>{{.Text}}</span></li>
           {{- end}}
         </ul>
-      </details>
-      {{- else}}
-      <p class="muted">{{$.T "account.no_usage"}}</p>
-      {{- end}}
+        {{- end}}
+        <div class="balance-actions">
+          <a class="button button-light" href="/track/">{{template "acc-icon" "search"}}{{$.T "account.go_track"}}</a>
+          <a class="button button-glass" href="#topup">{{template "acc-icon" "plus"}}{{$.T "account.menu_topup"}}</a>
+        </div>
+      </div>
+      <div class="member-panel">
+        <div class="member-id">
+          <span class="member-avatar">{{template "acc-icon" "user"}}</span>
+          <div class="member-code">
+            <span class="member-label">{{$.T "account.code"}}</span>
+            <code data-member-code>{{.Code}}</code>
+          </div>
+          <button class="copy-button" type="button" data-copy="{{.Code}}" data-copied="{{$.T "account.copied"}}" hidden>{{template "acc-icon" "copy"}}<span data-copy-label>{{$.T "account.copy"}}</span></button>
+        </div>
+        <p class="member-hint">{{$.T "account.code_hint"}}</p>
+        <dl class="member-stats">
+          <div><dt>{{$.T "account.stat_used"}}</dt><dd data-stat="used">{{$.T "account.credits" "n" .Used}}</dd></div>
+          <div><dt>{{$.T "account.stat_pending"}}</dt><dd data-stat="pending">{{.Pending}}</dd></div>
+        </dl>
+      </div>
     </div>
-
-    <div class="panel account-actions">
-      <form method="post" action="/account/logout">
-        <button class="button button-ghost" type="submit">{{$.T "account.signout"}}</button>
-      </form>
-      <details class="danger-zone">
-        <summary>{{$.T "account.delete_title"}}</summary>
-        <p>{{$.T "account.delete_body"}}</p>
-        <form method="post" action="/account/delete">
-          <label class="confirm-line"><input type="checkbox" name="confirm" value="yes" required> {{$.T "account.delete_confirm"}}</label>
-          <button class="button button-danger" type="submit">{{$.T "account.delete_button"}}</button>
-        </form>
-      </details>
-    </div>
-    {{- end}}
   </div>
 </section>
+
+<section class="section acc-section">
+  <div class="container acc-layout">
+    <div class="acc-main">
+      <div class="acc-card" id="topup">
+        <div class="acc-card-head"><span class="acc-card-icon">{{template "acc-icon" "card"}}</span><h2>{{$.T "account.topup_title"}}</h2></div>
+        {{template "acc-offers" $}}
+        {{- if .PromptPay}}
+        <div class="manual-topup">
+          <h3>{{$.T "account.manual_title"}}</h3>
+          <dl class="pay-to">
+            <div class="pay-field">
+              <dt>{{$.T "account.manual_account"}}</dt>
+              <dd><code>{{.PromptPay.Account}}</code><button class="copy-button copy-small" type="button" data-copy="{{.PromptPay.Account}}" data-copied="{{$.T "account.copied"}}" hidden>{{template "acc-icon" "copy"}}<span data-copy-label>{{$.T "account.copy"}}</span></button></dd>
+            </div>
+            {{- if .PromptPay.Name}}
+            <div class="pay-field"><dt>{{$.T "account.manual_name"}}</dt><dd>{{.PromptPay.Name}}</dd></div>
+            {{- end}}
+            <div class="pay-field"><dt>{{$.T "account.code"}}</dt><dd><code>{{.Code}}</code></dd></div>
+          </dl>
+          <ol class="step-line">
+            <li>{{$.T "account.manual_step1"}}</li>
+            <li>{{$.T "account.manual_step2"}}</li>
+            <li>{{$.T "account.manual_step3"}}{{with $.Support}}{{if .Phone}} {{$.T "account.manual_phone" "phone" .Phone}}{{end}}{{end}}</li>
+          </ol>
+        </div>
+        {{- end}}
+      </div>
+
+      {{- if or .Transfer .Transfers}}
+      <div class="acc-card" id="transfer">
+        <div class="acc-card-head"><span class="acc-card-icon">{{template "acc-icon" "transfer"}}</span><h2>{{$.T "account.transfer_title"}}</h2></div>
+        {{- with .Transfer}}
+        <p class="acc-lead">{{$.T "account.transfer_body"}}</p>
+        {{- if .Notice}}
+        <p class="notice notice-{{.NoticeTone}}" role="status" data-transfer-notice>{{.Notice}}</p>
+        {{- end}}
+        {{- if .Full}}
+        <p class="notice notice-warn">{{$.T "account.transfer_full" "n" $.Account.MaxPending}}</p>
+        {{- else if .Packages}}
+        <form method="post" action="/account/transfer" class="transfer-form" data-transfer-form>
+          <fieldset class="transfer-packages">
+            <legend>{{$.T "account.transfer_package"}}</legend>
+            {{- range .Packages}}
+            <label class="transfer-package{{if not .Available}} offer-soldout{{end}}"><input type="radio" name="package" value="{{.Credits}}"{{if .Checked}} checked{{end}}{{if not .Available}} disabled{{end}} required> <span>{{.Label}}</span>{{if not .Available}} <span class="offer-status">{{$.T "account.soldout"}}</span>{{end}}</label>
+            {{- end}}
+          </fieldset>
+          <div class="transfer-when">
+            <label>{{$.T "account.transfer_date"}}<input type="date" name="date" value="{{.Date}}" min="{{.MinDate}}" max="{{.MaxDate}}" required></label>
+            <label>{{$.T "account.transfer_time"}}<input type="time" name="time" value="{{.Time}}" required></label>
+          </div>
+          <button class="button button-primary" type="submit">{{template "acc-icon" "transfer"}}{{$.T "account.transfer_submit"}}</button>
+        </form>
+        {{- else}}
+        <p class="acc-empty">{{$.T "account.no_packages"}}</p>
+        {{- end}}
+        {{- end}}
+        {{- if .Transfers}}
+        <h3 class="acc-subhead">{{$.T "account.transfer_list"}}</h3>
+        <ul class="activity-list">
+          {{- range .Transfers}}
+          <li class="activity" data-transfer-row="{{.Status}}">
+            <span class="activity-icon tone-{{.Status}}">{{template "acc-icon" "transfer"}}</span>
+            <div class="activity-main">
+              <strong>{{$.T "account.credits" "n" .Credits}} · {{.Amount}}</strong>
+              <span>{{$.T "account.transfer_col_time"}} {{.Time}}</span>
+            </div>
+            <span class="status-pill status-{{.Status}}">{{template "acc-icon" .Status}}{{.Label}}</span>
+          </li>
+          {{- end}}
+        </ul>
+        <p class="acc-note">{{$.T "account.transfer_help"}}</p>
+        {{- end}}
+      </div>
+      {{- end}}
+
+      <div class="acc-card" id="history">
+        <div class="acc-card-head"><span class="acc-card-icon">{{template "acc-icon" "history"}}</span><h2>{{$.T "account.history_title"}}</h2></div>
+        {{- if .Lots}}
+        <ul class="activity-list">
+          {{- range .Lots}}
+          <li class="activity" data-lot="{{.StatusKind}}">
+            <span class="activity-icon source-{{.SourceKind}}">{{if eq .SourceKind "stripe"}}{{template "acc-icon" "qr"}}{{else if eq .SourceKind "transfer"}}{{template "acc-icon" "transfer"}}{{else}}{{template "acc-icon" "staff"}}{{end}}</span>
+            <div class="activity-main">
+              <strong>{{$.T "account.lot_added" "n" .Credits}}</strong>
+              <span>{{.Source}}{{if .Amount}} · {{.Amount}}{{end}} · {{.Date}}</span>
+            </div>
+            <div class="activity-side">
+              <span class="status-pill status-{{.StatusKind}}">{{.Status}}</span>
+              <span class="lot-left">{{$.T "account.col_left"}} {{.Remaining}} · {{$.T "account.col_expires"}} {{.Expires}}</span>
+              {{- if .LeftShare}}
+              <svg class="lot-meter" viewBox="0 0 100 6" preserveAspectRatio="none" aria-hidden="true"><rect class="lot-meter-track" width="100" height="6" rx="3"/><rect class="lot-meter-fill" width="{{.LeftShare}}" height="6" rx="3"/></svg>
+              {{- end}}
+            </div>
+          </li>
+          {{- end}}
+        </ul>
+        {{- else}}
+        <p class="acc-empty">{{$.T "account.no_lots"}}</p>
+        {{- end}}
+      </div>
+    </div>
+
+    <aside class="acc-side">
+      <div class="acc-card" id="usage">
+        <div class="acc-card-head"><span class="acc-card-icon">{{template "acc-icon" "chart"}}</span><h2>{{$.T "account.usage_title"}}</h2></div>
+        {{- with .Chart}}
+        <dl class="usage-figures">
+          <div><dt>{{$.T "account.chart_total"}}</dt><dd>{{$.T "account.credits" "n" .Total}}</dd></div>
+          <div><dt>{{$.T "account.chart_peak"}}</dt><dd>{{$.T "account.credits" "n" .Peak}}</dd></div>
+        </dl>
+        <figure class="usage-chart" data-usage-chart>
+          <svg width="100%" height="{{.Height}}" role="img" aria-label="{{.Label}}">
+            <line class="usage-grid" x1="0" x2="100%" y1="{{.Top}}.5" y2="{{.Top}}.5"/>
+            {{- range .Days}}
+            <g class="usage-day" data-usage-day="{{.Day}}" data-used="{{.Used}}"><title>{{.Title}}</title><rect class="usage-hit" x="{{.SlotX}}" y="0" width="{{.SlotW}}" height="{{$.Account.Chart.Base}}"/>{{if .HasBars}}<rect class="usage-bar" x="{{.BarX}}" y="{{.BarY}}" width="{{.BarW}}" height="{{.BarH}}" rx="3"/>{{end}}</g>
+            {{- end}}
+            <rect class="usage-cover" x="0" y="{{.Base}}" width="100%" height="6"/>
+            <line class="usage-axis" x1="0" x2="100%" y1="{{.Base}}.5" y2="{{.Base}}.5"/>
+          </svg>
+          <figcaption class="usage-axis-labels"><span>{{.From}}</span><span>{{$.T "account.chart_today"}}</span></figcaption>
+        </figure>
+        <p class="usage-readout" data-usage-readout aria-live="polite" data-hint="{{$.T "account.chart_hint"}}">{{$.T "account.chart_hint"}}</p>
+        <details class="usage-details">
+          <summary>{{$.T "account.chart_table"}}</summary>
+          <ul class="usage-list">
+            {{- range $.Account.Usage}}
+            <li><span>{{.Date}}</span><strong>{{$.T "account.used" "n" .Used}}</strong></li>
+            {{- end}}
+          </ul>
+        </details>
+        {{- else}}
+        <p class="acc-empty">{{$.T "account.no_usage"}}</p>
+        {{- end}}
+      </div>
+
+      <div class="acc-card">
+        <div class="acc-card-head"><span class="acc-card-icon">{{template "acc-icon" "info"}}</span><h2>{{$.T "account.how_title"}}</h2></div>
+        {{template "acc-how" $}}
+      </div>
+
+      <div class="acc-card danger-card">
+        <details class="danger-zone">
+          <summary>{{template "acc-icon" "trash"}}{{$.T "account.delete_title"}}</summary>
+          <p>{{$.T "account.delete_body"}}</p>
+          <form method="post" action="/account/delete">
+            <label class="confirm-line"><input type="checkbox" name="confirm" value="yes" required> {{$.T "account.delete_confirm"}}</label>
+            <button class="button button-danger" type="submit">{{$.T "account.delete_button"}}</button>
+          </form>
+        </details>
+      </div>
+    </aside>
+  </div>
+</section>
+{{- else}}
+<section class="acc-hero acc-guest">
+  <div class="container acc-guest-grid">
+    <div class="acc-guest-intro">
+      <h1>{{$.T "account.title"}}</h1>
+      <p class="lead">{{$.T "account.lead"}}</p>
+      {{- if .Notice}}
+      <p class="notice notice-{{.NoticeTone}}" role="status">{{.Notice}}</p>
+      {{- end}}
+      <div class="signin-panel">
+        <h2>{{$.T "account.signin_title"}}</h2>
+        <p>{{$.T "account.signin_body"}}</p>
+        <a class="button button-google" href="/account/login" data-signin>
+          <svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><path fill="#4285F4" d="M23.5 12.3c0-.8-.1-1.6-.2-2.3H12v4.4h6.5a5.6 5.6 0 0 1-2.4 3.6v3h3.9c2.2-2.1 3.5-5.1 3.5-8.7z"/><path fill="#34A853" d="M12 24c3.2 0 6-1.1 8-2.9l-3.9-3c-1.1.7-2.5 1.2-4.1 1.2-3.1 0-5.8-2.1-6.7-5H1.3v3.1A12 12 0 0 0 12 24z"/><path fill="#FBBC05" d="M5.3 14.3a7.2 7.2 0 0 1 0-4.6V6.6H1.3a12 12 0 0 0 0 10.8z"/><path fill="#EA4335" d="M12 4.8c1.8 0 3.3.6 4.6 1.8l3.4-3.4A12 12 0 0 0 1.3 6.6l4 3.1c.9-2.9 3.6-4.9 6.7-4.9z"/></svg>
+          {{$.T "account.signin_google"}}
+        </a>
+        <p class="signin-privacy">{{template "acc-icon" "shield"}}<span>{{$.T "account.signin_privacy"}}</span></p>
+      </div>
+    </div>
+    <div class="acc-card acc-guest-how">
+      <div class="acc-card-head"><span class="acc-card-icon">{{template "acc-icon" "info"}}</span><h2>{{$.T "account.how_title"}}</h2></div>
+      {{template "acc-how" $}}
+    </div>
+  </div>
+</section>
+
+<section class="section acc-section">
+  <div class="container">
+    <div class="acc-card" id="topup">
+      <div class="acc-card-head"><span class="acc-card-icon">{{template "acc-icon" "card"}}</span><h2>{{$.T "account.topup_title"}}</h2></div>
+      {{template "acc-offers" $}}
+    </div>
+  </div>
+</section>
+{{- end}}
 {{- end}}
 {{end}}

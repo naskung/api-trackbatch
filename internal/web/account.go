@@ -34,6 +34,8 @@ type accountView struct {
 	Transfer        *transferForm
 	Transfers       []transferRow
 	MaxPending      string
+	Used            string
+	Pending         string
 }
 
 type accountWarning struct {
@@ -68,13 +70,16 @@ type transferRow struct {
 }
 
 type lotRow struct {
-	Date      string
-	Credits   string
-	Remaining string
-	Expires   string
-	Source    string
-	Amount    string
-	Status    string
+	Date       string
+	Credits    string
+	Remaining  string
+	Expires    string
+	Source     string
+	SourceKind string
+	Amount     string
+	Status     string
+	StatusKind string
+	LeftShare  int
 }
 
 type usageRow struct {
@@ -229,30 +234,42 @@ func (s *Site) accountView(lang string, member storage.Member, signedIn bool, o 
 			status = "expired"
 		}
 		row := lotRow{
-			Date:      FormatDate(lang, lot.CreatedAt.In(loc)),
-			Credits:   groupDigits(int64(lot.Credits)),
-			Remaining: groupDigits(int64(lot.Remaining)),
-			Expires:   FormatDate(lang, lot.ExpiresAt.In(loc)),
-			Source:    s.catalog.Translate(lang, "account.source."+lot.Source),
-			Status:    s.catalog.Translate(lang, "account.status."+status),
+			Date:       FormatDate(lang, lot.CreatedAt.In(loc)),
+			Credits:    groupDigits(int64(lot.Credits)),
+			Remaining:  groupDigits(int64(lot.Remaining)),
+			Expires:    FormatDate(lang, lot.ExpiresAt.In(loc)),
+			Source:     s.catalog.Translate(lang, "account.source."+lot.Source),
+			SourceKind: lot.Source,
+			Status:     s.catalog.Translate(lang, "account.status."+status),
+			StatusKind: status,
+		}
+		if lot.Credits > 0 && status == "active" {
+			row.LeftShare = max(2, min(100, lot.Remaining*100/lot.Credits))
 		}
 		if lot.AmountSatang > 0 {
 			row.Amount = s.catalog.Translate(lang, "price.baht", "n", FormatBaht(lot.AmountSatang))
 		}
 		view.Lots = append(view.Lots, row)
 	}
+	used := 0
 	for _, u := range o.Usage {
+		used += u.Used
 		day, err := time.ParseInLocation(time.DateOnly, u.Day, loc)
 		if err != nil {
 			continue
 		}
 		view.Usage = append(view.Usage, usageRow{Date: FormatDate(lang, day), Used: groupDigits(int64(u.Used))})
 	}
+	view.Used = groupDigits(int64(used))
 	view.Chart = s.usageChart(lang, o.Usage, now.In(loc))
 	if o.TransferOpen {
 		view.Transfer = s.transferForm(lang, o, now.In(loc))
 	}
+	pending := 0
 	for _, t := range o.Transfers {
+		if t.Status == storage.TransferPending {
+			pending++
+		}
 		view.Transfers = append(view.Transfers, transferRow{
 			Time:    FormatDateTime(lang, t.TransferredAt.In(loc)),
 			Credits: groupDigits(int64(t.Credits)),
@@ -261,6 +278,7 @@ func (s *Site) accountView(lang string, member storage.Member, signedIn bool, o 
 			Label:   s.catalog.Translate(lang, "account.transfer_status."+t.Status),
 		})
 	}
+	view.Pending = strconv.Itoa(pending)
 	return view
 }
 

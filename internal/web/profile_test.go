@@ -187,8 +187,10 @@ func TestUsageChartDrawsTheLastThirtyDays(t *testing.T) {
 	}
 	today := time.Now().In(time.FixedZone("ICT", 7*3600)).Format(time.DateOnly)
 	for _, want := range []string{
-		`data-usage-day="` + today + `" data-used="3"`, `class="usage-bar"`, "30 วันล่าสุดใช้ไป 3 เครดิต", "วันนี้", `role="img"`,
-		"ใช้ 3 เครดิต</title>", "data-usage-readout", "ดูตัวเลขรายวัน", "เช็กขนส่งเอกชนได้อีก 97 เลข",
+		`data-usage-day="` + today + `" data-used="3"`, `class="usage-bar"`, "<dt>ใช้ไปทั้งหมด</dt><dd>3 เครดิต</dd>", "<dt>สูงสุดต่อวัน</dt><dd>3 เครดิต</dd>",
+		"วันนี้", `role="img"`, "ใช้ 3 เครดิต</title>", "data-usage-readout", "ดูตัวเลขรายวัน", "เช็กขนส่งเอกชนได้อีก 97 เลข",
+		`<dd data-stat="used">3 เครดิต</dd>`, `<dd data-stat="pending">0</dd>`, `data-copy="` + members.FormatCode(member.Code) + `"`,
+		`data-lot="active"`, "&#43;100 เครดิต", "คงเหลือ 97", `class="lot-meter-fill" width="97"`, "ทีมงานเติมให้",
 	} {
 		if !strings.Contains(page, want) {
 			t.Errorf("usage chart should contain %q", want)

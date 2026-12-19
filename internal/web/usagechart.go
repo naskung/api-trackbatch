@@ -9,9 +9,10 @@ import (
 
 const (
 	chartDays     = 30
-	chartBaseline = 96
-	chartTallest  = 88
-	chartBarShare = 0.64
+	chartHeight   = 132
+	chartBaseline = 126
+	chartTallest  = 108
+	chartBarShare = 0.6
 )
 
 type usageChart struct {
@@ -21,8 +22,9 @@ type usageChart struct {
 	PeakDate string
 	From     string
 	Label    string
-	Summary  string
 	Base     int
+	Top      int
+	Height   int
 }
 
 type usageDay struct {
@@ -65,8 +67,9 @@ func (s *Site) usageChart(lang string, usage []storage.DayUsage, today time.Time
 		PeakDate: FormatDate(lang, peakDay),
 		From:     FormatDate(lang, start),
 		Base:     chartBaseline,
+		Top:      chartBaseline - chartTallest,
+		Height:   chartHeight,
 	}
-	chart.Summary = s.catalog.Translate(lang, "account.chart_summary", "total", chart.Total, "peak", chart.Peak)
 	chart.Label = s.catalog.Translate(lang, "account.chart_label", "days", strconv.Itoa(chartDays), "total", chart.Total, "peak", chart.Peak, "date", chart.PeakDate)
 	for i, day := range days {
 		n := used[day.Format(time.DateOnly)]
