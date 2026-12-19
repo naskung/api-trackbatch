@@ -304,6 +304,56 @@
 - เทสต์: `TestAccountPageInvitesSignInAndListsPacks` ตรวจว่าหน้าแรกมีปุ่มหัวเว็บที่ลงท้ายด้วย "เข้าสู่ระบบ" ปุ่มถูกทำเครื่องหมาย current ในหน้า `/account` และไม่มีปุ่มเมื่อไม่ได้ตั้งค่า Google, `TestSignedInMemberSeesBalanceTopUpAndHistory` ตรวจว่าสมาชิกเห็น "บัญชีของฉัน" ลองแก้เทมเพลตให้แสดง "เข้าสู่ระบบ" ตลอดแล้วเทสต์ล้มจริง วัดในเบราว์เซอร์ 3 ภาษาที่ 320–1280 px ไม่มีจุดล้นจอ และ E2E สมาชิกตรวจปุ่มบนมือถือ
 - ผล: ดู "ผลการทดสอบล่าสุด"
 
+## 29. สคริปต์ deploy ขึ้น VPS Ubuntu (2026-12-18)
+
+- ที่มา: เจ้าของเว็บเช่า VPS Linux (Ubuntu 24.04) และจดโดเมนแล้ว ต้องการเอาเว็บขึ้นจริง
+- ทำ
+  - `deploy/first-setup.sh` + `deploy/setup-server.sh`: ตั้งเครื่องครั้งแรก (apt upgrade, Caddy จาก repo ทางการ, sqlite3, ufw 22/80/443, เวลา Asia/Bangkok, ผู้ใช้ระบบ `trackbatch`, โฟลเดอร์ `/opt/trackbatch` กับ `data` ที่เขียนได้เฉพาะ `trackbatch`, ปิด SSH ด้วยรหัสผ่าน)
+  - `deploy/trackbatch.service`: รันเป็น `trackbatch` แบบ `ProtectSystem=strict` เขียนได้เฉพาะ `/opt/trackbatch/data` รีสตาร์ตเอง
+  - `deploy/Caddyfile`: HTTPS อัตโนมัติ, บีบอัด, HSTS, ส่งต่อไป `127.0.0.1:8080`, `www` เปลี่ยนเส้นทางไปโดเมนหลัก
+  - `deploy/backup.sh` + `trackbatch-backup.{service,timer}`: สำรอง SQLite ด้วย `.backup` ทุกวัน 03:30 เก็บ 30 วัน รันในนาม `trackbatch` เพื่อไม่ให้ไฟล์ `-wal`/`-shm` กลายเป็นของ root
+  - `deploy/deploy.sh`: build Flutter และไบนารี Linux แล้วอัปโหลด ส่ง `.env.production` เป็น `.env` สิทธิ์ 640 รีสตาร์ตและตรวจ `/healthz`
+  - `deploy/pull-backups.sh`: ดึงไฟล์สำรองมาเก็บนอกเครื่อง
+  - `.env.production` (ถูก ignore ด้วย `.env.*`) สร้างจาก `.env.example` ตั้ง `ADDR=127.0.0.1:8080`, `FLUTTER_WEB_DIR=web`, `TRUST_PROXY_HEADERS=true`, `PUBLIC_BASE_URL` เป็นโดเมนจริง ไม่มีคีย์ใด ๆ
+- ไฟล์: `deploy/*`, `README.md`
+- คำสั่งและผล
+  - `bash -n` ทุกสคริปต์: ผ่าน (ไม่มี shellcheck ในเครื่อง)
+  - `GOOS=linux GOARCH=amd64 CGO_ENABLED=0 go build -trimpath` ของ `cmd/server` และ `cmd/admin`: ได้ ELF x86-64 statically linked ขนาด 20 MB และ 12 MB
+  - รันเซิร์ฟเวอร์ในเครื่องด้วยค่าจาก `.env.production` (เปลี่ยนพอร์ตเป็น 8099): `/healthz` 200, `/` 200, `/track/` 200, `/guide` 200, `/account` 404 (ยังไม่ได้ตั้ง Google) log เตือน provider not configured ตามคาด
+  - `git check-ignore -v .env.production`: ตรงกับ `.gitignore:2:.env.*`
+- รันกับเครื่องจริง (Ubuntu 24.04.4, 2 vCPU, 4 GB, ดิสก์ 57 GB)
+  - `deploy/first-setup.sh`: จบด้วย `setup done`, `caddy validate` ขึ้น `Valid configuration`, Caddy v2.11.9, ufw เปิด OpenSSH, 80/tcp, 443/tcp, 443/udp, เวลา `Asia/Bangkok`
+  - ตรวจ SSH หลังตั้ง: `sshd -T` ได้ `passwordauthentication no`, `kbdinteractiveauthentication no`, `permitrootlogin without-password` ลองเข้าด้วยรหัสผ่านได้ `Permission denied (publickey)` เข้าด้วย key ได้ตามปกติ
+  - `deploy/deploy.sh` รอบแรกล้ม: `flutter` ใน PATH เป็น 3.29.0 แต่แอปต้องการ >= 3.35.0 แก้ให้สคริปต์ใช้ `../trackbatch/.fvm/flutter_sdk/bin/flutter` (3.35.4 ตาม `.fvmrc`) ถ้ามี รอบสองผ่าน `local health 200`
+  - บนเครื่อง: `/healthz`, `/`, `/track/`, `/guide`, `/privacy`, `/api/meta`, `/trackbatch-admin/login` ได้ 200, `/account` 404 (ยังไม่ตั้ง Google), `/api/tracking/check` ตอบ `not_configured`, `.env` เป็น `root:trackbatch 640`, ฐานข้อมูลเป็นของ `trackbatch`
+  - `systemctl start trackbatch-backup.service`: ได้ `trackbatch-20261218-1418.db.gz` timer รอบถัดไป 03:30
+  - รีบูตเพื่อใช้ libc6/apparmor/dbus ใหม่: หลังบูต `trackbatch`, `caddy`, `ufw`, timer active และ `/healthz` 200
+  - `curl -H 'Host: track-batch.com' http://IP/` ได้ 308 ไป `https://track-batch.com/`
+- `deploy/deploy.sh root@IP env`: ส่งเฉพาะ `.env.production` แล้วรีสตาร์ต ใช้ตอนใส่คีย์ ทดสอบแล้วได้ `active`, `local health 200`, `.env` ยังเป็น `root:trackbatch 640`
+- ใส่ `THAILANDPOST_API_TOKEN` จริงใน `.env.production` (ไม่บันทึกค่าไว้ที่อื่น) แล้วส่งขึ้นเครื่อง: log ไม่มี `tracking provider not configured` ของ `thailandpost` แล้ว เหลือเฉพาะขนส่งที่ใช้ 17TRACK ลองเช็กเลขทดสอบหนึ่งเลขผ่าน `/api/tracking/check` บนเครื่องได้ `ok: true` พร้อมสถานะจากไปรษณีย์ไทยจริง
+- DNS: เปิดบริการ DNS ฟรีที่แผงโดเมนของผู้รับจดแล้วเพิ่ม A record `@` และ `www` ชี้ไปที่เครื่อง ช่วงแรก nameserver ของผู้รับจดตอบไม่ตรงกัน (ส่วนใหญ่ยังเป็น `127.0.0.1`) เวลา 15:22 Google (8.8.8.8) และ Quad9 ได้ IP ใหม่แล้ว แต่ Cloudflare (1.1.1.1) ยังไม่ได้
+- HTTPS: Caddy ได้ใบรับรอง Let's Encrypt (YE2) ทั้ง `track-batch.com` และ `www.track-batch.com` อายุถึง 18 มี.ค. 2027 (Caddy ต่ออายุเอง) `www` ตอบ 301 ไป `https://track-batch.com/`
+- เปิดเว็บจริงด้วย Chrome headless ผ่าน HTTPS (ชี้ชื่อโดเมนไปที่ IP ของเครื่องด้วย `--host-resolver-rules`): หน้าแรกโหลด แถบคุกกี้ขึ้นและกดยอมรับได้ `/api/tracking/check` จากหน้าเว็บได้ 200 `ok: true`, `/track/` โหลดแอปได้ ไม่มี error ใน console หรือ response
+- สร้างบัญชีเจ้าของบนเครื่องด้วย `cmd/admin` แล้ว (เจ้าของเว็บพิมพ์รหัสผ่านเอง)
+- ปิดลิงก์ชั่วคราว trycloudflare และเซิร์ฟเวอร์ในเครื่อง (8080, เดโม 8095) แล้ว E2E ของ `../trackbatch` กับ build ที่ส่งขึ้นไป: `21/21 scenarios passed`
+- ค้าง: รอ nameserver ของผู้รับจดตอบ IP ใหม่ครบทุกเครื่อง, ตั้งค่า Google sign-in และคีย์ 17TRACK ใน `.env.production`, ตั้งแพ็กเกจและบัญชีรับโอนในหลังบ้าน
+
+## 30. ตรวจ DNS ของ track-batch.com จากไทย (2026-12-18 16:05)
+
+- อาการ: Chrome บน Mac ขึ้น `ERR_SSL_PROTOCOL_ERROR` แต่มือถือเข้าได้
+- ไม่มีการแก้โค้ด ตรวจด้วย `dig` จากเครื่องในไทย:
+  - DNS ของเครื่อง (3BB `115.178.58.10`) และ `1.1.1.1`, `1.0.0.1` ได้ `127.0.0.1` ส่วน `8.8.8.8`, `8.8.4.4`, `9.9.9.9`, `208.67.222.222` ได้ `119.59.113.125`
+  - ถามเซิร์ฟเวอร์ของโดเมนตรง ๆ (`doma168020.{earth,mars,venus,mercury}.orderbox-dns.com` ทั้ง 16 IP) แบบ `+norecurse`: 15 จาก 16 ตอบ `127.0.0.1` สำหรับ `@` และทุกตัวตอบ `127.0.0.1` สำหรับ `www` (TTL 60) ทั้งที่ SOA serial `2026121803` เท่ากันทุกตัว
+  - เชื่อมตรงไปที่ IP จริง (`curl --resolve track-batch.com:443:119.59.113.125`) ได้ 200 เซิร์ฟเวอร์ปกติ
+- สาเหตุ: node ของ orderbox-dns ที่ตอบคนในไทยยังไม่มี record ใหม่ ไม่ใช่ cache ค้าง (TTL 60 วินาที) บน Mac ได้ `127.0.0.1` แล้วไปชน Caddy ของโปรเจกต์อื่นที่ฟัง 443 อยู่บนเครื่อง จึงเป็น SSL error
+- แนะนำเจ้าของเว็บ: ลบและเพิ่ม A record `@`, `www` ใหม่ ถ้ายังไม่หายให้เปิด ticket กับ HostingLotus ให้ resync zone ระหว่างนี้ตั้ง DNS ของ Mac เป็น `8.8.8.8`/`8.8.4.4` ตัวเฝ้า DNS ยังรันอยู่และจะแจ้งเมื่อทุก node ตอบถูก
+- 16:53 หลังเจ้าของเว็บลบและเพิ่ม A record ใหม่: `dig +nsid +norecurse` ทั้ง 16 IP จากไทยไปถึง node เดียวกันคือ `bkk07` (ตอบ `aa`, ทั้ง UDP และ TCP, ปฏิเสธโดเมนอื่น จึงเป็นเซิร์ฟเวอร์ของ orderbox จริง ไม่ใช่ ISP ดักไว้) ยังตอบ `127.0.0.1` และ SOA serial ค้างที่ `2026121803` สรุปว่า node กรุงเทพฯ ของ orderbox-dns ไม่รับ zone ใหม่ ต้องให้ HostingLotus แก้ Mac ของเจ้าของเว็บเปลี่ยน DNS เป็น `8.8.8.8`/`8.8.4.4` แล้ว เข้าเว็บได้
+- เจ้าของเว็บแจ้ง HostingLotus แล้ว (2026-12-18) ได้คำตอบให้รอ 24 ชั่วโมง ถ้าพ้น 2026-12-19 ช่วงเย็นแล้ว node `bkk07` ยังตอบ `127.0.0.1` ให้ตามเรื่องอีกครั้งพร้อมผล `dig +nsid` หรือย้าย DNS ไป Cloudflare
+- ตามที่เจ้าของเว็บขอ คืน DNS ของ Mac (Wi-Fi) เป็นค่าอัตโนมัติด้วย `networksetup -setdnsservers Wi-Fi empty` แล้วล้าง cache (`dscacheutil -flushcache`) Mac กลับไปใช้ DNS ของ 3BB เพื่อดูว่าแก้แล้วหรือยัง
+- 20:38 ตัวเฝ้า DNS (ทุก 5 นาที) จบด้วยผล `DNS fixed at 18 Dec 20:38: bkk07=119.59.113.125 www=119.59.113.125 3BB=119.59.113.125 1.1.1.1=119.59.113.125`
+- 20:39 ตรวจซ้ำ: SOA serial ขึ้นเป็น `2026121807` แล้ว แต่เครื่องใน `bkk07` ยังได้ zone ใหม่ไม่ครบ ถาม 16 IP สองรอบได้ถูก 13 จาก 32 ครั้ง คำตอบถูกมี TTL 28800 คำตอบผิด (`127.0.0.1`) มี TTL 60 ส่วน 3BB `115.178.58.10`, `1.1.1.1`, `8.8.8.8` ตอบ `119.59.113.125` ทั้ง `@` และ `www` Mac (DNS 3BB) ได้ `119.59.113.125` และ `curl https://track-batch.com/` ได้ 200 จาก `119.59.113.125` ถ้าพรุ่งนี้ยังมีคนเข้าไม่ได้ ให้ตรวจ 16 IP อีกครั้ง
+- 2026-12-19 12:29 เจ้าของเว็บยืนยันว่าเข้าเว็บได้แล้ว ตรวจ 16 IP แบบ `+norecurse` ทั้ง `@` และ `www` ได้ `119.59.113.125` ครบ 32 จาก 32 ปิดเรื่อง DNS
+
 ## ผลการทดสอบล่าสุด (2026-12-11)
 
 ```text

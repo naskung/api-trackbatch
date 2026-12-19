@@ -1,0 +1,26 @@
+[Unit]
+Description=trackbatch web server
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+User=trackbatch
+Group=trackbatch
+WorkingDirectory=/opt/trackbatch
+ExecStart=/opt/trackbatch/server
+Restart=always
+RestartSec=3
+NoNewPrivileges=true
+PrivateTmp=true
+PrivateDevices=true
+ProtectSystem=strict
+ProtectHome=true
+ReadWritePaths=/opt/trackbatch/data
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectControlGroups=true
+RestrictSUIDSGID=true
+LockPersonality=true
+
+[Install]
+WantedBy=multi-user.target

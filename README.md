@@ -389,6 +389,18 @@ Remove-Item Env:GOOS, Env:GOARCH
 - โฟลเดอร์ `trackbatch/build/web` แล้วตั้ง `FLUTTER_WEB_DIR` ให้ชี้ไปที่โฟลเดอร์นั้น
 - ไฟล์ `.env` (หรือตั้ง environment ผ่าน service manager)
 
+### VPS Ubuntu ด้วยสคริปต์ใน `deploy/`
+
+ใช้กับ VPS Ubuntu 24.04 ที่เข้าด้วย `root` ผ่าน SSH key ได้แล้ว และชี้ A record ของโดเมนกับ `www` มาที่ IP ของเครื่องแล้ว รันจากเครื่อง Mac หรือ Linux ที่มี Flutter (สคริปต์ใช้ `../trackbatch/.fvm/flutter_sdk` ถ้ามี), Go, ssh และ rsync
+
+1. ครั้งแรกครั้งเดียว: `deploy/first-setup.sh root@IP โดเมน` จะอัปเดตเครื่อง ติดตั้ง Caddy (ขอใบรับรอง HTTPS เอง) sqlite3 และ ufw (เปิด 22, 80, 443) ตั้งเวลา Asia/Bangkok สร้างผู้ใช้ระบบ `trackbatch` ติดตั้ง service `trackbatch` และตัวสำรองฐานข้อมูลรายวัน และปิดการเข้า SSH ด้วยรหัสผ่าน (เหลือแค่ key)
+2. สร้าง `.env.production` ในโฟลเดอร์นี้ (ถูก ignore แล้ว) จาก `.env.example` โดยตั้ง `ADDR=127.0.0.1:8080`, `FLUTTER_WEB_DIR=web`, `TRUST_PROXY_HEADERS=true` (Caddy เขียน `X-Forwarded-For` ทับค่าจากผู้ใช้) และ `PUBLIC_BASE_URL=https://โดเมน` แล้วใส่คีย์จริงเองในไฟล์นี้
+3. ทุกครั้งที่อัปเดตเว็บ: `deploy/deploy.sh root@IP` จะ build แอป Flutter และไบนารี Linux (`server`, `admin`) อัปโหลดไปที่ `/opt/trackbatch` ส่ง `.env.production` ไปเป็น `/opt/trackbatch/.env` (สิทธิ์ 640 อ่านได้เฉพาะ root และ `trackbatch`) แล้วรีสตาร์ตและตรวจ `/healthz` ถ้าแก้แค่ค่าใน `.env.production` (เช่นใส่คีย์ใหม่) ใช้ `deploy/deploy.sh root@IP env` จะส่งเฉพาะไฟล์ค่าตั้งแล้วรีสตาร์ต ไม่ build ใหม่
+4. สร้างบัญชีเจ้าของบนเครื่องจริง พิมพ์รหัสผ่านเองในเทอร์มินัล: `ssh -t root@IP 'cd /opt/trackbatch && runuser -u trackbatch -- ./admin add-user -username ชื่อ -role owner'` ต้องรันในนามผู้ใช้ `trackbatch` เสมอ ไม่อย่างนั้นไฟล์ฐานข้อมูลจะเป็นของ root และ service เปิดไม่ได้
+5. สำรองข้อมูลออกนอกเครื่อง: `deploy/pull-backups.sh root@IP` ดึงไฟล์จาก `/var/backups/trackbatch` (สำรองทุกวัน 03:30 เก็บ 30 วัน) มาไว้ที่ `~/trackbatch-backups` ไฟล์เหล่านี้มีข้อมูลสมาชิกและเครดิต ห้ามใส่ใน repo
+
+บนเครื่อง: ดู log ด้วย `journalctl -u trackbatch -f`, สถานะ `systemctl status trackbatch caddy`, ไฟล์ฐานข้อมูลอยู่ที่ `/opt/trackbatch/data/trackbatch.db`
+
 ข้อแนะนำตอน deploy
 
 - ให้ reverse proxy (เช่น Caddy, nginx หรือ IIS) ทำ HTTPS แล้วส่งต่อไปที่ `ADDR` และตั้ง `TRUST_PROXY_HEADERS=true` เฉพาะเมื่อ proxy เขียน `X-Forwarded-For` ทับค่าจากผู้ใช้

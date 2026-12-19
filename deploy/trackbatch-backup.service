@@ -1,0 +1,8 @@
+[Unit]
+Description=trackbatch database backup
+
+[Service]
+Type=oneshot
+User=trackbatch
+Group=trackbatch
+ExecStart=/opt/trackbatch/backup.sh
