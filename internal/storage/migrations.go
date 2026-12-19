@@ -148,6 +148,26 @@ var migrations = []migration{
 			`CREATE INDEX IF NOT EXISTS idx_chat_messages_thread ON chat_messages (thread_id, id)`,
 		},
 	},
+	{
+		version: 5,
+		name:    "member transfer reports",
+		statements: []string{
+			`CREATE TABLE IF NOT EXISTS transfer_reports (
+				id INTEGER PRIMARY KEY,
+				member_id INTEGER NOT NULL,
+				credits INTEGER NOT NULL,
+				amount_satang INTEGER NOT NULL,
+				transferred_at INTEGER NOT NULL,
+				status TEXT NOT NULL,
+				lot_id INTEGER,
+				admin_id INTEGER,
+				created_at INTEGER NOT NULL,
+				resolved_at INTEGER
+			)`,
+			`CREATE INDEX IF NOT EXISTS idx_transfer_reports_member ON transfer_reports (member_id, created_at)`,
+			`CREATE INDEX IF NOT EXISTS idx_transfer_reports_status ON transfer_reports (status, created_at)`,
+		},
+	},
 }
 
 func (s *Store) Migrate(ctx context.Context) error {

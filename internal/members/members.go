@@ -146,7 +146,10 @@ func (s *Service) DeleteAccount(w http.ResponseWriter, r *http.Request, member s
 func (s *Service) Purge(ctx context.Context) error {
 	now := s.now()
 	keep := now.In(s.options.Location).AddDate(0, 0, -usageRetention).Format(time.DateOnly)
-	return s.store.PurgeMembers(ctx, now, keep)
+	if err := s.store.PurgeMembers(ctx, now, keep); err != nil {
+		return err
+	}
+	return s.store.PurgeTransfers(ctx, now.Add(-transferRetention))
 }
 
 func (s *Service) Available(ctx context.Context, memberID int64) (int, error) {
@@ -181,8 +184,10 @@ type Overview struct {
 	Lots          []storage.CreditLot
 	Usage         []storage.DayUsage
 	LatestPayment *storage.Payment
+	Transfers     []storage.Transfer
 	Offers        []Offer
 	AutoTopUp     bool
+	TransferOpen  bool
 	Settings      sitesettings.Values
 }
 
@@ -196,7 +201,7 @@ func (s *Service) Overview(ctx context.Context, member *storage.Member) (Overvie
 	if err != nil {
 		return Overview{}, err
 	}
-	out := Overview{Settings: settings, AutoTopUp: s.StripeConfigured() && settings.AutoTopUp}
+	out := Overview{Settings: settings, AutoTopUp: s.StripeConfigured() && settings.AutoTopUp, TransferOpen: settings.PromptPayAccount != ""}
 	for _, p := range settings.Packages {
 		out.Offers = append(out.Offers, Offer{Package: p, Available: p.Credits <= forSale})
 	}
@@ -209,8 +214,11 @@ func (s *Service) Overview(ctx context.Context, member *storage.Member) (Overvie
 	if out.Lots, err = s.store.MemberLots(ctx, member.ID, 50); err != nil {
 		return out, err
 	}
-	from := now.In(s.options.Location).AddDate(0, 0, -30).Format(time.DateOnly)
+	from := now.In(s.options.Location).AddDate(0, 0, -29).Format(time.DateOnly)
 	if out.Usage, err = s.store.MemberUsage(ctx, member.ID, from); err != nil {
+		return out, err
+	}
+	if out.Transfers, err = s.store.MemberTransfers(ctx, member.ID, 10); err != nil {
 		return out, err
 	}
 	payment, ok, err := s.store.LatestPayment(ctx, member.ID)

@@ -206,6 +206,7 @@ type pageData struct {
 	Privacy        privacyFacts
 	MembersEnabled bool
 	SignedIn       bool
+	Member         *headerMember
 	Support        *supportView
 	Sponsor        *sponsorSlot
 	ChatEnabled    bool
@@ -323,7 +324,7 @@ func (s *Site) renderWith(w http.ResponseWriter, r *http.Request, name string, s
 	h := w.Header()
 	h.Set("Content-Type", "text/html; charset=utf-8")
 	h.Set("Cache-Control", "no-cache")
-	if data.Account != nil {
+	if data.Account != nil || data.Member != nil {
 		h.Set("Cache-Control", "no-store")
 	}
 	h.Set("Content-Language", data.HTMLLang)
@@ -345,7 +346,10 @@ func (s *Site) decorate(r *http.Request, name string, data *pageData) {
 	ctx := r.Context()
 	data.MembersEnabled = s.options.Members.Enabled()
 	if data.MembersEnabled {
-		_, data.SignedIn = s.options.Members.Current(r)
+		var member storage.Member
+		if member, data.SignedIn = s.options.Members.Current(r); data.SignedIn && name != "appmissing" {
+			data.Member = s.headerMember(ctx, data.Lang, member)
+		}
 	}
 	settings := s.siteSettings(ctx)
 	if settings.SupportPhone != "" || settings.SupportHours != "" {

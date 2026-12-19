@@ -16,6 +16,7 @@ type Config struct {
 	Addr                    string
 	DatabasePath            string
 	FlutterWebDir           string
+	BackupDir               string
 	TrustProxyHeaders       bool
 	MaxRequestBytes         int64
 	MaxItemsPerRequest      int
@@ -89,6 +90,7 @@ func Load(lookup Lookup) (Config, error) {
 		Addr:                    r.str("ADDR", ":8080"),
 		DatabasePath:            r.str("DATABASE_PATH", "data/trackbatch.db"),
 		FlutterWebDir:           r.str("FLUTTER_WEB_DIR", "../trackbatch/build/web"),
+		BackupDir:               r.str("BACKUP_DIR", ""),
 		TrustProxyHeaders:       r.boolean("TRUST_PROXY_HEADERS", false),
 		MaxRequestBytes:         int64(r.integer("MAX_REQUEST_BYTES", 64*1024)),
 		MaxItemsPerRequest:      r.integer("MAX_ITEMS_PER_REQUEST", 50),

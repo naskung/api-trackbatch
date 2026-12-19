@@ -10,11 +10,14 @@ import (
 	"io/fs"
 	"log/slog"
 	"net/http"
+	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"time"
 
 	"github.com/naskung/api-trackbatch/internal/chat"
+	"github.com/naskung/api-trackbatch/internal/hoststats"
 	"github.com/naskung/api-trackbatch/internal/members"
 	"github.com/naskung/api-trackbatch/internal/ratelimit"
 	"github.com/naskung/api-trackbatch/internal/sitesettings"
@@ -40,6 +43,12 @@ type Options struct {
 	GoogleConfigured bool
 	StripeConfigured bool
 	GoogleAdsEnabled bool
+	DatabasePath     string
+	WebDir           string
+	BackupDir        string
+	ProgramPath      string
+	StartedAt        time.Time
+	Host             func() hoststats.Host
 	Location         *time.Location
 	Logger           *slog.Logger
 }
@@ -65,15 +74,18 @@ type section struct {
 
 var sections = []section{
 	{key: "dashboard", path: "/", roles: Roles},
-	{key: "credits", path: "/credits", roles: []string{RoleOwner, RoleAdmin}},
+	{key: "credits", path: "/credits", roles: staffRoles},
 	{key: "chat", path: "/chat", roles: Roles},
 	{key: "ads", path: "/ads", roles: []string{RoleOwner, RoleAdmin}},
+	{key: "server", path: "/server", roles: serverRoles},
 	{key: "settings", path: "/settings", roles: []string{RoleOwner}},
 	{key: "users", path: "/users", roles: []string{RoleOwner}},
 	{key: "password", path: "/password", roles: Roles},
 }
 
-var pageNames = []string{"login", "dashboard", "credits", "chat", "thread", "ads", "settings", "users", "password"}
+var staffRoles = []string{RoleOwner, RoleAdmin}
+
+var pageNames = []string{"login", "dashboard", "credits", "chat", "thread", "ads", "server", "settings", "users", "password"}
 
 func New(options Options) (*Office, error) {
 	if options.Location == nil {
@@ -84,6 +96,16 @@ func New(options Options) (*Office, error) {
 	}
 	if options.ClientKey == nil {
 		options.ClientKey = func(r *http.Request) string { return r.RemoteAddr }
+	}
+	if options.StartedAt.IsZero() {
+		options.StartedAt = time.Now()
+	}
+	if options.ProgramPath == "" {
+		options.ProgramPath, _ = os.Executable()
+	}
+	if options.Host == nil {
+		disk := filepath.Dir(options.DatabasePath)
+		options.Host = func() hoststats.Host { return hoststats.Read(disk, "/proc") }
 	}
 	o := &Office{
 		options:      options,
@@ -150,6 +172,8 @@ func (o *Office) routes(staticRoot fs.FS) {
 	o.mux.Handle("GET "+b+"/credits", o.require(staff, o.credits))
 	post("/credits/grant", staff, o.grantCredits)
 	post("/credits/revoke", staff, o.revokeCredits)
+	post("/credits/transfers/approve", staff, o.resolveTransfer(true))
+	post("/credits/transfers/reject", staff, o.resolveTransfer(false))
 	o.mux.Handle("GET "+b+"/chat", o.require(all, o.chatList))
 	o.mux.Handle("GET "+b+"/chat/{id}", o.require(all, o.chatThread))
 	o.mux.Handle("GET "+b+"/chat/{id}/messages", o.require(all, o.chatPoll))
@@ -160,6 +184,7 @@ func (o *Office) routes(staticRoot fs.FS) {
 	o.mux.Handle("POST "+b+"/ads", protect.Handler(o.require(staff, o.createAd)))
 	post("/ads/{id}/toggle", staff, o.toggleAd)
 	post("/ads/{id}/delete", staff, o.deleteAd)
+	o.mux.Handle("GET "+b+"/server", o.require(serverRoles, o.server))
 	o.mux.Handle("GET "+b+"/settings", o.require(owner, o.settings))
 	post("/settings", owner, o.saveSettings)
 	o.mux.Handle("GET "+b+"/users", o.require(owner, o.users))
@@ -294,6 +319,9 @@ func (o *Office) render(w http.ResponseWriter, r *http.Request, page string, sta
 			if s.key == "chat" {
 				item.Badge = unread
 			}
+			if s.key == "credits" {
+				item.Badge, _ = o.options.Members.CountPendingTransfers(r.Context())
+			}
 			v.Nav = append(v.Nav, item)
 		}
 	}
@@ -321,7 +349,7 @@ var flashKeys = map[string]bool{
 	"unknown_member": true, "soldout": true, "bad_amount": true, "bad_settings": true, "bad_packages": true,
 	"bad_username": true, "bad_role": true, "weak_password": true, "duplicate": true, "last_owner": true, "self": true,
 	"wrong_password": true, "mismatch": true, "bad_ad": true, "bad_image": true, "empty": true, "too_long": true,
-	"unavailable": true,
+	"unavailable": true, "transfer_approved": true, "transfer_rejected": true, "transfer_resolved": true, "unknown_transfer": true,
 }
 
 func (o *Office) redirect(w http.ResponseWriter, r *http.Request, path, kind, key string) {

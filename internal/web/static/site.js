@@ -87,6 +87,65 @@
     });
   }
 
+  var accountMenu = document.querySelector("[data-account-menu]");
+  if (accountMenu) {
+    accountMenu.addEventListener("toggle", function () {
+      if (accountMenu.open && menu) {
+        menu.open = false;
+      }
+    });
+    if (menu) {
+      menu.addEventListener("toggle", function () {
+        if (menu.open) {
+          accountMenu.open = false;
+        }
+      });
+    }
+    document.addEventListener("click", function (event) {
+      if (accountMenu.open && !accountMenu.contains(event.target)) {
+        accountMenu.open = false;
+      }
+    });
+    document.addEventListener("keydown", function (event) {
+      if (event.key === "Escape" && accountMenu.open) {
+        accountMenu.open = false;
+        accountMenu.querySelector("summary").focus();
+      }
+    });
+    accountMenu.querySelectorAll(".account-menu-links a").forEach(function (link) {
+      link.addEventListener("click", function () {
+        accountMenu.open = false;
+      });
+    });
+  }
+
+  var usageChart = document.querySelector("[data-usage-chart]");
+  if (usageChart) {
+    var readout = usageChart.querySelector("[data-usage-readout]");
+    var activeDay = null;
+    var showDay = function (day) {
+      if (activeDay) {
+        activeDay.classList.remove("is-active");
+      }
+      activeDay = day;
+      if (day) {
+        day.classList.add("is-active");
+      }
+      if (readout) {
+        readout.textContent = day ? day.querySelector("title").textContent : "";
+      }
+    };
+    usageChart.addEventListener("pointerover", function (event) {
+      var day = event.target.closest("[data-usage-day]");
+      if (day) {
+        showDay(day);
+      }
+    });
+    usageChart.addEventListener("pointerleave", function () {
+      showDay(null);
+    });
+  }
+
   var presence = document.querySelector("[data-presence]");
   if (presence && window.fetch) {
     var numbers = new Intl.NumberFormat(document.documentElement.lang || undefined);

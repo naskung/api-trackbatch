@@ -6,8 +6,11 @@ import (
 	"net/http"
 	"strconv"
 	"strings"
+	"time"
 
+	"github.com/naskung/api-trackbatch/internal/members"
 	"github.com/naskung/api-trackbatch/internal/sitesettings"
+	"github.com/naskung/api-trackbatch/internal/storage"
 )
 
 const (
@@ -20,10 +23,21 @@ type AppSite struct {
 	AdsEnabled     bool         `json:"adsEnabled"`
 	MembersEnabled bool         `json:"membersEnabled"`
 	SignedIn       bool         `json:"signedIn"`
+	Member         *AppMember   `json:"member,omitempty"`
 	Support        *AppSupport  `json:"support,omitempty"`
 	Chat           *AppChat     `json:"chat,omitempty"`
 	Sponsor        *AppSponsor  `json:"sponsor,omitempty"`
 	GoogleAd       *AppGoogleAd `json:"googleAd,omitempty"`
+}
+
+type AppMember struct {
+	Credits          int    `json:"credits"`
+	LowCredits       int    `json:"lowCredits"`
+	ExpiringCredits  int    `json:"expiringCredits"`
+	ExpiresOn        string `json:"expiresOn,omitempty"`
+	ExpiringSoon     bool   `json:"expiringSoon"`
+	PendingTransfers int    `json:"pendingTransfers"`
+	TransferOpen     bool   `json:"transferOpen"`
 }
 
 type AppSupport struct {
@@ -94,7 +108,10 @@ func (s *Site) AppInfo(r *http.Request) AppSite {
 	ctx := r.Context()
 	info := AppSite{AdsEnabled: s.options.Ads.Enabled, MembersEnabled: s.options.Members.Enabled()}
 	if info.MembersEnabled {
-		_, info.SignedIn = s.options.Members.Current(r)
+		var member storage.Member
+		if member, info.SignedIn = s.options.Members.Current(r); info.SignedIn {
+			info.Member = s.appMember(ctx, member)
+		}
 	}
 	settings := s.siteSettings(ctx)
 	if settings.SupportPhone != "" || settings.SupportHours != "" {
@@ -117,4 +134,23 @@ func (s *Site) AppInfo(r *http.Request) AppSite {
 	}
 	info.GoogleAd = s.appGoogleAd(r)
 	return info
+}
+
+func (s *Site) appMember(ctx context.Context, member storage.Member) *AppMember {
+	m := s.options.Members
+	summary, err := m.Summary(ctx, member.ID)
+	if err != nil {
+		s.logger.Error("read member summary failed", "error", err)
+		return nil
+	}
+	b := summary.Balance
+	out := &AppMember{
+		Credits: b.Credits, LowCredits: members.LowCredits, ExpiringCredits: b.ExpiringCredits,
+		PendingTransfers: summary.PendingTransfers, TransferOpen: summary.TransferOpen,
+	}
+	if !b.NextExpiry.IsZero() {
+		out.ExpiresOn = b.NextExpiry.In(s.options.Location).Format(time.DateOnly)
+		out.ExpiringSoon = b.ExpiringCredits > 0 && b.NextExpiry.Sub(m.Now()) <= members.ExpiringSoon
+	}
+	return out
 }

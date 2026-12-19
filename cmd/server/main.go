@@ -44,6 +44,7 @@ func main() {
 }
 
 func run(logger *slog.Logger) error {
+	started := time.Now()
 	if err := config.LoadDotEnv(".env"); err != nil {
 		return fmt.Errorf("load .env: %w", err)
 	}
@@ -150,6 +151,10 @@ func run(logger *slog.Logger) error {
 		GoogleConfigured: accounts.Enabled(),
 		StripeConfigured: accounts.StripeConfigured(),
 		GoogleAdsEnabled: cfg.Ads.Enabled,
+		DatabasePath:     cfg.DatabasePath,
+		WebDir:           cfg.FlutterWebDir,
+		BackupDir:        cfg.BackupDir,
+		StartedAt:        started,
 		Location:         bangkok,
 		Logger:           logger,
 	})

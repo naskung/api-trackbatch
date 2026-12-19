@@ -133,6 +133,7 @@ func (s *Store) DeleteMember(ctx context.Context, memberID int64, now time.Time)
 		{`DELETE FROM member_sessions WHERE member_id = ?`, []any{memberID}},
 		{`DELETE FROM credit_usage WHERE member_id = ?`, []any{memberID}},
 		{`DELETE FROM chat_threads WHERE member_id = ?`, []any{memberID}},
+		{`DELETE FROM transfer_reports WHERE member_id = ?`, []any{memberID}},
 		{`UPDATE credit_lots SET remaining = 0 WHERE member_id = ?`, []any{memberID}},
 		{`UPDATE payments SET status = ?, updated_at = ? WHERE member_id = ? AND status = ?`, []any{PaymentExpired, now.Unix(), memberID, PaymentPending}},
 		{`DELETE FROM members WHERE id = ?`, []any{memberID}},

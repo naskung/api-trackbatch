@@ -20,7 +20,7 @@ func TestLoadDefaults(t *testing.T) {
 	if err != nil {
 		t.Fatalf("load: %v", err)
 	}
-	if cfg.Addr != ":8080" || cfg.MaxItemsPerRequest != 50 || cfg.CacheTTL != 30*time.Minute {
+	if cfg.Addr != ":8080" || cfg.MaxItemsPerRequest != 50 || cfg.CacheTTL != 30*time.Minute || cfg.BackupDir != "" {
 		t.Fatalf("unexpected defaults: %+v", cfg)
 	}
 	if cfg.Providers.OthersProvider != ProviderSeventeenTrack || cfg.Providers.ThailandPostProvider != ProviderThailandPost {
@@ -31,6 +31,13 @@ func TestLoadDefaults(t *testing.T) {
 	}
 	if cfg.MeteredMonthlyLimit != 200 || cfg.MeteredClientDailyLimit != 20 {
 		t.Fatalf("metered limits = %d/month, %d/client/day", cfg.MeteredMonthlyLimit, cfg.MeteredClientDailyLimit)
+	}
+}
+
+func TestBackupDirIsReadForTheBackOffice(t *testing.T) {
+	cfg, err := Load(lookupFrom(map[string]string{"BACKUP_DIR": " /var/backups/trackbatch "}))
+	if err != nil || cfg.BackupDir != "/var/backups/trackbatch" {
+		t.Fatalf("backup dir = %q, %v", cfg.BackupDir, err)
 	}
 }
 

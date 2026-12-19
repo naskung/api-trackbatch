@@ -3,11 +3,17 @@
 {{- with .Data}}
 <div class="stats">
   <a class="stat" href="{{$.Base}}/chat"><span>{{$.T "admin.dash.unread"}}</span><strong>{{$.Num .Unread}}</strong></a>
+  {{- if .ShowTransfers}}
+  <a class="stat" href="{{$.Base}}/credits#transfers" data-transfer-tile><span>{{$.T "admin.dash.transfers"}}</span><strong>{{$.Num .Transfers}}</strong></a>
+  {{- end}}
   <div class="stat"><span>{{$.T "admin.dash.outstanding"}}</span><strong>{{$.Num .Totals.Outstanding}}</strong></div>
   <div class="stat"><span>{{$.T "admin.dash.used_month"}}</span><strong>{{$.Num .Totals.UsedInPeriod}}</strong></div>
   <div class="stat"><span>{{$.T "admin.dash.for_sale"}}</span><strong>{{$.Num .Totals.ForSale}}</strong><small>{{$.T "admin.dash.pool_of" "sold" ($.Num .Totals.Sold) "pool" ($.Num .Totals.Pool)}}</small></div>
   <div class="stat"><span>{{$.T "admin.dash.revenue"}}</span><strong>{{$.Baht .Totals.RevenueSatang}}</strong></div>
   <div class="stat"><span>{{$.T "admin.dash.pending"}}</span><strong>{{$.Num .Totals.PendingCredits}}</strong></div>
+  {{- with .Server}}
+  <a class="stat" href="{{$.Base}}/server" data-server-tile><span>{{$.T "admin.nav.server"}}</span><strong><span class="level level-{{.Level}}">{{$.T (printf "admin.server.level_%s" .Level)}}</span></strong><small>{{$.T "admin.dash.server_detail" "disk" .Disk.Label "memory" .Memory.Label}}</small></a>
+  {{- end}}
 </div>
 <section class="card">
   <h2>{{$.T "admin.dash.setup"}}</h2>

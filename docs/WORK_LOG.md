@@ -354,6 +354,63 @@
 - 20:39 ตรวจซ้ำ: SOA serial ขึ้นเป็น `2026121807` แล้ว แต่เครื่องใน `bkk07` ยังได้ zone ใหม่ไม่ครบ ถาม 16 IP สองรอบได้ถูก 13 จาก 32 ครั้ง คำตอบถูกมี TTL 28800 คำตอบผิด (`127.0.0.1`) มี TTL 60 ส่วน 3BB `115.178.58.10`, `1.1.1.1`, `8.8.8.8` ตอบ `119.59.113.125` ทั้ง `@` และ `www` Mac (DNS 3BB) ได้ `119.59.113.125` และ `curl https://track-batch.com/` ได้ 200 จาก `119.59.113.125` ถ้าพรุ่งนี้ยังมีคนเข้าไม่ได้ ให้ตรวจ 16 IP อีกครั้ง
 - 2026-12-19 12:29 เจ้าของเว็บยืนยันว่าเข้าเว็บได้แล้ว ตรวจ 16 IP แบบ `+norecurse` ทั้ง `@` และ `www` ได้ `119.59.113.125` ครบ 32 จาก 32 ปิดเรื่อง DNS
 
+## 31. หน้า "เซิร์ฟเวอร์" ในหลังบ้าน (2026-12-19)
+
+- ที่มา: เจ้าของเว็บอยากดูว่าเซิร์ฟเวอร์ใช้พื้นที่ไปเท่าไหร่แบบมีหน้าจอ ไม่ต้องพิมพ์ `df -h` (เช็กด้วย ssh ก่อนทำ: ดิสก์ 5.4G จาก 57G (10%), แรมใช้ 535Mi จาก 3.8Gi, `/opt/trackbatch` 77M, ฐานข้อมูลราว 0.5 MB, ไฟล์สำรอง 2 ไฟล์ ไฟล์ละราว 4 KB)
+- ทำ
+  - `internal/hoststats` (ใหม่): `Disk` ใช้ `syscall.Statfs` (build tag `linux || darwin` ระบบอื่นตอบ `errors.ErrUnsupported`), `ParseMeminfo` (ใช้ `MemAvailable`), `ParseLoadavg`, `ParseUptime`, `Read(diskPath, procDir)`, `DirSize`, `FilesSize`, `Backups` (เฉพาะ `trackbatch-*.db.gz` ใหม่สุดก่อน)
+  - `internal/config`: `BACKUP_DIR` (ค่าเริ่มต้นว่าง) + เทสต์ `TestBackupDirIsReadForTheBackOffice` และค่าเริ่มต้นใน `TestLoadDefaults`
+  - `internal/backoffice`: `Options` เพิ่ม `DatabasePath`, `WebDir`, `BackupDir`, `ProgramPath`, `StartedAt`, `Host` เมนูและ route `GET /server` (owner, admin) `server.go` คำนวณระดับ ปกติ/ควรดู (80%)/ต้องรีบแก้ (90%)/ไม่มีข้อมูล ไฟล์สำรองควรดูเมื่อเกิน 36 ชั่วโมง ไม่มีไฟล์ หรืออ่านโฟลเดอร์ไม่ได้ `templates/server.html`: แถบสถานะรวม, การ์ดตัวเลข 5 ใบ (ดิสก์ว่าง แรมว่าง เครื่องเปิดมา เว็บทำงานต่อเนื่อง สำรองล่าสุด), มิเตอร์ดิสก์ แรม CPU, แถบเรียงขนาดพื้นที่ที่เว็บใช้, ตารางไฟล์สำรอง 7 ไฟล์ล่าสุด รีเฟรชเองทุก 60 วินาที หน้าภาพรวมของ owner/admin มีการ์ด "เซิร์ฟเวอร์" ลิงก์ไปหน้านี้
+  - มิเตอร์และแถบเป็น SVG ตั้งความกว้างด้วย attribute เพราะ CSP หลังบ้านห้าม `style=` ระดับมีทั้งสี ไอคอน และคำ สีผ่าน `validate_palette.js` (`#12805a,#c27c00,#c0281c`: contrast ≥ 3:1, CVD ΔE 8.9) สีเขียวแบรนด์เดิม `#0f6e5b` ไม่ผ่าน chroma floor จึงใช้ `#12805a` กับมิเตอร์
+  - `cmd/server`: ส่งเวลาเริ่ม, `DATABASE_PATH`, `FLUTTER_WEB_DIR`, `BACKUP_DIR` ให้หลังบ้าน
+  - ข้อความ `admin.nav.server`, `admin.dash.server_detail`, `admin.server.*` ครบ 3 ภาษา
+  - `.env.example` เพิ่ม `BACKUP_DIR=` และ `.env.production` (ไม่อยู่ใน git) เพิ่ม `BACKUP_DIR=/var/backups/trackbatch`
+- ไฟล์: `internal/hoststats/*`, `internal/config/config.go`, `config_test.go`, `internal/backoffice/backoffice.go`, `handlers.go`, `server.go`, `backoffice_test.go`, `templates/server.html`, `templates/dashboard.html`, `static/admin.css`, `internal/web/locales/*.json`, `cmd/server/main.go`, `.env.example`, `README.md`, `docs/ARCHITECTURE.md`, `../trackbatch/e2e/run.mjs`
+- เทสต์: `TestStaffSeeServerStatus` (ปกติ, ดิสก์ 82% + แรม 92.5% + สำรองเก่า 50 ชั่วโมง เป็น "ต้องรีบแก้", ไม่มีไฟล์สำรองเป็น "ควรดู", ไม่ได้ตั้ง `BACKUP_DIR` และไม่มีข้อมูลเครื่องเป็น "ไม่มีข้อมูล", การ์ดในหน้าภาพรวม, support ไม่เห็น, ไม่มี `style=`) และเพิ่ม `/server` ใน `TestSignedOutVisitorsOnlySeeTheLoginPage`, `TestRolesLimitWhatStaffCanOpen` ลองให้ทุกสิทธิ์เปิดหน้าได้แล้วเทสต์ล้มจริง (`GET /server = 200, want 403`, `support must not see the server status`) เทสต์ `hoststats` ครอบการอ่าน `/proc`, ขนาดไฟล์ และลำดับไฟล์สำรอง
+- ตรวจหน้าตาด้วย Chrome (puppeteer-core) ที่ 1280 px และ 390/360 px ทั้ง th, en, zh-Hans ไม่มีจุดล้นจอ (`scrollWidth - clientWidth = 0`)
+- ผล
+  - `gofmt -l .` ไม่มีไฟล์, `go vet ./...` ผ่าน, `GOOS=linux go vet ./internal/hoststats/` และ `GOOS=windows go vet ./internal/hoststats/` ผ่าน
+  - `go test ./...` ผ่านทุกแพ็กเกจ
+  - E2E (`cd ../trackbatch/e2e && node run.mjs`): 21/21 scenarios passed (ข้าม real bill)
+- ยังไม่ได้ deploy รอคำสั่ง "อัปขึ้นเว็บจริง" (จะขึ้นพร้อมตัวแก้รูป J&T ของ `../trackbatch` WORK_LOG ข้อ 32)
+
+## 32. โปรไฟล์สมาชิก: การ์ดเครดิต แจ้งโอน กราฟการใช้ 30 วัน และเมนูบัญชีบนหัวเว็บ (2026-12-19)
+
+- ที่มา: เจ้าของเว็บตกลงข้อ 1–3 (การ์ดเครดิตพร้อมคำเตือน, ฟอร์มแจ้งโอนพร้อมสถานะและให้แอดมินกดยืนยัน, กราฟการใช้ 30 วัน) และให้ทำทั้งหน้า `/account` และ dropdown บนหัวเว็บ (หน้าเว็บ Go และแอป `/track/`)
+- ทำ
+  - ฐานข้อมูล: migration 5 ตาราง `transfer_reports` (สมาชิก แพ็ก ยอดเงิน เวลาที่โอน สถานะ ก้อนเครดิต แอดมิน) ไม่มีชื่อผู้โอน เลขบัญชี หรือสลิป `internal/storage/transfers.go` (`CreateTransfer` นับรายการรอตรวจในทรานแซกชันเดียว, `ApproveTransfer` ตรวจสถานะ ตรวจโควตา เพิ่มก้อนเครดิต และปิดรายงานในทรานแซกชันเดียว, `RejectTransfer`, `PurgeTransfers`) และ `DeleteMember` ลบรายการแจ้งโอนด้วย
+  - `internal/members/transfers.go`: `ReportTransfer` (ต้องมีบัญชีรับโอน แพ็กตรงกับที่ขาย ยอดเงินมาจากราคาแพ็ก เวลาใน 7 วันและไม่เกินตอนนี้ 10 นาที ไม่เกินเครดิตที่ขายได้ รอตรวจได้ 3 รายการ), `ApproveTransfer` (ก้อนเครดิต `source = transfer` อายุตามตั้งค่า), `RejectTransfer`, `Summary` และค่าคงที่ `LowCredits` 20, `ExpiringSoon` 14 วัน `Overview` เพิ่มรายการแจ้งโอนและอ่านการใช้ 30 วัน (วันนี้ถึง 29 วันก่อน) `Purge` ลบรายงานที่ตรวจแล้วเกิน 400 วัน
+  - หน้า `/account`: การ์ดเครดิตตัวใหญ่ "เช็กขนส่งเอกชนได้อีก N เลข" คำเตือนเครดิตหมด/เหลือ ≤ 20/หมดอายุใน 14 วัน (คำเตือนหมดอายุแทนบรรทัดวันหมดอายุเดิม) ปุ่มไปหน้าเช็กและเติมเครดิต ส่วน "แจ้งโอนเงิน" (`#transfer`, `POST /account/transfer`) รายการแจ้งโอนพร้อมไอคอนและคำสถานะ ขั้นตอนโอนเองชี้มาที่ฟอร์ม และกราฟแท่ง SVG 30 วัน (`usagechart.go`) มี `<title>` ต่อวัน กล่องรับเมาส์เต็มช่อง ตัวอ่านค่าเมื่อชี้ และรายการตัวเลขรายวันใน `<details>`
+  - หัวเว็บ: สมาชิกที่เข้าสู่ระบบได้ `details.account-menu` (ป้ายเครดิต แผงเครดิต คำเตือนข้อแรก จำนวนรอตรวจ ลิงก์ บัญชีของฉัน/เติมเครดิต/แจ้งโอนเงิน และปุ่มออกจากระบบ) `decorate` อ่าน `members.Service.Summary` หน้าเหล่านี้ส่ง `no-store` `site.js` ปิดเมนูเมื่อกดข้างนอก กด Escape หรือเปิดเมนูภาษา ผู้ที่ยังไม่เข้าสู่ระบบยังเห็นลิงก์ "เข้าสู่ระบบ" แบบเดิม
+  - `/api/meta` บล็อก `site.member` (`credits`, `lowCredits`, `expiringCredits`, `expiresOn`, `expiringSoon`, `pendingTransfers`, `transferOpen`) ให้แอปวาดเมนูเดียวกัน
+  - หลังบ้าน: ส่วน "แจ้งโอนรอตรวจ" บนหน้าเครดิตลูกค้า (`POST /credits/transfers/approve|reject` สิทธิ์ owner, admin มี `data-confirm` บอกยอด เครดิต และรหัสสมาชิก) ตัวเลขบนเมนู "เครดิตลูกค้า" (`data-badge`) และการ์ด "แจ้งโอนรอตรวจ" ในหน้าภาพรวมเฉพาะสิทธิ์ที่เปิดหน้าเครดิตได้ flash ใหม่ 4 คีย์
+  - ข้อความใหม่ 3 ภาษา (`account.checkable`, `account.warn_*`, `account.menu_*`, `account.transfer_*`, `account.chart_*`, `account.notice.transfer_*`, `account.source.transfer`, `admin.transfers.*` ฯลฯ) แก้ `account.manual_step2/3` และ `privacy.members.body` ทั้งสามภาษาให้บอกว่าเก็บอะไรจากการแจ้งโอนและลบเมื่อไร
+- แก้บั๊กเดิมที่เจอระหว่างทำ: `.account-stack` เป็น grid คอลัมน์ `auto` ตารางประวัติจึงดันการ์ดทุกใบให้กว้างเกินจอมือถือเมื่อมีประวัติการเติม เปลี่ยนเป็น `minmax(0, 1fr)` และเพิ่ม E2E ตรวจว่าไม่ล้นจอ
+- ไฟล์: `internal/storage/migrations.go`, `transfers.go`, `transfers_test.go`, `members.go`, `internal/members/transfers.go`, `transfers_test.go`, `members.go`, `internal/web/account.go`, `usagechart.go`, `appinfo.go`, `site.go`, `profile_test.go`, `members_test.go`, `templates/account.html`, `templates/layout.html`, `static/site.css`, `static/site.js`, `locales/*.json`, `internal/backoffice/backoffice.go`, `handlers.go`, `transfers_test.go`, `templates/credits.html`, `templates/dashboard.html`, `templates/layout.html`, `static/admin.css`, `README.md`, `docs/ARCHITECTURE.md`, `../trackbatch/e2e/run.mjs`
+- เทสต์ใหม่: `TestTransferReportsWaitForStaffAndCreditOnce` (storage), `TestTransferReportsAreCheckedThenCreditedByStaff` (members), `TestHeaderMenuShowsBalanceWarningsAndShortcuts`, `TestMembersReportTransfersAndSeeTheirStatus` (รวม POST ข้ามเว็บได้ 403), `TestUsageChartDrawsTheLastThirtyDays` (30 วัน แท่งเฉพาะวันที่ใช้ ไม่มี `style=`), `TestAppGetsTheMemberSummaryForItsHeaderMenu` (ไม่มีรหัสสมาชิก อีเมล ชื่อ), `TestStaffReviewTransferReports` (support กดไม่ได้ 403, กดซ้ำได้ `transfer_resolved`) และแก้ `TestSignedInMemberSeesBalanceTopUpAndHistory` ให้ตรวจเมนูแทนลิงก์
+- ปัญหาที่เจอ: เทสต์คำเตือนหมดอายุรอบแรกเลื่อนนาฬิกาไปเกือบปี session 30 วันหมดอายุ หน้าเลยไม่เข้าสู่ระบบ เปลี่ยนเป็นเติมเครดิตด้วยนาฬิกาย้อนหลังแทน
+- ผล
+  - `gofmt -l .` ไม่มีไฟล์, `go vet ./...` ผ่าน
+  - `go test ./...` ผ่านทุกแพ็กเกจ
+  - E2E (`cd ../trackbatch/e2e && node run.mjs`): 21/21 scenarios passed (SKIP real bill)
+  - ดูภาพแล้ว: `account-menu-mobile.png`, `account-transfer-mobile.png`, `account-usage-desktop.png`, `account-desktop.png`, `backoffice-transfers.png`, `track-account-menu-mobile.png`
+- ยังไม่ได้ deploy รอคำสั่ง "อัปขึ้นเว็บจริง"
+
+## 33. ขึ้นเว็บจริง: แก้รูป J&T, หน้าสถานะเซิร์ฟเวอร์, เลือกขนส่ง และโปรไฟล์สมาชิก (2026-12-19)
+
+- ที่มา: เจ้าของเว็บสั่งให้เอาขึ้นเว็บจริงหนึ่งรอบ หลัง Go test, Flutter test และ E2E 21/21 ผ่าน
+- ขึ้นพร้อมกัน: ข้อ 31–32 ของไฟล์นี้ และข้อ 32–35 ของ `../trackbatch/docs/WORK_LOG.md` รวม `.env.production` ที่มี Google OAuth (สมาชิกเปิดใช้)
+- ขั้นตอนและผล
+  - ตรวจชื่อตัวแปรใน `.env.production` (ไม่ดูค่า): `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, `PUBLIC_BASE_URL` มีค่า, Stripe ว่าง
+  - `systemctl start trackbatch-backup.service` ก่อน deploy: ได้ `trackbatch-20261219-1446.db.gz` (ตอนนั้น `schema_migrations` = 4)
+  - `deploy/deploy.sh root@119.59.113.125`: `✓ Built build/web`, `active`, `local health 200`
+  - หลัง deploy: `schema_migrations` = 5, ตาราง `transfer_reports` มีแล้ว (0 แถว), `journalctl -p warning` ใน 3 นาทีแรกไม่มีรายการ, log ของแอปมี `level=WARN msg="tracking provider not configured"` ของ 17track (เดิม ยังไม่ใส่คีย์) และ `members enabled payments=false`
+  - จากภายนอก `https://track-batch.com`: `/healthz`, `/`, `/account`, `/track/`, `/api/meta`, `/privacy` ได้ 200 ทั้งหมด, `/api/meta` ได้ `membersEnabled: true`, `/privacy` มีข้อความเรื่องแจ้งโอน, `/account` ส่ง `cache-control: no-store`
+- ค้าง
+  - บนเว็บจริงยังไม่ได้ตั้งบัญชีพร้อมเพย์ในหลังบ้าน (`app_settings` ไม่มี `promptpay_account`) ส่วนโอนเองและฟอร์มแจ้งโอนจึงยังไม่แสดง
+  - เจ้าของเว็บยังต้องเปลี่ยน Google client secret ตัวที่หลุดในภาพหน้าจอ แล้วส่งใหม่ด้วย `deploy/deploy.sh root@119.59.113.125 env`
+  - ยังไม่ได้ลองเข้าสู่ระบบด้วย Google บนเว็บจริง (ต้องใช้บัญชี Google ของคน)
+
 ## ผลการทดสอบล่าสุด (2026-12-11)
 
 ```text

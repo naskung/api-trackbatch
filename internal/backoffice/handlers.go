@@ -7,6 +7,7 @@ import (
 	"math"
 	"net/http"
 	"net/url"
+	"slices"
 	"strconv"
 	"strings"
 	"unicode/utf8"
@@ -45,6 +46,9 @@ type dashboardData struct {
 	StripeConfigured bool
 	GoogleAdsEnabled bool
 	SponsorAds       int
+	Transfers        int
+	ShowTransfers    bool
+	Server           *serverData
 }
 
 func (o *Office) dashboard(w http.ResponseWriter, r *http.Request) {
@@ -63,16 +67,27 @@ func (o *Office) dashboard(w http.ResponseWriter, r *http.Request) {
 	if ads, err := o.store.SponsorAds(ctx, true); err == nil {
 		data.SponsorAds = len(ads)
 	}
+	if user := userFrom(ctx); user != nil && slices.Contains(staffRoles, user.Role) {
+		data.ShowTransfers = true
+		if data.Transfers, err = o.options.Members.CountPendingTransfers(ctx); err != nil {
+			o.logger.Error("count transfer reports failed", "error", err)
+		}
+	}
+	if user := userFrom(ctx); user != nil && slices.Contains(serverRoles, user.Role) {
+		status := o.serverStatus()
+		data.Server = &status
+	}
 	o.render(w, r, "dashboard", http.StatusOK, data)
 }
 
 type creditsData struct {
-	Totals   members.Totals
-	Packages []sitesettings.Package
-	Query    string
-	Detail   *members.MemberDetail
-	NotFound bool
-	Recent   []storage.CreditLot
+	Totals    members.Totals
+	Packages  []sitesettings.Package
+	Query     string
+	Detail    *members.MemberDetail
+	NotFound  bool
+	Recent    []storage.CreditLot
+	Transfers []storage.Transfer
 }
 
 func (o *Office) credits(w http.ResponseWriter, r *http.Request) {
@@ -97,7 +112,45 @@ func (o *Office) credits(w http.ResponseWriter, r *http.Request) {
 	if data.Recent, err = o.options.Members.RecentLots(ctx, 50); err != nil {
 		o.logger.Error("read recent lots failed", "error", err)
 	}
+	if data.Transfers, err = o.options.Members.PendingTransfers(ctx, 100); err != nil {
+		o.logger.Error("read transfer reports failed", "error", err)
+	}
 	o.render(w, r, "credits", http.StatusOK, data)
+}
+
+func (o *Office) resolveTransfer(approve bool) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		if parseForm(w, r) != nil {
+			o.redirect(w, r, "/credits", "err", "unavailable")
+			return
+		}
+		ctx := r.Context()
+		id, _ := strconv.ParseInt(r.PostForm.Get("transfer"), 10, 64)
+		admin := userFrom(ctx).ID
+		var err error
+		if approve {
+			_, err = o.options.Members.ApproveTransfer(ctx, id, admin)
+		} else {
+			_, err = o.options.Members.RejectTransfer(ctx, id, admin)
+		}
+		switch {
+		case errors.Is(err, members.ErrUnknownTransfer):
+			o.redirect(w, r, "/credits", "err", "unknown_transfer")
+		case errors.Is(err, members.ErrTransferResolved):
+			o.redirect(w, r, "/credits", "err", "transfer_resolved")
+		case errors.Is(err, members.ErrSoldOut):
+			o.redirect(w, r, "/credits", "err", "soldout")
+		case err != nil:
+			o.logger.Error("resolve transfer report failed", "error", err)
+			o.redirect(w, r, "/credits", "err", "unavailable")
+		case approve:
+			o.logger.Info("transfer report approved by admin", "admin", admin, "transfer", id)
+			o.redirect(w, r, "/credits", "ok", "transfer_approved")
+		default:
+			o.logger.Info("transfer report rejected by admin", "admin", admin, "transfer", id)
+			o.redirect(w, r, "/credits", "ok", "transfer_rejected")
+		}
+	}
 }
 
 func (o *Office) grantCredits(w http.ResponseWriter, r *http.Request) {

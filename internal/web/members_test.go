@@ -163,11 +163,31 @@ func headerAccount(body string) string {
 	return body[start : start+end+len("</a>")]
 }
 
+func accountMenu(body string) string {
+	start := strings.Index(body, `<details class="account-menu" data-account-menu>`)
+	if start < 0 {
+		return ""
+	}
+	end := strings.Index(body[start:], "</details>")
+	return body[start : start+end+len("</details>")]
+}
+
+func (e *memberSite) member(t *testing.T, session *http.Cookie) storage.Member {
+	t.Helper()
+	r := httptest.NewRequest(http.MethodGet, "/", nil)
+	r.AddCookie(session)
+	member, ok := e.members.Current(r)
+	if !ok {
+		t.Fatal("session should identify the member")
+	}
+	return member
+}
+
 func TestSignedInMemberSeesBalanceTopUpAndHistory(t *testing.T) {
 	e := newMemberSite(t)
 	session := e.signIn(t)
-	if got := headerAccount(e.do(http.MethodGet, "/", "", session).Body.String()); !strings.HasSuffix(got, "บัญชีของฉัน</a>") {
-		t.Errorf("signed-in members should see their account button in the header, got %q", got)
+	if got := accountMenu(e.do(http.MethodGet, "/", "", session).Body.String()); !strings.Contains(got, "บัญชีของฉัน") || !strings.Contains(got, "data-header-credits") {
+		t.Errorf("signed-in members should see their account menu in the header, got %q", got)
 	}
 	body := e.do(http.MethodGet, "/account", "", session).Body.String()
 	for _, want := range []string{"0 เครดิต", "0812345678", "Test Shop", "/account/buy", "จ่ายด้วย PromptPay QR", "ออกจากระบบ", "ยังไม่มีการเติมเครดิต"} {

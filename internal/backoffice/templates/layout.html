@@ -29,7 +29,7 @@
     {{- if .Nav}}
     <nav class="admin-nav" aria-label="{{.T "nav.menu"}}">
       {{- range .Nav}}
-      <a href="{{.Href}}"{{if .Active}} aria-current="page"{{end}}>{{$.T (printf "admin.nav.%s" .Key)}}{{if .Badge}} <span class="badge" data-unread>{{.Badge}}</span>{{end}}</a>
+      <a href="{{.Href}}"{{if .Active}} aria-current="page"{{end}}>{{$.T (printf "admin.nav.%s" .Key)}}{{if .Badge}} <span class="badge"{{if eq .Key "chat"}} data-unread{{else}} data-badge="{{.Key}}"{{end}}>{{.Badge}}</span>{{end}}</a>
       {{- end}}
     </nav>
     {{- end}}

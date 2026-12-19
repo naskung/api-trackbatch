@@ -1,10 +1,12 @@
 package web
 
 import (
+	"context"
 	"errors"
 	"io"
 	"net/http"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/naskung/api-trackbatch/internal/members"
@@ -25,6 +27,44 @@ type accountView struct {
 	ExpiryMonths    int
 	Notice          string
 	NoticeTone      string
+	Checkable       string
+	HasCredits      bool
+	Warnings        []accountWarning
+	Chart           *usageChart
+	Transfer        *transferForm
+	Transfers       []transferRow
+	MaxPending      string
+}
+
+type accountWarning struct {
+	Kind string
+	Text string
+}
+
+type transferForm struct {
+	Packages   []transferPackage
+	Date       string
+	Time       string
+	MinDate    string
+	MaxDate    string
+	Full       bool
+	Notice     string
+	NoticeTone string
+}
+
+type transferPackage struct {
+	Credits   int
+	Label     string
+	Available bool
+	Checked   bool
+}
+
+type transferRow struct {
+	Time    string
+	Credits string
+	Amount  string
+	Status  string
+	Label   string
 }
 
 type lotRow struct {
@@ -66,6 +106,16 @@ var accountNotices = map[string]string{
 	"confirm_delete":   "warn",
 }
 
+var transferNotices = map[string]string{
+	"transfer_sent":    "ok",
+	"transfer_off":     "warn",
+	"transfer_time":    "error",
+	"transfer_many":    "warn",
+	"transfer_package": "error",
+	"transfer_soldout": "warn",
+	"transfer_error":   "error",
+}
+
 func (s *Site) accountRoutes(mux *http.ServeMux) {
 	m := s.options.Members
 	if !m.Enabled() {
@@ -77,6 +127,7 @@ func (s *Site) accountRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("GET /account/callback", s.finishSignIn)
 	mux.Handle("POST /account/logout", protect.Handler(http.HandlerFunc(s.signOut)))
 	mux.Handle("POST /account/buy", protect.Handler(http.HandlerFunc(s.buyCredits)))
+	mux.Handle("POST /account/transfer", protect.Handler(http.HandlerFunc(s.reportTransfer)))
 	mux.Handle("POST /account/delete", protect.Handler(http.HandlerFunc(s.deleteAccount)))
 	if m.StripeConfigured() {
 		mux.HandleFunc("POST /webhooks/stripe", s.stripeWebhook)
@@ -105,6 +156,14 @@ func (s *Site) serveAccount(w http.ResponseWriter, r *http.Request) {
 	if tone, ok := accountNotices[notice]; ok {
 		view.Notice, view.NoticeTone = s.catalog.Translate(lang, "account.notice."+notice), tone
 	}
+	if tone, ok := transferNotices[notice]; ok {
+		text := s.catalog.Translate(lang, "account.notice."+notice, "n", strconv.Itoa(members.MaxPendingTransfers), "days", strconv.Itoa(int(members.TransferWindow/(24*time.Hour))))
+		if view.Transfer != nil {
+			view.Transfer.Notice, view.Transfer.NoticeTone = text, tone
+		} else {
+			view.Notice, view.NoticeTone = text, tone
+		}
+	}
 	if r.URL.Query().Get("payment") == "done" && overview.LatestPayment != nil {
 		switch overview.LatestPayment.Status {
 		case storage.PaymentPaid:
@@ -127,6 +186,7 @@ func (s *Site) accountView(lang string, member storage.Member, signedIn bool, o 
 		SignedIn:     signedIn,
 		AutoTopUp:    o.AutoTopUp,
 		ExpiryMonths: o.Settings.CreditExpiryMonths,
+		MaxPending:   strconv.Itoa(members.MaxPendingTransfers),
 	}
 	if o.Settings.PromptPayAccount != "" {
 		view.PromptPay = &promptPayView{Account: o.Settings.PromptPayAccount, Name: o.Settings.PromptPayName}
@@ -143,13 +203,21 @@ func (s *Site) accountView(lang string, member storage.Member, signedIn bool, o 
 	if !signedIn {
 		return view
 	}
+	now := s.options.Members.Now()
 	view.Code = members.FormatCode(member.Code)
 	view.Credits = groupDigits(int64(o.Balance.Credits))
+	view.Checkable = groupDigits(int64(o.Balance.Credits))
 	if !o.Balance.NextExpiry.IsZero() {
 		view.NextExpiry = FormatDate(lang, o.Balance.NextExpiry.In(loc))
 		view.ExpiringCredits = groupDigits(int64(o.Balance.ExpiringCredits))
 	}
-	now := time.Now()
+	view.HasCredits = o.Balance.Credits > 0
+	view.Warnings = s.creditWarnings(lang, o.Balance, now)
+	for _, w := range view.Warnings {
+		if w.Kind == "expiring" {
+			view.NextExpiry = ""
+		}
+	}
 	for _, lot := range o.Lots {
 		status := "active"
 		switch {
@@ -180,7 +248,109 @@ func (s *Site) accountView(lang string, member storage.Member, signedIn bool, o 
 		}
 		view.Usage = append(view.Usage, usageRow{Date: FormatDate(lang, day), Used: groupDigits(int64(u.Used))})
 	}
+	view.Chart = s.usageChart(lang, o.Usage, now.In(loc))
+	if o.TransferOpen {
+		view.Transfer = s.transferForm(lang, o, now.In(loc))
+	}
+	for _, t := range o.Transfers {
+		view.Transfers = append(view.Transfers, transferRow{
+			Time:    FormatDateTime(lang, t.TransferredAt.In(loc)),
+			Credits: groupDigits(int64(t.Credits)),
+			Amount:  s.catalog.Translate(lang, "price.baht", "n", FormatBaht(t.AmountSatang)),
+			Status:  t.Status,
+			Label:   s.catalog.Translate(lang, "account.transfer_status."+t.Status),
+		})
+	}
 	return view
+}
+
+func (s *Site) creditWarnings(lang string, b storage.CreditBalance, now time.Time) []accountWarning {
+	var out []accountWarning
+	switch {
+	case b.Credits <= 0:
+		out = append(out, accountWarning{Kind: "empty", Text: s.catalog.Translate(lang, "account.warn_empty")})
+	case b.Credits <= members.LowCredits:
+		out = append(out, accountWarning{Kind: "low", Text: s.catalog.Translate(lang, "account.warn_low", "n", groupDigits(int64(b.Credits)))})
+	}
+	if b.ExpiringCredits > 0 && !b.NextExpiry.IsZero() && b.NextExpiry.Sub(now) <= members.ExpiringSoon {
+		out = append(out, accountWarning{Kind: "expiring", Text: s.catalog.Translate(lang, "account.warn_expiring",
+			"n", groupDigits(int64(b.ExpiringCredits)), "date", FormatDate(lang, b.NextExpiry.In(s.options.Location)))})
+	}
+	return out
+}
+
+func (s *Site) transferForm(lang string, o members.Overview, now time.Time) *transferForm {
+	form := &transferForm{
+		Date:    now.Format(time.DateOnly),
+		Time:    now.Format("15:04"),
+		MinDate: now.Add(-members.TransferWindow).Format(time.DateOnly),
+		MaxDate: now.Format(time.DateOnly),
+	}
+	pending := 0
+	for _, t := range o.Transfers {
+		if t.Status == storage.TransferPending {
+			pending++
+		}
+	}
+	form.Full = pending >= members.MaxPendingTransfers
+	checked := false
+	for _, offer := range o.Offers {
+		p := transferPackage{
+			Credits:   offer.Credits,
+			Label:     s.catalog.Translate(lang, "account.transfer_option", "n", groupDigits(int64(offer.Credits)), "price", FormatBaht(int64(offer.PriceBaht)*100)),
+			Available: offer.Available,
+		}
+		if offer.Available && !checked {
+			p.Checked, checked = true, true
+		}
+		form.Packages = append(form.Packages, p)
+	}
+	return form
+}
+
+func (s *Site) reportTransfer(w http.ResponseWriter, r *http.Request) {
+	m := s.options.Members
+	member, ok := m.Current(r)
+	if !ok {
+		http.Redirect(w, r, "/account", http.StatusSeeOther)
+		return
+	}
+	back := func(notice string) {
+		http.Redirect(w, r, "/account?notice="+notice+"#transfer", http.StatusSeeOther)
+	}
+	if parseSmallForm(w, r) != nil {
+		back("transfer_error")
+		return
+	}
+	credits, err := strconv.Atoi(r.PostForm.Get("package"))
+	if err != nil || credits <= 0 {
+		back("transfer_package")
+		return
+	}
+	at, err := time.ParseInLocation("2006-01-02 15:04", strings.TrimSpace(r.PostForm.Get("date"))+" "+strings.TrimSpace(r.PostForm.Get("time")), s.options.Location)
+	if err != nil {
+		back("transfer_time")
+		return
+	}
+	_, err = m.ReportTransfer(r.Context(), member, credits, at)
+	switch {
+	case err == nil:
+		s.logger.Info("member reported a transfer", "credits", credits)
+		back("transfer_sent")
+	case errors.Is(err, members.ErrTransferOff):
+		back("transfer_off")
+	case errors.Is(err, members.ErrUnknownPackage):
+		back("transfer_package")
+	case errors.Is(err, members.ErrTransferTime):
+		back("transfer_time")
+	case errors.Is(err, members.ErrTooManyTransfers):
+		back("transfer_many")
+	case errors.Is(err, members.ErrSoldOut):
+		back("transfer_soldout")
+	default:
+		s.logger.Error("report transfer failed", "error", err)
+		back("transfer_error")
+	}
 }
 
 func (s *Site) startSignIn(w http.ResponseWriter, r *http.Request) {
@@ -280,4 +450,29 @@ func (s *Site) stripeWebhook(w http.ResponseWriter, r *http.Request) {
 func parseSmallForm(w http.ResponseWriter, r *http.Request) error {
 	r.Body = http.MaxBytesReader(w, r.Body, 4096)
 	return r.ParseForm()
+}
+
+type headerMember struct {
+	Credits      string
+	HasCredits   bool
+	Warning      *accountWarning
+	Pending      string
+	TransferOpen bool
+}
+
+func (s *Site) headerMember(ctx context.Context, lang string, member storage.Member) *headerMember {
+	m := s.options.Members
+	summary, err := m.Summary(ctx, member.ID)
+	if err != nil {
+		s.logger.Error("read member summary failed", "error", err)
+		return &headerMember{Credits: "–"}
+	}
+	out := &headerMember{Credits: groupDigits(int64(summary.Balance.Credits)), HasCredits: summary.Balance.Credits > 0, TransferOpen: summary.TransferOpen}
+	if warnings := s.creditWarnings(lang, summary.Balance, m.Now()); len(warnings) > 0 {
+		out.Warning = &warnings[0]
+	}
+	if summary.PendingTransfers > 0 {
+		out.Pending = groupDigits(int64(summary.PendingTransfers))
+	}
+	return out
 }

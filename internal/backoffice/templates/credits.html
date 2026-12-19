@@ -7,6 +7,35 @@
   <div class="stat"><span>{{$.T "admin.dash.used_month"}}</span><strong>{{$.Num .Totals.UsedInPeriod}}</strong></div>
 </div>
 
+<section class="card" id="transfers">
+  <h2>{{$.T "admin.transfers.title"}}</h2>
+  {{- if .Transfers}}
+  <p class="muted">{{$.T "admin.transfers.hint"}}</p>
+  <div class="table-wrap">
+    <table>
+      <thead><tr><th>{{$.T "admin.transfers.time"}}</th><th>{{$.T "account.transfer_col_amount"}}</th><th>{{$.T "account.col_credits"}}</th><th>{{$.T "admin.field.code"}}</th><th>{{$.T "admin.transfers.reported"}}</th><th></th></tr></thead>
+      <tbody>
+        {{- range .Transfers}}
+        <tr data-transfer="{{.ID}}">
+          <td><strong>{{$.DateTime .TransferredAt}}</strong></td>
+          <td><strong>{{$.Baht .AmountSatang}}</strong></td>
+          <td>{{$.Num .Credits}}</td>
+          <td>{{if .MemberCode}}<a href="{{$.Base}}/credits?code={{.MemberCode}}"><code>{{$.Code .MemberCode}}</code></a>{{end}}</td>
+          <td>{{$.DateTime .CreatedAt}}</td>
+          <td><div class="row-actions">
+            <form method="post" action="{{$.Base}}/credits/transfers/approve" data-confirm="{{$.T "admin.transfers.confirm_approve" "amount" ($.Baht .AmountSatang) "n" ($.Num .Credits) "code" ($.Code .MemberCode)}}"><input type="hidden" name="transfer" value="{{.ID}}"><button class="btn btn-small btn-primary" type="submit">{{$.T "admin.transfers.approve"}}</button></form>
+            <form method="post" action="{{$.Base}}/credits/transfers/reject" data-confirm="{{$.T "admin.transfers.confirm_reject"}}"><input type="hidden" name="transfer" value="{{.ID}}"><button class="btn btn-small btn-danger" type="submit">{{$.T "admin.transfers.reject"}}</button></form>
+          </div></td>
+        </tr>
+        {{- end}}
+      </tbody>
+    </table>
+  </div>
+  {{- else}}
+  <p class="muted">{{$.T "admin.transfers.none"}}</p>
+  {{- end}}
+</section>
+
 <section class="card">
   <h2>{{$.T "admin.credits.lookup"}}</h2>
   <form method="get" action="{{$.Base}}/credits" class="row">

@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"github.com/naskung/api-trackbatch/internal/chat"
+	"github.com/naskung/api-trackbatch/internal/hoststats"
 	"github.com/naskung/api-trackbatch/internal/members"
 	"github.com/naskung/api-trackbatch/internal/sitesettings"
 	"github.com/naskung/api-trackbatch/internal/storage"
@@ -37,12 +38,15 @@ type office struct {
 	members  *members.Service
 	chat     *chat.Service
 	now      time.Time
+	host     hoststats.Host
+	backups  string
 }
 
 func newOffice(t *testing.T) *office {
 	t.Helper()
 	ctx := context.Background()
-	store, err := storage.Open(ctx, filepath.Join(t.TempDir(), "office.db"))
+	dbPath := filepath.Join(t.TempDir(), "office.db")
+	store, err := storage.Open(ctx, dbPath)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -51,7 +55,15 @@ func newOffice(t *testing.T) *office {
 	if err != nil {
 		t.Fatal(err)
 	}
-	env := &office{t: t, store: store, settings: sitesettings.New(store), now: time.Date(2026, 12, 8, 3, 0, 0, 0, time.UTC)}
+	env := &office{t: t, store: store, settings: sitesettings.New(store), now: time.Date(2026, 12, 8, 3, 0, 0, 0, time.UTC), backups: t.TempDir()}
+	webDir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(webDir, "main.dart.js"), bytes.Repeat([]byte("a"), 3*1024*1024), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	program := filepath.Join(t.TempDir(), "server")
+	if err := os.WriteFile(program, bytes.Repeat([]byte("p"), 1024*1024), 0o755); err != nil {
+		t.Fatal(err)
+	}
 	clock := func() time.Time { return env.now }
 	location := time.FixedZone("ICT", 7*3600)
 	env.members = members.New(members.Options{Store: store, Settings: env.settings, Location: location})
@@ -67,6 +79,8 @@ func newOffice(t *testing.T) *office {
 	env.office, err = New(Options{
 		Base: base, Store: store, Members: env.members, Settings: env.settings, Chat: env.chat, Catalog: catalog,
 		ClientKey: func(*http.Request) string { return "client" }, Location: location,
+		DatabasePath: dbPath, WebDir: webDir, BackupDir: env.backups, ProgramPath: program, StartedAt: env.now.Add(-3 * time.Hour),
+		Host: func() hoststats.Host { return env.host },
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -136,7 +150,7 @@ func TestSignedOutVisitorsOnlySeeTheLoginPage(t *testing.T) {
 	if rec.Code != http.StatusMovedPermanently || location(rec) != base+"/" {
 		t.Fatalf("bare base path = %d %q", rec.Code, location(rec))
 	}
-	for _, path := range []string{"/", "/credits", "/chat", "/ads", "/settings", "/users", "/password"} {
+	for _, path := range []string{"/", "/credits", "/chat", "/ads", "/server", "/settings", "/users", "/password"} {
 		rec := env.do(http.MethodGet, base+path, nil, nil)
 		if rec.Code != http.StatusSeeOther || location(rec) != base+"/login" {
 			t.Fatalf("GET %s signed out = %d %q", path, rec.Code, location(rec))
@@ -216,6 +230,8 @@ func TestRolesLimitWhatStaffCanOpen(t *testing.T) {
 		{owner, "/users", http.StatusOK},
 		{admin, "/credits", http.StatusOK},
 		{admin, "/ads", http.StatusOK},
+		{admin, "/server", http.StatusOK},
+		{support, "/server", http.StatusForbidden},
 		{admin, "/settings", http.StatusForbidden},
 		{admin, "/users", http.StatusForbidden},
 		{support, "/chat", http.StatusOK},
@@ -478,6 +494,102 @@ func TestStaffAnswerVisitorChats(t *testing.T) {
 	env.do(http.MethodPost, base+"/chat/"+itoa(thread.ID)+"/status", url.Values{"status": {storage.ChatClosed}}, session)
 	if closed := env.do(http.MethodGet, base+"/chat?status=closed", nil, session).Body.String(); !strings.Contains(closed, "/chat/"+itoa(thread.ID)) {
 		t.Fatal("closed thread should be listed under closed")
+	}
+}
+
+func TestStaffSeeServerStatus(t *testing.T) {
+	env := newOffice(t)
+	env.addUser("owner", "owner password", RoleOwner)
+	env.addUser("support", "support password", RoleSupport)
+	owner := env.mustLogin("owner", "owner password")
+	support := env.mustLogin("support", "support password")
+	const gb = uint64(1 << 30)
+	env.host = hoststats.Host{
+		Disk:   hoststats.Usage{Total: 57 * gb, Used: 5 * gb, Free: 45 * gb},
+		Memory: hoststats.Usage{Total: 4 * gb, Used: gb, Free: 3 * gb},
+		Load:   0.5, LoadKnown: true, CPUs: 2, Uptime: 26*time.Hour + 5*time.Minute,
+	}
+	env.backup("trackbatch-20261208-0230.db.gz", 2048, env.now.Add(-30*time.Minute))
+	env.backup("trackbatch-20261207-0230.db.gz", 1024, env.now.Add(-24*time.Hour-30*time.Minute))
+	env.backup("notes.txt", 99, env.now)
+
+	page := func(session *http.Cookie) string {
+		t.Helper()
+		rec := env.do(http.MethodGet, base+"/server", nil, session)
+		if rec.Code != http.StatusOK {
+			t.Fatalf("server page = %d", rec.Code)
+		}
+		body := rec.Body.String()
+		if strings.Contains(body, " style=") {
+			t.Fatal("inline styles break the CSP")
+		}
+		return body
+	}
+	expect := func(body string, wants ...string) {
+		t.Helper()
+		for _, want := range wants {
+			if !strings.Contains(body, want) {
+				t.Fatalf("server page lacks %q\n%s", want, body)
+			}
+		}
+	}
+
+	body := page(owner)
+	expect(body,
+		`data-server-level="ok"`, "ทุกอย่างปกติ", `data-refresh="60"`,
+		`<li class="meter level-ok" data-gauge="disk">`, "10%", "ใช้ 5.0 GB จาก 57 GB", "45 GB", "จาก 57 GB",
+		`<li class="meter level-ok" data-gauge="memory">`, "25%", "ใช้ 1.0 GB จาก 4.0 GB",
+		`<li class="meter level-ok" data-gauge="cpu">`, "ค่าเฉลี่ย 0.50", "2 คอร์",
+		"1 วัน 2 ชม.", "3 ชม. 0 นาที",
+		`data-backup-state="fresh"`, "สำรองล่าสุดเมื่อ 30 นาที ที่แล้ว", "ตอนนี้มี 2 ไฟล์ รวม 3.0 KB",
+		`data-part="web"`, "3.0 MB", `data-part="program"`, `data-part="database"`, `data-part="backups"`,
+		`<svg width="10.0%" height="10">`, `<svg width="100.0%" height="12">`, `<svg width="33.3%" height="12">`, "1.0 MB",
+	)
+	if web, program, db := strings.Index(body, `data-part="web"`), strings.Index(body, `data-part="program"`), strings.Index(body, `data-part="database"`); web > program || program > db {
+		t.Fatal("storage parts should be listed largest first")
+	}
+
+	env.host.Disk = hoststats.Usage{Total: 57 * gb, Used: 47 * gb, Free: 10 * gb}
+	env.host.Memory = hoststats.Usage{Total: 4 * gb, Used: 37 * gb / 10, Free: 3 * gb / 10}
+	env.backup("trackbatch-20261208-0230.db.gz", 2048, env.now.Add(-50*time.Hour))
+	env.backup("trackbatch-20261207-0230.db.gz", 1024, env.now.Add(-74*time.Hour))
+	expect(page(owner),
+		`data-server-level="critical"`, "ต้องรีบแก้: ดิสก์, แรม, ไฟล์สำรอง",
+		`<li class="meter level-warn" data-gauge="disk">`, `<li class="meter level-critical" data-gauge="memory">`,
+		`data-backup-state="stale"`, "ไม่ได้สำรองมา 2 วัน 2 ชม. แล้ว",
+	)
+
+	env.host.Memory = hoststats.Usage{Total: 4 * gb, Used: gb, Free: 3 * gb}
+	for _, name := range []string{"trackbatch-20261208-0230.db.gz", "trackbatch-20261207-0230.db.gz"} {
+		if err := os.Remove(filepath.Join(env.backups, name)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	expect(page(owner), `data-server-level="warn"`, "มีเรื่องที่ควรดู: ดิสก์, ไฟล์สำรอง", `data-backup-state="none"`)
+
+	env.office.options.BackupDir = ""
+	env.host = hoststats.Host{CPUs: 1}
+	expect(page(owner),
+		`data-server-level="unknown"`, "ยังอ่านข้อมูลเซิร์ฟเวอร์ไม่ได้", `data-backup-state="unset"`, "BACKUP_DIR",
+		`<li class="meter level-unknown" data-gauge="disk">`, "อ่านได้เฉพาะบนเซิร์ฟเวอร์ Linux",
+	)
+
+	env.host.Disk = hoststats.Usage{Total: 57 * gb, Used: 5 * gb, Free: 45 * gb}
+	dash := env.do(http.MethodGet, base+"/", nil, owner).Body.String()
+	expect(dash, `href="`+base+`/server" data-server-tile`, "ดิสก์ 10% · แรม —")
+	if body := env.do(http.MethodGet, base+"/", nil, support).Body.String(); strings.Contains(body, "data-server-tile") || strings.Contains(body, base+"/server") {
+		t.Fatal("support must not see the server status")
+	}
+}
+
+func (e *office) backup(name string, size int, at time.Time) {
+	e.t.Helper()
+	path := filepath.Join(e.backups, name)
+	if err := os.WriteFile(path, bytes.Repeat([]byte("b"), size), 0o600); err != nil {
+		e.t.Fatal(err)
+	}
+	if err := os.Chtimes(path, at, at); err != nil {
+		e.t.Fatal(err)
 	}
 }
 

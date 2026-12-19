@@ -1,0 +1,118 @@
+{{define "content"}}
+{{- with .Data}}
+<div class="page-head" data-refresh="60">
+  <h1>{{$.T "admin.nav.server"}}</h1>
+  <p class="muted">{{$.T "admin.server.as_of" "time" ($.DateTime .At)}}</p>
+</div>
+
+<p class="status-banner level-{{.Level}}" role="status" data-server-level="{{.Level}}">
+  {{- if eq .Level "ok"}}{{$.T "admin.server.overall_ok"}}
+  {{- else if eq .Level "unknown"}}{{$.T "admin.server.overall_unknown"}}
+  {{- else}}{{$.T (printf "admin.server.overall_%s" .Level) "items" ($.Items .Attention)}}{{end -}}
+</p>
+
+<div class="stats">
+  <div class="stat">
+    <span>{{$.T "admin.server.disk_free"}}</span>
+    <strong>{{if .Disk.Known}}{{$.Bytes .Disk.Free}}{{else}}—{{end}}</strong>
+    {{- if .Disk.Known}}<small>{{$.T "admin.server.of" "total" ($.Bytes .Disk.Total)}}</small>{{end}}
+  </div>
+  <div class="stat">
+    <span>{{$.T "admin.server.memory_free"}}</span>
+    <strong>{{if .Memory.Known}}{{$.Bytes .Memory.Free}}{{else}}—{{end}}</strong>
+    {{- if .Memory.Known}}<small>{{$.T "admin.server.of" "total" ($.Bytes .Memory.Total)}}</small>{{end}}
+  </div>
+  <div class="stat">
+    <span>{{$.T "admin.server.uptime"}}</span>
+    <strong>{{if .Uptime}}{{$.Duration .Uptime}}{{else}}—{{end}}</strong>
+  </div>
+  <div class="stat">
+    <span>{{$.T "admin.server.app_uptime"}}</span>
+    <strong>{{$.Duration .AppUptime}}</strong>
+    <small>{{$.T "admin.server.started" "time" ($.DateTime .StartedAt)}}</small>
+  </div>
+  <div class="stat">
+    <span>{{$.T "admin.server.last_backup"}}</span>
+    <strong>{{if .Backups.Latest.Name}}{{$.T "admin.server.ago" "d" ($.Duration .Backups.Age)}}{{else}}—{{end}}</strong>
+    {{- if .Backups.Latest.Name}}<small>{{$.DateTime .Backups.Latest.ModTime}}</small>{{end}}
+  </div>
+</div>
+
+<section class="card">
+  <h2>{{$.T "admin.server.resources"}}</h2>
+  <ul class="meters">
+    {{- range .Gauges}}
+    <li class="meter level-{{.Level}}" data-gauge="{{.Key}}">
+      <div class="meter-name">
+        <strong>{{$.T (printf "admin.server.item_%s" .Key)}}</strong>
+        <small>{{if eq .Key "cpu"}}{{$.T "admin.server.hint_cpu" "n" $.Data.CPUs}}{{else}}{{$.T (printf "admin.server.hint_%s" .Key)}}{{end}}</small>
+      </div>
+      <svg class="meter-bar" width="100%" height="10" aria-hidden="true" focusable="false">
+        <title>{{$.T (printf "admin.server.item_%s" .Key)}} {{.Label}}</title>
+        <rect class="meter-track" width="100%" height="10" rx="5"/>
+        {{- if .Known}}
+        <svg width="{{.Width}}%" height="10"><rect class="meter-fill" width="100%" height="10" rx="5"/></svg>
+        {{- end}}
+      </svg>
+      <div class="meter-figure">
+        <strong>{{.Label}}</strong>
+        {{- if not .Known}}<small>{{$.T "admin.server.no_data_hint"}}</small>
+        {{- else if eq .Key "cpu"}}<small>{{$.T "admin.server.load" "load" ($.Load $.Data.Load)}}</small>
+        {{- else}}<small>{{$.T "admin.server.used_of" "used" ($.Bytes .Used) "total" ($.Bytes .Total)}}</small>{{end}}
+      </div>
+      <span class="level level-{{.Level}}">{{$.T (printf "admin.server.level_%s" .Level)}}</span>
+    </li>
+    {{- end}}
+  </ul>
+  <p class="muted note">{{$.T "admin.server.levels_note"}}</p>
+</section>
+
+<div class="split">
+  <section class="card">
+    <h2>{{$.T "admin.server.storage"}}</h2>
+    <p class="muted">{{$.T "admin.server.storage_total" "size" ($.Bytes .PartsTotal)}}</p>
+    <ul class="bars">
+      {{- range .Parts}}
+      <li data-part="{{.Key}}">
+        <span class="bar-name">{{$.T (printf "admin.server.part_%s" .Key)}}</span>
+        <svg class="bar" width="100%" height="12" aria-hidden="true" focusable="false">
+          <title>{{$.T (printf "admin.server.part_%s" .Key)}} {{if .Known}}{{$.Bytes .Size}}{{else}}—{{end}}</title>
+          {{- if and .Known .Size}}
+          <svg width="{{.Width}}%" height="12"><rect width="100%" height="12" rx="4"/><rect width="4" height="12"/></svg>
+          {{- end}}
+        </svg>
+        <span class="bar-value">{{if .Known}}{{$.Bytes .Size}}{{else}}—{{end}}</span>
+      </li>
+      {{- end}}
+    </ul>
+  </section>
+
+  <section class="card">
+    <h2>{{$.T "admin.server.backup_title"}}</h2>
+    {{- with .Backups}}
+    <p class="backup-state" data-backup-state="{{.State}}">
+      <span class="level level-{{.Level}}">{{$.T (printf "admin.server.level_%s" .Level)}}</span>
+      {{- if eq .State "fresh"}} {{$.T "admin.server.backup_fresh" "ago" ($.Duration .Age)}}
+      {{- else if eq .State "stale"}} {{$.T "admin.server.backup_stale" "age" ($.Duration .Age)}}
+      {{- else if eq .State "none"}} {{$.T "admin.server.backup_none" "dir" .Dir}}
+      {{- else if eq .State "unreadable"}} {{$.T "admin.server.backup_unreadable" "dir" .Dir}}
+      {{- else}} {{$.T "admin.server.backup_unset"}}{{end}}
+    </p>
+    {{- if .Recent}}
+    <div class="table-wrap">
+      <table>
+        <thead><tr><th>{{$.T "admin.server.col_time"}}</th><th class="num">{{$.T "admin.server.col_size"}}</th></tr></thead>
+        <tbody>
+          {{- range .Recent}}
+          <tr><td>{{$.DateTime .ModTime}}</td><td class="num">{{$.Bytes .Size}}</td></tr>
+          {{- end}}
+        </tbody>
+      </table>
+    </div>
+    <p class="muted note">{{$.T "admin.server.backup_summary" "n" ($.Num .Count) "size" ($.Bytes .Total)}}</p>
+    {{- end}}
+    {{- end}}
+  </section>
+</div>
+{{- end}}
+{{end}}

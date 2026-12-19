@@ -39,9 +39,36 @@
           {{- end}}
         </ul>
       </details>
-      {{- if .MembersEnabled}}
+      {{- with .Member}}
+      <details class="account-menu" data-account-menu>
+        <summary class="button button-ghost header-account" data-header-account{{if eq $.Page "account"}} aria-current="page"{{end}}><svg class="header-account-icon" viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><path fill="currentColor" d="M12 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8zm0 2c-3.33 0-8 1.67-8 5v1h16v-1c0-3.33-4.67-5-8-5z"/></svg><span class="header-account-label">{{$.T "nav.account"}}</span><span class="account-badge{{if .Warning}} account-badge-warn{{end}}" data-header-credits><span class="visually-hidden">{{$.T "account.balance"}}: </span>{{.Credits}}</span><svg class="lang-arrow" viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><path fill="currentColor" d="M7 10l5 5 5-5z"/></svg></summary>
+        <div class="account-menu-panel">
+          <p class="balance-label">{{$.T "account.balance"}}</p>
+          <p class="account-menu-balance" data-menu-balance>{{$.T "account.credits" "n" .Credits}}</p>
+          {{- if .HasCredits}}
+          <p class="account-menu-line">{{$.T "account.checkable" "n" .Credits}}</p>
+          {{- end}}
+          {{- with .Warning}}
+          <p class="credit-warning" data-warning="{{.Kind}}"><svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path fill="currentColor" d="M1 21h22L12 2 1 21zm12-3h-2v-2h2v2zm0-4h-2v-4h2v4z"/></svg><span>{{.Text}}</span></p>
+          {{- end}}
+          {{- if .Pending}}
+          <p class="account-menu-line account-menu-pending" data-menu-pending><svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path fill="currentColor" d="M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20zm1 10.4 3.5 2.1-.8 1.3L11 13V7h2z"/></svg><span>{{$.T "account.menu_pending" "n" .Pending}}</span></p>
+          {{- end}}
+          <ul class="account-menu-links">
+            <li><a href="/account">{{$.T "nav.account"}}</a></li>
+            <li><a href="/account#topup">{{$.T "account.menu_topup"}}</a></li>
+            {{- if .TransferOpen}}
+            <li><a href="/account#transfer">{{$.T "account.menu_transfer"}}</a></li>
+            {{- end}}
+          </ul>
+          <form method="post" action="/account/logout" class="account-menu-signout">
+            <button type="submit">{{$.T "account.signout"}}</button>
+          </form>
+        </div>
+      </details>
+      {{- else}}{{if .MembersEnabled}}
       <a class="button button-ghost header-account" href="/account" data-header-account{{if eq .Page "account"}} aria-current="page"{{end}}><svg class="header-account-icon" viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><path fill="currentColor" d="M12 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8zm0 2c-3.33 0-8 1.67-8 5v1h16v-1c0-3.33-4.67-5-8-5z"/></svg>{{if .SignedIn}}{{.T "nav.account"}}{{else}}{{.T "nav.signin"}}{{end}}</a>
-      {{- end}}
+      {{- end}}{{end}}
       <a class="button button-primary header-cta" href="/track/">{{.T "nav.start"}}</a>
     </div>
   </header>
