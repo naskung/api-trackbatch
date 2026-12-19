@@ -450,6 +450,16 @@
   - E2E (`cd ../trackbatch/e2e && node run.mjs`): 21/21 scenarios passed (SKIP real bill)
 - ยังไม่ได้ deploy รอคำสั่ง "อัปขึ้นเว็บจริง"
 
+## 36. ขึ้นเว็บจริง: หลังบ้านโฉมใหม่และหน้าบัญชีสมาชิกใหม่ (2026-12-19 18:19)
+
+- ที่มา: เจ้าของเว็บสั่ง "deploy ไปก่อนรอบนึง" ขึ้นข้อ 34–35 ของไฟล์นี้ (โค้ดที่เจ้าของเว็บ commit แล้ว ทั้งสอง repo ไม่มีไฟล์ค้าง)
+- ก่อนขึ้น: `go test ./...` ผ่าน 16 แพ็กเกจ, `fvm flutter analyze` No issues found, `fvm flutter test` All tests passed (241 ผ่าน ข้าม 2), E2E 21/21 passed
+- `.env.production` ไม่เปลี่ยนตั้งแต่รอบก่อน (แก้ล่าสุด 13:59): Google ตั้งแล้ว, `SEVENTEENTRACK_API_KEY` และ Stripe ยังว่าง, `SITE_CONTACT_EMAIL` ยังว่าง
+- `systemctl start trackbatch-backup.service`: ได้ `trackbatch-20261219-1818.db.gz` (`schema_migrations` = 5, สมาชิก 1, ผู้ใช้หลังบ้าน 1) รอบนี้ไม่มี migration
+- `deploy/deploy.sh root@119.59.113.125`: `✓ Built build/web`, `active`, `local health 200`
+- หลังขึ้น: จากภายนอก `/healthz`, `/`, `/account`, `/track/`, `/api/meta`, `/privacy`, `/guide`, `/trackbatch-admin/login` ได้ 200 ทั้งหมด `/account` เป็นหน้าใหม่ (`acc-guest`, ปุ่ม Google) `site.css` ใหม่มี `acc-hero`, `journalctl -p warning` 5 นาทีแรกไม่มีรายการ log มี `tracking provider not configured` ของ 17track 9 บรรทัดตอนเริ่ม (ขนส่งละบรรทัด ยังไม่มีคีย์ เหมือนเดิม)
+- ค้าง: สมัคร 17TRACK ต้องใช้อีเมลโดเมน เจ้าของเว็บกำลังตั้งการส่งต่ออีเมล `support@track-batch.com` (ตอนนี้โดเมนยังไม่มี MX record), เปลี่ยน Google client secret, ตั้งบัญชีพร้อมเพย์ในหลังบ้าน
+
 ## ผลการทดสอบล่าสุด (2026-12-11)
 
 ```text
