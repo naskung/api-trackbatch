@@ -1,0 +1,47 @@
+{{define "content"}}
+{{- with .Data}}
+<div class="page-head">
+  <div>
+    <h1>{{$.T "admin.nav.sales"}}</h1>
+    <p>{{$.T "admin.sales.lead"}}</p>
+  </div>
+</div>
+
+<section class="card">
+  <form method="get" action="{{$.Base}}/sales" class="row sales-filter">
+    <label>{{$.T "admin.sales.month"}}<input type="month" name="month" value="{{.Month}}" required></label>
+    <label class="grow">{{$.T "admin.field.code"}}<input name="code" value="{{.Code}}" placeholder="ABCD-EFGH" autocomplete="off"></label>
+    <button class="btn" type="submit">{{$.T "admin.sales.show"}}</button>
+  </form>
+  <div class="sales-head">
+    <a class="btn btn-small" href="{{.PrevHref}}" data-sales-prev>{{$.T "admin.sales.prev"}}</a>
+    <p class="sales-summary" data-sales-summary><strong>{{$.Date .From}} – {{$.Date .Last}}</strong> · {{$.T "admin.sales.summary" "n" ($.Num (len .Sales)) "amount" ($.Baht .Total)}}</p>
+    {{- with .NextHref}}
+    <a class="btn btn-small" href="{{.}}" data-sales-next>{{$.T "admin.sales.next"}}</a>
+    {{- end}}
+  </div>
+  {{- if .Sales}}
+  <div class="table-wrap">
+    <table>
+      <thead><tr><th>{{$.T "admin.sales.col_no"}}</th><th>{{$.T "admin.sales.col_paid"}}</th><th>{{$.T "admin.field.code"}}</th><th>{{$.T "account.col_source"}}</th><th>{{$.T "account.col_credits"}}</th><th>{{$.T "admin.field.amount"}}</th><th></th></tr></thead>
+      <tbody>
+        {{- range .Sales}}
+        <tr data-sale="{{.ReceiptNo}}">
+          <td><a href="{{$.Base}}/sales/{{.ID}}"><strong>{{$.Receipt .ReceiptNo}}</strong></a></td>
+          <td>{{$.DateTime .CreatedAt}}</td>
+          <td>{{if .MemberCode}}<a href="{{$.Base}}/sales?month={{$.Data.Month}}&amp;code={{.MemberCode}}"><code>{{$.Code .MemberCode}}</code></a>{{else}}<span class="muted">{{$.T "admin.credits.deleted_member"}}</span>{{end}}</td>
+          <td>{{$.T (printf "account.source.%s" .Source)}}{{if .AdminName}} · {{.AdminName}}{{end}}</td>
+          <td>{{$.Num .Credits}}{{if .Revoked}} <span class="muted">({{$.T "admin.credits.revoked" "n" ($.Num .Revoked)}})</span>{{end}}</td>
+          <td><strong>{{$.Baht .AmountSatang}}</strong></td>
+          <td><a class="btn btn-small" href="{{$.Base}}/sales/{{.ID}}">{{$.T "admin.sales.view"}}</a></td>
+        </tr>
+        {{- end}}
+      </tbody>
+    </table>
+  </div>
+  {{- else}}
+  <p class="muted">{{$.T "admin.sales.none"}}</p>
+  {{- end}}
+</section>
+{{- end}}
+{{end}}

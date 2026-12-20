@@ -36,6 +36,9 @@ type Values struct {
 	SupportHours       string
 	SupportDays        string
 	ChatEnabled        bool
+	ReceiptName        string
+	ReceiptAddress     string
+	ReceiptTaxID       string
 }
 
 const (
@@ -43,6 +46,7 @@ const (
 	DefaultSupportHours = "09.00–17.00"
 	DefaultCustomMin    = 50
 	MaxCustomCredits    = 1000000
+	MaxReceiptAddress   = 300
 )
 
 func Defaults() Values {
@@ -105,11 +109,14 @@ func (v Values) Validate() error {
 	if !slices.Contains(SupportDays, v.SupportDays) {
 		errs = append(errs, errors.New("unknown support days"))
 	}
-	for _, text := range []string{v.PromptPayAccount, v.PromptPayName, v.SupportPhone, v.SupportHours} {
+	for _, text := range []string{v.PromptPayAccount, v.PromptPayName, v.SupportPhone, v.SupportHours, v.ReceiptName, v.ReceiptTaxID} {
 		if utf8.RuneCountInString(text) > 80 || strings.ContainsAny(text, "\r\n") {
 			errs = append(errs, errors.New("text settings must be one line of at most 80 characters"))
 			break
 		}
+	}
+	if utf8.RuneCountInString(v.ReceiptAddress) > MaxReceiptAddress {
+		errs = append(errs, errors.New("receipt address must be at most 300 characters"))
 	}
 	return errors.Join(errs...)
 }
@@ -176,6 +183,9 @@ func (s *Service) Get(ctx context.Context) (Values, error) {
 	v.ChatEnabled = raw[prefix+"chat_enabled"] != "0"
 	v.PromptPayAccount = raw[prefix+"promptpay_account"]
 	v.PromptPayName = raw[prefix+"promptpay_name"]
+	v.ReceiptName = raw[prefix+"receipt_name"]
+	v.ReceiptAddress = raw[prefix+"receipt_address"]
+	v.ReceiptTaxID = raw[prefix+"receipt_tax_id"]
 	if phone, ok := raw[prefix+"support_phone"]; ok {
 		v.SupportPhone = phone
 	}
@@ -217,6 +227,9 @@ func (s *Service) Save(ctx context.Context, v Values) error {
 		prefix + "credit_pool":          strconv.Itoa(v.CreditPool),
 		prefix + "custom_min":           strconv.Itoa(v.CustomMinCredits),
 		prefix + "credit_expiry_months": strconv.Itoa(v.CreditExpiryMonths),
+		prefix + "receipt_name":         strings.TrimSpace(v.ReceiptName),
+		prefix + "receipt_address":      cleanLines(v.ReceiptAddress),
+		prefix + "receipt_tax_id":       strings.TrimSpace(v.ReceiptTaxID),
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -225,6 +238,16 @@ func (s *Service) Save(ctx context.Context, v Values) error {
 	}
 	s.cached = nil
 	return nil
+}
+
+func cleanLines(text string) string {
+	var lines []string
+	for _, line := range strings.Split(strings.ReplaceAll(text, "\r\n", "\n"), "\n") {
+		if line = strings.TrimSpace(line); line != "" {
+			lines = append(lines, line)
+		}
+	}
+	return strings.Join(lines, "\n")
 }
 
 func flag(on bool) string {

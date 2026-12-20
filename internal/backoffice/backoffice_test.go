@@ -150,7 +150,7 @@ func TestSignedOutVisitorsOnlySeeTheLoginPage(t *testing.T) {
 	if rec.Code != http.StatusMovedPermanently || location(rec) != base+"/" {
 		t.Fatalf("bare base path = %d %q", rec.Code, location(rec))
 	}
-	for _, path := range []string{"/", "/credits", "/chat", "/ads", "/server", "/settings", "/users", "/password"} {
+	for _, path := range []string{"/", "/credits", "/sales", "/sales/1", "/chat", "/ads", "/server", "/settings", "/users", "/password"} {
 		rec := env.do(http.MethodGet, base+path, nil, nil)
 		if rec.Code != http.StatusSeeOther || location(rec) != base+"/login" {
 			t.Fatalf("GET %s signed out = %d %q", path, rec.Code, location(rec))
@@ -229,6 +229,9 @@ func TestRolesLimitWhatStaffCanOpen(t *testing.T) {
 		{owner, "/settings", http.StatusOK},
 		{owner, "/users", http.StatusOK},
 		{admin, "/credits", http.StatusOK},
+		{admin, "/sales", http.StatusOK},
+		{support, "/sales", http.StatusForbidden},
+		{support, "/sales/1", http.StatusForbidden},
 		{admin, "/ads", http.StatusOK},
 		{admin, "/server", http.StatusOK},
 		{support, "/server", http.StatusForbidden},
@@ -352,6 +355,7 @@ func TestOwnerChangesPaymentAndSupportSettings(t *testing.T) {
 		"auto_top_up": {"1"}, "chat_enabled": {"1"}, "promptpay_account": {"0812345678"}, "promptpay_name": {"Test Shop"},
 		"packages": {"100:99, 500:399"}, "credit_pool": {"2000"}, "custom_min": {"80"}, "credit_expiry_months": {"6"},
 		"support_phone": {"090-000-0000"}, "support_hours": {"09.00–17.00"}, "support_days": {sitesettings.DaysMonSat},
+		"receipt_name": {" Test Shop Co. "}, "receipt_address": {" 1 Test Road \r\n\r\n Bangkok 10100 "}, "receipt_tax_id": {"0105500000000"},
 	}
 	rec := env.do(http.MethodPost, base+"/settings", form, session)
 	if !strings.Contains(location(rec), "ok=saved") {
@@ -359,7 +363,8 @@ func TestOwnerChangesPaymentAndSupportSettings(t *testing.T) {
 	}
 	values, _ := env.settings.Get(context.Background())
 	if !values.AutoTopUp || values.PromptPayAccount != "0812345678" || len(values.Packages) != 2 || values.CreditPool != 2000 ||
-		values.CreditExpiryMonths != 6 || values.SupportPhone != "090-000-0000" || !values.ChatEnabled || values.CustomMinCredits != 80 {
+		values.CreditExpiryMonths != 6 || values.SupportPhone != "090-000-0000" || !values.ChatEnabled || values.CustomMinCredits != 80 ||
+		values.ReceiptName != "Test Shop Co." || values.ReceiptAddress != "1 Test Road\nBangkok 10100" || values.ReceiptTaxID != "0105500000000" {
 		t.Fatalf("saved values = %+v", values)
 	}
 
@@ -383,13 +388,19 @@ func TestOwnerChangesPaymentAndSupportSettings(t *testing.T) {
 	if rec := env.do(http.MethodPost, base+"/settings", bad, session); !strings.Contains(location(rec), "err=bad_packages") {
 		t.Fatalf("bad packages = %q", location(rec))
 	}
+	bad.Set("packages", "100:99")
+	bad.Set("receipt_address", strings.Repeat("ก", sitesettings.MaxReceiptAddress+1))
+	if rec := env.do(http.MethodPost, base+"/settings", bad, session); !strings.Contains(location(rec), "err=bad_settings") {
+		t.Fatalf("a too long receipt address = %q", location(rec))
+	}
+	bad.Set("receipt_address", "")
 	bad.Set("packages", "")
 	bad.Set("credit_expiry_months", "0")
 	if rec := env.do(http.MethodPost, base+"/settings", bad, session); !strings.Contains(location(rec), "err=bad_settings") {
 		t.Fatalf("bad expiry = %q", location(rec))
 	}
 	page := env.do(http.MethodGet, base+"/settings", nil, session).Body.String()
-	if !strings.Contains(page, `value="0812345678"`) || !strings.Contains(page, "100:99, 500:399") {
+	if !strings.Contains(page, `value="0812345678"`) || !strings.Contains(page, "100:99, 500:399") || !strings.Contains(page, ">1 Test Road\nBangkok 10100</textarea>") {
 		t.Fatalf("settings page does not show saved values:\n%s", page)
 	}
 }

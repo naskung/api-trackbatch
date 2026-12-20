@@ -47,6 +47,7 @@ type CreditLot struct {
 	PaymentID    string
 	AmountSatang int64
 	AdminName    string
+	ReceiptNo    int64
 	CreatedAt    time.Time
 	ExpiresAt    time.Time
 }
@@ -193,7 +194,7 @@ func (s *Store) GrantCredits(ctx context.Context, lot NewLot) (CreditLot, error)
 	if err := tx.Commit(); err != nil {
 		return CreditLot{}, fmt.Errorf("commit grant: %w", err)
 	}
-	return s.lot(ctx, id)
+	return s.Lot(ctx, id)
 }
 
 func (s *Store) CreditsForSale(ctx context.Context, pool int, now time.Time) (int, error) {
@@ -215,9 +216,10 @@ func insertLot(ctx context.Context, tx *sql.Tx, lot NewLot, paymentID any) (int6
 		adminID = lot.AdminID
 	}
 	res, err := tx.ExecContext(ctx,
-		`INSERT INTO credit_lots (member_id, credits, remaining, source, payment_id, amount_satang, admin_id, created_at, expires_at)
-		 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+		`INSERT INTO credit_lots (member_id, credits, remaining, source, payment_id, amount_satang, admin_id, created_at, expires_at, receipt_no)
+		 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, CASE WHEN ? > 0 THEN (SELECT COALESCE(MAX(receipt_no), 0) + 1 FROM credit_lots) END)`,
 		lot.MemberID, lot.Credits, lot.Credits, lot.Source, paymentID, lot.AmountSatang, adminID, lot.CreatedAt.Unix(), lot.ExpiresAt.Unix(),
+		lot.AmountSatang,
 	)
 	if err != nil {
 		return 0, fmt.Errorf("insert credit lot: %w", err)
@@ -225,7 +227,7 @@ func insertLot(ctx context.Context, tx *sql.Tx, lot NewLot, paymentID any) (int6
 	return res.LastInsertId()
 }
 
-func (s *Store) lot(ctx context.Context, id int64) (CreditLot, error) {
+func (s *Store) Lot(ctx context.Context, id int64) (CreditLot, error) {
 	rows, err := s.db.QueryContext(ctx, lotSelect+` WHERE l.id = ?`, id)
 	if err != nil {
 		return CreditLot{}, fmt.Errorf("read credit lot: %w", err)
@@ -376,7 +378,7 @@ func (s *Store) RevokeLot(ctx context.Context, lotID int64) (CreditLot, error) {
 	if n, _ := res.RowsAffected(); n == 0 {
 		return CreditLot{}, sql.ErrNoRows
 	}
-	return s.lot(ctx, lotID)
+	return s.Lot(ctx, lotID)
 }
 
 func (s *Store) MemberUsage(ctx context.Context, memberID int64, fromDay string) ([]DayUsage, error) {
@@ -494,7 +496,7 @@ func (s *Store) EndPayment(ctx context.Context, id, status string, now time.Time
 }
 
 const lotSelect = `SELECT l.id, l.member_id, COALESCE(m.code, ''), l.credits, l.remaining, l.revoked, l.source,
-	COALESCE(l.payment_id, ''), l.amount_satang, COALESCE(a.username, ''), l.created_at, l.expires_at
+	COALESCE(l.payment_id, ''), l.amount_satang, COALESCE(a.username, ''), COALESCE(l.receipt_no, 0), l.created_at, l.expires_at
 	FROM credit_lots l LEFT JOIN members m ON m.id = l.member_id LEFT JOIN admin_users a ON a.id = l.admin_id`
 
 const paymentSelect = `SELECT id, member_id, provider, COALESCE(session_id, ''), credits, amount_satang, status, created_at, updated_at FROM payments`
@@ -506,7 +508,7 @@ func scanLots(rows *sql.Rows) ([]CreditLot, error) {
 		var l CreditLot
 		var created, expires int64
 		if err := rows.Scan(&l.ID, &l.MemberID, &l.MemberCode, &l.Credits, &l.Remaining, &l.Revoked, &l.Source,
-			&l.PaymentID, &l.AmountSatang, &l.AdminName, &created, &expires); err != nil {
+			&l.PaymentID, &l.AmountSatang, &l.AdminName, &l.ReceiptNo, &created, &expires); err != nil {
 			return nil, fmt.Errorf("read credit lot: %w", err)
 		}
 		l.CreatedAt = time.Unix(created, 0).UTC()

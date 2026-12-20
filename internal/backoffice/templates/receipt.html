@@ -1,0 +1,53 @@
+{{define "content"}}
+{{- with .Data}}
+<div class="receipt-tools no-print">
+  <a class="btn" href="{{$.Base}}/sales?month={{.Month}}">{{$.T "admin.receipt.back"}}</a>
+  <button class="btn btn-primary" type="button" data-print hidden>{{$.T "admin.receipt.print"}}</button>
+</div>
+<article class="receipt" data-receipt="{{.Number}}">
+  <header class="receipt-head">
+    <div class="receipt-seller">
+      <strong class="receipt-seller-name" data-receipt-seller>{{.Seller}}</strong>
+      {{- with .Address}}
+      <p class="receipt-address">{{.}}</p>
+      {{- end}}
+      {{- with .TaxID}}
+      <p>{{$.T "admin.receipt.tax_id" "id" .}}</p>
+      {{- end}}
+      {{- with .Phone}}
+      <p>{{$.T "admin.receipt.phone" "phone" .}}</p>
+      {{- end}}
+    </div>
+    <div class="receipt-title">
+      <h1>{{$.T "admin.receipt.title"}}</h1>
+      <dl>
+        <dt>{{$.T "admin.receipt.no"}}</dt><dd data-receipt-no>{{.Number}}</dd>
+        <dt>{{$.T "admin.receipt.date"}}</dt><dd>{{$.DateTime .Lot.CreatedAt}}</dd>
+      </dl>
+    </div>
+  </header>
+  <section class="receipt-party">
+    <h2>{{$.T "admin.receipt.customer"}}</h2>
+    <p>{{if .Lot.MemberCode}}{{$.T "admin.receipt.member" "code" ($.Code .Lot.MemberCode)}}{{else}}{{$.T "admin.credits.deleted_member"}}{{end}}</p>
+  </section>
+  <table class="receipt-items">
+    <thead><tr><th>{{$.T "admin.receipt.item"}}</th><th class="num">{{$.T "admin.receipt.qty"}}</th><th class="num">{{$.T "admin.receipt.amount"}}</th></tr></thead>
+    <tbody>
+      <tr>
+        <td>{{$.T "admin.receipt.item_credits"}}<small>{{$.T "admin.receipt.valid_until" "date" ($.Date .Lot.ExpiresAt)}}</small></td>
+        <td class="num">{{$.T "admin.dash.n_credits" "n" ($.Num .Lot.Credits)}}</td>
+        <td class="num">{{$.Money .Lot.AmountSatang}}</td>
+      </tr>
+    </tbody>
+    <tfoot><tr><th colspan="2">{{$.T "admin.receipt.total"}}</th><td class="num" data-receipt-total>{{$.Money .Lot.AmountSatang}}</td></tr></tfoot>
+  </table>
+  <section class="receipt-payment">
+    <p><strong>{{$.T "admin.receipt.paid_by"}}</strong> {{$.T (printf "admin.receipt.method.%s" .Lot.Source)}}{{if not .TransferredAt.IsZero}} · {{$.T "admin.receipt.transferred" "time" ($.DateTime .TransferredAt)}}{{end}}</p>
+    {{- with .Lot.PaymentID}}
+    <p>{{$.T "admin.receipt.ref" "ref" .}}</p>
+    {{- end}}
+    <p class="receipt-note">{{$.T "admin.receipt.note"}}</p>
+  </section>
+</article>
+{{- end}}
+{{end}}

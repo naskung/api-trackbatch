@@ -13,6 +13,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 
@@ -76,6 +77,7 @@ type section struct {
 var sections = []section{
 	{key: "dashboard", path: "/", roles: Roles},
 	{key: "credits", path: "/credits", roles: staffRoles},
+	{key: "sales", path: "/sales", roles: staffRoles},
 	{key: "chat", path: "/chat", roles: Roles},
 	{key: "ads", path: "/ads", roles: []string{RoleOwner, RoleAdmin}},
 	{key: "server", path: "/server", roles: serverRoles},
@@ -86,7 +88,7 @@ var sections = []section{
 
 var staffRoles = []string{RoleOwner, RoleAdmin}
 
-var pageNames = []string{"login", "dashboard", "credits", "chat", "thread", "ads", "server", "settings", "users", "password"}
+var pageNames = []string{"login", "dashboard", "credits", "sales", "receipt", "chat", "thread", "ads", "server", "settings", "users", "password"}
 
 func New(options Options) (*Office, error) {
 	if options.Location == nil {
@@ -175,6 +177,8 @@ func (o *Office) routes(staticRoot fs.FS) {
 	post("/credits/revoke", staff, o.revokeCredits)
 	post("/credits/transfers/approve", staff, o.resolveTransfer(true))
 	post("/credits/transfers/reject", staff, o.resolveTransfer(false))
+	o.mux.Handle("GET "+b+"/sales", o.require(staff, o.sales))
+	o.mux.Handle("GET "+b+"/sales/{id}", o.require(staff, o.receipt))
 	o.mux.Handle("GET "+b+"/chat", o.require(all, o.chatList))
 	o.mux.Handle("GET "+b+"/chat/inbox", o.require(all, o.chatInbox))
 	o.mux.Handle("GET "+b+"/chat/{id}", o.require(all, o.chatThread))
@@ -262,6 +266,7 @@ type view struct {
 	Assets    string
 	Path      string
 	Page      string
+	Title     string
 	User      *storage.AdminUser
 	Nav       []navItem
 	Languages []languageOption
@@ -315,11 +320,22 @@ func (v view) Baht(satang int64) string {
 	return v.T("price.baht", "n", web.FormatBaht(satang))
 }
 
+func (v view) Money(satang int64) string {
+	return web.GroupDigits(satang/100) + "." + strconv.FormatInt(100+satang%100, 10)[1:]
+}
+
+func (v view) Receipt(n int64) string {
+	return receiptNumber(n)
+}
+
 func (o *Office) render(w http.ResponseWriter, r *http.Request, page string, status int, data any) {
 	lang := web.LanguageFromRequest(r)
 	v := view{
 		Lang: lang, HTMLLang: web.HTMLLang(lang), Base: o.base, Assets: o.assets, Path: r.URL.Path, Page: page,
 		User: userFrom(r.Context()), Data: data, catalog: o.options.Catalog, location: o.options.Location,
+	}
+	if titled, ok := data.(interface{ PageTitle() string }); ok {
+		v.Title = titled.PageTitle()
 	}
 	for _, code := range web.SupportedLanguages {
 		v.Languages = append(v.Languages, languageOption{Code: code, Label: v.T("lang." + code), Current: code == lang})
@@ -330,7 +346,7 @@ func (o *Office) render(w http.ResponseWriter, r *http.Request, page string, sta
 			if !slices.Contains(s.roles, v.User.Role) {
 				continue
 			}
-			item := navItem{Key: s.key, Href: o.base + s.path, Active: s.key == page || (s.key == "chat" && page == "thread")}
+			item := navItem{Key: s.key, Href: o.base + s.path, Active: s.key == page || (s.key == "chat" && page == "thread") || (s.key == "sales" && page == "receipt")}
 			if s.key == "chat" {
 				item.Badge = unread
 			}

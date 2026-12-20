@@ -70,8 +70,9 @@ func TestSettingsRejectBadValues(t *testing.T) {
 	bad.CreditExpiryMonths = 0
 	bad.SupportPhone = strings.Repeat("9", 81)
 	bad.SupportDays = "sundays"
+	bad.ReceiptAddress = strings.Repeat("ก", MaxReceiptAddress+1)
 	err := bad.Validate()
-	for _, want := range []string{"expiry", "80 characters", "support days", "custom pack"} {
+	for _, want := range []string{"expiry", "80 characters", "support days", "custom pack", "receipt address"} {
 		if err == nil || !strings.Contains(err.Error(), want) {
 			t.Errorf("want error about %q, got %v", want, err)
 		}

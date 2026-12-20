@@ -37,6 +37,15 @@
     </div>
     <label class="switch"><input type="checkbox" name="chat_enabled" value="1"{{if .Values.ChatEnabled}} checked{{end}}> {{$.T "admin.settings.chat"}}</label>
   </section>
+  <section class="card">
+    <h2>{{$.T "admin.settings.receipt"}}</h2>
+    <p class="muted">{{$.T "admin.settings.receipt_hint"}}</p>
+    <div class="grid-form">
+      <label>{{$.T "admin.settings.receipt_name"}}<input name="receipt_name" value="{{.Values.ReceiptName}}" maxlength="80" placeholder="{{$.T "site.name"}}"></label>
+      <label>{{$.T "admin.settings.receipt_tax_id"}}<input name="receipt_tax_id" value="{{.Values.ReceiptTaxID}}" maxlength="80" inputmode="numeric"></label>
+      <label class="wide">{{$.T "admin.settings.receipt_address"}}<textarea name="receipt_address" rows="3" maxlength="300">{{.Values.ReceiptAddress}}</textarea></label>
+    </div>
+  </section>
   <button class="btn btn-primary" type="submit">{{$.T "admin.save"}}</button>
 </form>
 {{- end}}

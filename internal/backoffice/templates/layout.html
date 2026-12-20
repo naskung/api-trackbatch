@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="robots" content="noindex, nofollow">
-  <title>{{.T (printf "admin.nav.%s" .Page)}} — {{.T "admin.title"}}</title>
+  <title>{{with .Title}}{{.}}{{else}}{{.T (printf "admin.nav.%s" .Page)}}{{end}} — {{.T "admin.title"}}</title>
   <link rel="icon" href="/static/favicon.svg" type="image/svg+xml">
   <link rel="stylesheet" href="{{.Base}}/static/admin.css?v={{.Assets}}">
   <script src="{{.Base}}/static/admin.js?v={{.Assets}}" defer></script>

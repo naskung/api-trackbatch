@@ -449,6 +449,9 @@ func (o *Office) saveSettings(w http.ResponseWriter, r *http.Request) {
 		SupportPhone:       f.Get("support_phone"),
 		SupportHours:       f.Get("support_hours"),
 		SupportDays:        f.Get("support_days"),
+		ReceiptName:        f.Get("receipt_name"),
+		ReceiptAddress:     f.Get("receipt_address"),
+		ReceiptTaxID:       f.Get("receipt_tax_id"),
 	}
 	if errPool != nil || errCustom != nil || errMonths != nil || values.Validate() != nil {
 		o.redirect(w, r, "/settings", "err", "bad_settings")

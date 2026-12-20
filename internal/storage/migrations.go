@@ -206,6 +206,19 @@ var migrations = []migration{
 			`CREATE INDEX IF NOT EXISTS idx_member_paid_numbers_expires_at ON member_paid_numbers (expires_at)`,
 		},
 	},
+	{
+		version: 8,
+		name:    "receipt numbers for paid credit lots",
+		statements: []string{
+			`ALTER TABLE credit_lots ADD COLUMN receipt_no INTEGER`,
+			`UPDATE credit_lots SET receipt_no = (
+				SELECT COUNT(*) FROM credit_lots p WHERE p.amount_satang > 0
+				AND (p.created_at < credit_lots.created_at OR (p.created_at = credit_lots.created_at AND p.id <= credit_lots.id))
+			) WHERE amount_satang > 0`,
+			`CREATE UNIQUE INDEX IF NOT EXISTS idx_credit_lots_receipt ON credit_lots (receipt_no)`,
+			`CREATE INDEX IF NOT EXISTS idx_credit_lots_created ON credit_lots (created_at)`,
+		},
+	},
 }
 
 func (s *Store) Migrate(ctx context.Context) error {
