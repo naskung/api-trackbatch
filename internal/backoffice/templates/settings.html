@@ -18,6 +18,7 @@
     <div class="grid-form">
       <label class="wide">{{$.T "admin.settings.packages"}}<input name="packages" value="{{.PackagesText}}" placeholder="100:99, 500:399, 2000:1290"><small class="muted">{{$.T "admin.settings.packages_hint"}}</small></label>
       <label>{{$.T "admin.settings.pool"}}<input name="credit_pool" type="number" min="0" value="{{.Values.CreditPool}}"><small class="muted">{{$.T "admin.settings.pool_hint"}}</small></label>
+      <label>{{$.T "admin.settings.custom_min"}}<input name="custom_min" type="number" min="0" value="{{.Values.CustomMinCredits}}"><small class="muted">{{$.T "admin.settings.custom_min_hint"}}</small></label>
       <label>{{$.T "admin.settings.expiry"}}<input name="credit_expiry_months" type="number" min="1" max="60" value="{{.Values.CreditExpiryMonths}}" required></label>
     </div>
   </section>

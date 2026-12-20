@@ -480,6 +480,13 @@ code, pre { font-family: var(--mono); }
 .offer-soldout { opacity: 0.6; }
 .offer-soldout:hover { border-color: var(--border); box-shadow: none; }
 .offer-status { display: block; font-weight: 600; color: var(--attention); text-align: center; }
+.custom-form { display: flex; flex-direction: column; flex: 1; gap: 6px; margin: 0; }
+.custom-amount { display: grid; gap: 4px; margin-top: 4px; color: var(--muted); font-size: 0.88rem; }
+.custom-amount input {
+  width: 100%; min-height: 46px; padding: 6px 12px; border: 1px solid var(--border); border-radius: 12px; background: var(--surface);
+  color: var(--ink); font: inherit; font-size: 1.4rem; font-weight: 700; font-variant-numeric: tabular-nums;
+}
+.custom-amount input:focus-visible { outline: 3px solid rgba(41, 82, 227, 0.35); outline-offset: 1px; border-color: var(--brand); }
 .offer-perks { list-style: none; margin: 18px 0 0; padding: 0; display: flex; flex-wrap: wrap; gap: 8px 22px; color: #334155; font-size: 0.9rem; }
 .offer-perks li { display: inline-flex; align-items: flex-start; gap: 6px; }
 .offer-perks .acc-icon { flex: none; width: 17px; height: 17px; margin-top: 3px; color: var(--delivered); }

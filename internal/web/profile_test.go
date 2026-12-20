@@ -102,7 +102,7 @@ func TestMembersReportTransfersAndSeeTheirStatus(t *testing.T) {
 	}{
 		{form("100", now.AddDate(0, 0, -10)), "transfer_time"},
 		{form("100", now.Add(time.Hour)), "transfer_time"},
-		{form("123", now), "transfer_package"},
+		{form("42", now), "transfer_package"},
 		{"package=100&date=yesterday&time=10:00", "transfer_time"},
 		{form("100", now.Add(-30*time.Minute)), "transfer_sent"},
 	}

@@ -179,6 +179,12 @@ type Offer struct {
 	Available bool
 }
 
+type CustomOffer struct {
+	Min       int
+	Max       int
+	Available bool
+}
+
 type Overview struct {
 	Balance       storage.CreditBalance
 	Lots          []storage.CreditLot
@@ -186,6 +192,7 @@ type Overview struct {
 	LatestPayment *storage.Payment
 	Transfers     []storage.Transfer
 	Offers        []Offer
+	Custom        *CustomOffer
 	AutoTopUp     bool
 	TransferOpen  bool
 	Settings      sitesettings.Values
@@ -204,6 +211,10 @@ func (s *Service) Overview(ctx context.Context, member *storage.Member) (Overvie
 	out := Overview{Settings: settings, AutoTopUp: s.StripeConfigured() && settings.AutoTopUp, TransferOpen: settings.PromptPayAccount != ""}
 	for _, p := range settings.Packages {
 		out.Offers = append(out.Offers, Offer{Package: p, Available: p.Credits <= forSale})
+	}
+	if settings.CustomOn() {
+		top := min(forSale, sitesettings.MaxCustomCredits)
+		out.Custom = &CustomOffer{Min: settings.CustomMinCredits, Max: max(top, settings.CustomMinCredits), Available: top >= settings.CustomMinCredits}
 	}
 	if member == nil {
 		return out, nil

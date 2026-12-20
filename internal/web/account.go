@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/naskung/api-trackbatch/internal/members"
+	"github.com/naskung/api-trackbatch/internal/sitesettings"
 	"github.com/naskung/api-trackbatch/internal/storage"
 )
 
@@ -22,6 +23,7 @@ type accountView struct {
 	Lots            []lotRow
 	Usage           []usageRow
 	Offers          []offerRow
+	Custom          *customView
 	Selected        *offerRow
 	AutoTopUp       bool
 	PromptPay       *promptPayView
@@ -98,6 +100,20 @@ type offerRow struct {
 	Best        bool
 	Save        int
 	Selected    bool
+	Custom      bool
+}
+
+type customView struct {
+	Min       int
+	Max       int
+	MinText   string
+	MaxText   string
+	Value     int
+	Price     string
+	PerCredit string
+	Tiers     string
+	Available bool
+	Selected  bool
 }
 
 type promptPayView struct {
@@ -203,6 +219,12 @@ func (s *Site) accountView(lang string, member storage.Member, signedIn bool, o 
 		view.PromptPay = &promptPayView{Account: o.Settings.PromptPayAccount, Name: o.Settings.PromptPayName}
 	}
 	view.Offers = offerRows(o.Offers)
+	if c := o.Custom; c != nil {
+		view.Custom = &customView{
+			Min: c.Min, Max: c.Max, MinText: groupDigits(int64(c.Min)), MaxText: groupDigits(int64(c.Max)),
+			Tiers: sitesettings.FormatPackages(o.Settings.Packages), Available: c.Available,
+		}
+	}
 	if !signedIn {
 		return view
 	}
@@ -211,6 +233,16 @@ func (s *Site) accountView(lang string, member storage.Member, signedIn bool, o 
 			if offer := &view.Offers[i]; offer.Available && offer.Credits == selected {
 				offer.Selected = true
 				view.Selected = offer
+			}
+		}
+		if c := view.Custom; c != nil && view.Selected == nil && selected > 0 {
+			if pkg, ok := o.Settings.Price(selected); ok && c.Available && selected >= c.Min && selected <= c.Max {
+				row := offerRows([]members.Offer{{Package: pkg, Available: true}})[0]
+				row.Selected, row.Custom = true, true
+				view.Selected = &row
+				c.Selected, c.Value, c.Price, c.PerCredit = true, selected, row.Price, row.PerCredit
+			} else {
+				view.Notice, view.NoticeTone = s.catalog.Translate(lang, "account.notice.custom_range", "min", c.MinText, "max", c.MaxText), "warn"
 			}
 		}
 	}
@@ -370,6 +402,14 @@ func (s *Site) transferForm(lang string, o members.Overview, now time.Time, sele
 			p.Checked, checked = true, true
 		}
 		form.Packages = append(form.Packages, p)
+	}
+	if selected != nil && selected.Custom {
+		form.Packages = append(form.Packages, transferPackage{
+			Credits:   selected.Credits,
+			Label:     s.catalog.Translate(lang, "account.transfer_option", "n", selected.CreditsText, "price", selected.Price),
+			Available: true,
+			Checked:   true,
+		})
 	}
 	return form
 }

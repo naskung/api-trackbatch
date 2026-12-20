@@ -439,6 +439,7 @@ func (o *Office) saveSettings(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	pool, errPool := strconv.Atoi(strings.TrimSpace(orZero(f.Get("credit_pool"))))
+	customMin, errCustom := strconv.Atoi(strings.TrimSpace(orZero(f.Get("custom_min"))))
 	months, errMonths := strconv.Atoi(strings.TrimSpace(f.Get("credit_expiry_months")))
 	values := sitesettings.Values{
 		AutoTopUp:          f.Get("auto_top_up") == "1",
@@ -447,12 +448,13 @@ func (o *Office) saveSettings(w http.ResponseWriter, r *http.Request) {
 		PromptPayName:      f.Get("promptpay_name"),
 		Packages:           packages,
 		CreditPool:         pool,
+		CustomMinCredits:   customMin,
 		CreditExpiryMonths: months,
 		SupportPhone:       f.Get("support_phone"),
 		SupportHours:       f.Get("support_hours"),
 		SupportDays:        f.Get("support_days"),
 	}
-	if errPool != nil || errMonths != nil || values.Validate() != nil {
+	if errPool != nil || errCustom != nil || errMonths != nil || values.Validate() != nil {
 		o.redirect(w, r, "/settings", "err", "bad_settings")
 		return
 	}

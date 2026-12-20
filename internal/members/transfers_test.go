@@ -24,8 +24,8 @@ func TestTransferReportsAreCheckedThenCreditedByStaff(t *testing.T) {
 	if err != nil || !summary.TransferOpen || summary.PendingTransfers != 0 || summary.Balance.Credits != 0 {
 		t.Fatalf("summary = %+v, %v", summary, err)
 	}
-	if _, err := e.svc.ReportTransfer(ctx, member, 123, e.now); !errors.Is(err, ErrUnknownPackage) {
-		t.Fatalf("credits must match a package, got %v", err)
+	if _, err := e.svc.ReportTransfer(ctx, member, 42, e.now); !errors.Is(err, ErrUnknownPackage) {
+		t.Fatalf("credits below the custom minimum must be refused, got %v", err)
 	}
 	for _, at := range []time.Time{e.now.Add(11 * time.Minute), e.now.Add(-TransferWindow - time.Minute)} {
 		if _, err := e.svc.ReportTransfer(ctx, member, 100, at); !errors.Is(err, ErrTransferTime) {
@@ -83,5 +83,49 @@ func TestTransferReportsAreCheckedThenCreditedByStaff(t *testing.T) {
 	}
 	if left, _ := e.svc.MemberTransfers(ctx, member.ID, 10); len(left) != 1 || left[0].Status != "pending" {
 		t.Fatalf("purge should keep only the waiting report: %+v", left)
+	}
+}
+
+func TestCustomAmountsArePricedByTheServer(t *testing.T) {
+	e := newEnv(t)
+	ctx := context.Background()
+	member, _ := e.signIn(t)
+	values, _ := e.settings.Get(ctx)
+	values.PromptPayAccount = "0812345678"
+	values.CreditPool = 300
+	e.settings.Save(ctx, values)
+
+	overview, err := e.svc.Overview(ctx, &member)
+	if err != nil || overview.Custom == nil || overview.Custom.Min != 50 || overview.Custom.Max != 300 || !overview.Custom.Available {
+		t.Fatalf("custom offer = %+v, %v", overview.Custom, err)
+	}
+	report, err := e.svc.ReportTransfer(ctx, member, 123, e.now)
+	if err != nil || report.Credits != 123 || report.AmountSatang != 12200 {
+		t.Fatalf("123 credits at the 100-credit rate should cost 122 baht: %+v, %v", report, err)
+	}
+	if _, err := e.svc.ReportTransfer(ctx, member, 301, e.now); !errors.Is(err, ErrSoldOut) {
+		t.Fatalf("custom amounts must not pass the pool, got %v", err)
+	}
+	if _, err := e.svc.StartCheckout(ctx, member, 77, "x", "th"); err != nil {
+		t.Fatalf("checkout should take a custom amount: %v", err)
+	}
+	if payment, _, _ := e.store.LatestPayment(ctx, member.ID); payment.Credits != 77 || payment.AmountSatang != 7700 {
+		t.Fatalf("custom checkout = %+v", payment)
+	}
+
+	values.CustomMinCredits = 0
+	e.settings.Save(ctx, values)
+	if overview, _ := e.svc.Overview(ctx, &member); overview.Custom != nil {
+		t.Fatalf("a switched-off custom pack must not be offered: %+v", overview.Custom)
+	}
+	if _, err := e.svc.ReportTransfer(ctx, member, 123, e.now); !errors.Is(err, ErrUnknownPackage) {
+		t.Fatalf("a switched-off custom pack must refuse custom amounts, got %v", err)
+	}
+
+	values.CustomMinCredits = 50
+	values.CreditPool = 40
+	e.settings.Save(ctx, values)
+	if overview, _ := e.svc.Overview(ctx, &member); overview.Custom == nil || overview.Custom.Available {
+		t.Fatalf("a pool below the minimum leaves the custom pack sold out: %+v", overview.Custom)
 	}
 }

@@ -314,7 +314,7 @@ func TestOwnerChangesPaymentAndSupportSettings(t *testing.T) {
 	session := env.mustLogin("owner", "owner password")
 	form := url.Values{
 		"auto_top_up": {"1"}, "chat_enabled": {"1"}, "promptpay_account": {"0812345678"}, "promptpay_name": {"Test Shop"},
-		"packages": {"100:99, 500:399"}, "credit_pool": {"2000"}, "credit_expiry_months": {"6"},
+		"packages": {"100:99, 500:399"}, "credit_pool": {"2000"}, "custom_min": {"80"}, "credit_expiry_months": {"6"},
 		"support_phone": {"090-000-0000"}, "support_hours": {"09.00–17.00"}, "support_days": {sitesettings.DaysMonSat},
 	}
 	rec := env.do(http.MethodPost, base+"/settings", form, session)
@@ -323,7 +323,7 @@ func TestOwnerChangesPaymentAndSupportSettings(t *testing.T) {
 	}
 	values, _ := env.settings.Get(context.Background())
 	if !values.AutoTopUp || values.PromptPayAccount != "0812345678" || len(values.Packages) != 2 || values.CreditPool != 2000 ||
-		values.CreditExpiryMonths != 6 || values.SupportPhone != "090-000-0000" || !values.ChatEnabled {
+		values.CreditExpiryMonths != 6 || values.SupportPhone != "090-000-0000" || !values.ChatEnabled || values.CustomMinCredits != 80 {
 		t.Fatalf("saved values = %+v", values)
 	}
 
@@ -338,6 +338,11 @@ func TestOwnerChangesPaymentAndSupportSettings(t *testing.T) {
 	for k, v := range form {
 		bad[k] = v
 	}
+	bad.Set("custom_min", "-5")
+	if rec := env.do(http.MethodPost, base+"/settings", bad, session); !strings.Contains(location(rec), "err=bad_settings") {
+		t.Fatalf("a negative custom minimum = %q", location(rec))
+	}
+	bad.Set("custom_min", "80")
 	bad.Set("packages", "lots")
 	if rec := env.do(http.MethodPost, base+"/settings", bad, session); !strings.Contains(location(rec), "err=bad_packages") {
 		t.Fatalf("bad packages = %q", location(rec))

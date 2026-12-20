@@ -147,6 +147,48 @@
     });
   }
 
+  document.querySelectorAll("[data-custom-input]").forEach(function (input) {
+    var output = input.form && input.form.querySelector("[data-custom-price]");
+    var tiers = (input.dataset.tiers || "")
+      .split(",")
+      .map(function (part) {
+        var pair = part.split(":");
+        return { credits: parseInt(pair[0], 10), price: parseInt(pair[1], 10) };
+      })
+      .filter(function (tier) {
+        return tier.credits > 0 && tier.price > 0;
+      });
+    if (!output || !tiers.length) {
+      return;
+    }
+    var group = function (n) {
+      return String(n).replace(/\B(?=(\d{3})+(?!\d))/g, ",");
+    };
+    var update = function () {
+      var n = Number(input.value);
+      if (!Number.isInteger(n) || n < Number(input.min) || n > Number(input.max)) {
+        output.textContent = output.dataset.range;
+        return;
+      }
+      var tier = tiers[0];
+      tiers.forEach(function (t) {
+        if (t.credits <= n) {
+          tier = t;
+        }
+      });
+      var price = Math.floor((n * tier.price + tier.credits - 1) / tier.credits);
+      tiers.forEach(function (t) {
+        if (t.credits >= n && t.price < price) {
+          price = t.price;
+        }
+      });
+      output.textContent = output.dataset.template
+        .replace("{price}", group(price))
+        .replace("{per}", (price / n).toFixed(2));
+    };
+    input.addEventListener("input", update);
+  });
+
   if (navigator.clipboard) {
     document.querySelectorAll("[data-copy]").forEach(function (button) {
       var label = button.querySelector("[data-copy-label]");

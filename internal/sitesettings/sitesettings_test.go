@@ -20,13 +20,14 @@ func TestSettingsStartWithDefaultsAndRoundTrip(t *testing.T) {
 
 	v, err := svc.Get(ctx)
 	if err != nil || v.CreditExpiryMonths != 12 || v.SupportDays != DaysMonSat || v.AutoTopUp || !v.ChatEnabled || len(v.Packages) != 0 ||
-		v.SupportPhone != "090-9966818" || v.SupportHours != "09.00–17.00" {
+		v.SupportPhone != "090-9966818" || v.SupportHours != "09.00–17.00" || v.CustomMinCredits != 50 || v.CustomOn() {
 		t.Fatalf("defaults = %+v, %v", v, err)
 	}
 	v.AutoTopUp = true
 	v.PromptPayAccount = "0812345678"
 	v.Packages, _ = ParsePackages("500:399, 100:99")
 	v.CreditPool = 1000
+	v.CustomMinCredits = 0
 	v.SupportHours = "09.00–17.00"
 	v.ChatEnabled = false
 	if err := svc.Save(ctx, v); err != nil {
@@ -38,6 +39,12 @@ func TestSettingsStartWithDefaultsAndRoundTrip(t *testing.T) {
 	}
 	if p, ok := got.Package(500); !ok || p.PriceBaht != 399 {
 		t.Fatalf("package 500 = %+v %v", p, ok)
+	}
+	if got.CustomMinCredits != 0 || got.CustomOn() {
+		t.Fatalf("a custom pack turned off must stay off, got %d", got.CustomMinCredits)
+	}
+	if _, ok := got.Price(300); ok {
+		t.Fatal("no custom amounts while the custom pack is off")
 	}
 	got.SupportPhone = ""
 	if err := svc.Save(ctx, got); err != nil {
@@ -59,13 +66,52 @@ func TestSettingsRejectBadValues(t *testing.T) {
 		}
 	}
 	bad := Defaults()
+	bad.CustomMinCredits = -1
 	bad.CreditExpiryMonths = 0
 	bad.SupportPhone = strings.Repeat("9", 81)
 	bad.SupportDays = "sundays"
 	err := bad.Validate()
-	for _, want := range []string{"expiry", "80 characters", "support days"} {
+	for _, want := range []string{"expiry", "80 characters", "support days", "custom pack"} {
 		if err == nil || !strings.Contains(err.Error(), want) {
 			t.Errorf("want error about %q, got %v", want, err)
 		}
+	}
+}
+
+func TestCustomAmountsFollowThePackTiers(t *testing.T) {
+	v := Defaults()
+	v.Packages, _ = ParsePackages("100:199, 500:890, 1000:1590")
+	for credits, want := range map[int]int{
+		50:   100,
+		100:  199,
+		300:  597,
+		447:  890,
+		500:  890,
+		700:  1246,
+		999:  1590,
+		1000: 1590,
+		2000: 3180,
+	} {
+		p, ok := v.Price(credits)
+		if !ok || p.Credits != credits || p.PriceBaht != want {
+			t.Errorf("price of %d = %+v %v, want %d baht", credits, p, ok, want)
+		}
+	}
+	for _, credits := range []int{0, 49, MaxCustomCredits + 1} {
+		if _, ok := v.Price(credits); ok {
+			t.Errorf("%d credits must not be sold", credits)
+		}
+	}
+	last := 0
+	for credits := 50; credits <= 3000; credits++ {
+		p, _ := v.Price(credits)
+		if p.PriceBaht < last {
+			t.Fatalf("%d credits cost %d, less than one credit fewer (%d)", credits, p.PriceBaht, last)
+		}
+		last = p.PriceBaht
+	}
+	none := Defaults()
+	if _, ok := none.Price(100); ok || none.CustomOn() {
+		t.Fatal("no custom amounts without packages to price them")
 	}
 }

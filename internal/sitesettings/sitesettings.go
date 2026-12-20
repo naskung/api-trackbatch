@@ -30,6 +30,7 @@ type Values struct {
 	PromptPayName      string
 	Packages           []Package
 	CreditPool         int
+	CustomMinCredits   int
 	CreditExpiryMonths int
 	SupportPhone       string
 	SupportHours       string
@@ -40,11 +41,14 @@ type Values struct {
 const (
 	DefaultSupportPhone = "090-9966818"
 	DefaultSupportHours = "09.00–17.00"
+	DefaultCustomMin    = 50
+	MaxCustomCredits    = 1000000
 )
 
 func Defaults() Values {
 	return Values{
 		CreditExpiryMonths: 12,
+		CustomMinCredits:   DefaultCustomMin,
 		SupportPhone:       DefaultSupportPhone,
 		SupportHours:       DefaultSupportHours,
 		SupportDays:        DaysMonSat,
@@ -60,10 +64,40 @@ func (v Values) Package(credits int) (Package, bool) {
 	return v.Packages[i], true
 }
 
+func (v Values) CustomOn() bool {
+	return v.CustomMinCredits > 0 && len(v.Packages) > 0
+}
+
+func (v Values) Price(credits int) (Package, bool) {
+	if p, ok := v.Package(credits); ok {
+		return p, true
+	}
+	if !v.CustomOn() || credits < v.CustomMinCredits || credits > MaxCustomCredits {
+		return Package{}, false
+	}
+	tier := v.Packages[0]
+	for _, p := range v.Packages {
+		if p.Credits <= credits {
+			tier = p
+		}
+	}
+	n := int64(credits)
+	price := (n*int64(tier.PriceBaht) + int64(tier.Credits) - 1) / int64(tier.Credits)
+	for _, p := range v.Packages {
+		if p.Credits >= credits {
+			price = min(price, int64(p.PriceBaht))
+		}
+	}
+	return Package{Credits: credits, PriceBaht: int(price)}, true
+}
+
 func (v Values) Validate() error {
 	var errs []error
 	if v.CreditPool < 0 {
 		errs = append(errs, errors.New("credit pool must not be negative"))
+	}
+	if v.CustomMinCredits < 0 || v.CustomMinCredits > MaxCustomCredits {
+		errs = append(errs, errors.New("custom pack minimum must be 0 to 1000000 credits"))
 	}
 	if v.CreditExpiryMonths < 1 || v.CreditExpiryMonths > 60 {
 		errs = append(errs, errors.New("credit expiry must be 1 to 60 months"))
@@ -157,6 +191,9 @@ func (s *Service) Get(ctx context.Context) (Values, error) {
 	if n, err := strconv.Atoi(raw[prefix+"credit_pool"]); err == nil && n >= 0 {
 		v.CreditPool = n
 	}
+	if n, err := strconv.Atoi(raw[prefix+"custom_min"]); err == nil && n >= 0 && n <= MaxCustomCredits {
+		v.CustomMinCredits = n
+	}
 	if n, err := strconv.Atoi(raw[prefix+"credit_expiry_months"]); err == nil && n >= 1 && n <= 60 {
 		v.CreditExpiryMonths = n
 	}
@@ -178,6 +215,7 @@ func (s *Service) Save(ctx context.Context, v Values) error {
 		prefix + "support_days":         v.SupportDays,
 		prefix + "packages":             FormatPackages(v.Packages),
 		prefix + "credit_pool":          strconv.Itoa(v.CreditPool),
+		prefix + "custom_min":           strconv.Itoa(v.CustomMinCredits),
 		prefix + "credit_expiry_months": strconv.Itoa(v.CreditExpiryMonths),
 	}
 	s.mu.Lock()

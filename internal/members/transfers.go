@@ -58,15 +58,11 @@ func (s *Service) ReportTransfer(ctx context.Context, member storage.Member, cre
 	if settings.PromptPayAccount == "" {
 		return storage.Transfer{}, ErrTransferOff
 	}
-	priceBaht := -1
-	for _, p := range settings.Packages {
-		if p.Credits == credits {
-			priceBaht = p.PriceBaht
-		}
-	}
-	if priceBaht < 0 {
+	pkg, ok := settings.Price(credits)
+	if !ok {
 		return storage.Transfer{}, ErrUnknownPackage
 	}
+	priceBaht := pkg.PriceBaht
 	now := s.now()
 	if transferredAt.After(now.Add(transferLead)) || transferredAt.Before(now.Add(-TransferWindow)) {
 		return storage.Transfer{}, ErrTransferTime

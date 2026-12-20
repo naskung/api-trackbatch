@@ -33,7 +33,7 @@ func (s *Service) StartCheckout(ctx context.Context, member storage.Member, cred
 	if !s.StripeConfigured() || !settings.AutoTopUp {
 		return "", ErrAutoTopUpOff
 	}
-	pkg, ok := settings.Package(credits)
+	pkg, ok := settings.Price(credits)
 	if !ok {
 		return "", ErrUnknownPackage
 	}

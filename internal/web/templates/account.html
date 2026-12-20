@@ -69,6 +69,30 @@
     </div>
   </li>
   {{- end}}
+  {{- with .Custom}}
+  <li class="offer offer-custom{{if .Selected}} offer-selected{{end}}{{if not .Available}} offer-soldout{{end}}" data-offer-custom>
+    <p class="offer-credits">{{$.T "account.custom_title"}}</p>
+    {{- if not .Available}}
+    <p class="offer-per">{{$.T "account.custom_range" "min" .MinText "max" .MaxText}}</p>
+    <div class="offer-action"><span class="offer-status">{{$.T "account.soldout"}}</span></div>
+    {{- else if not $.Account.SignedIn}}
+    <p class="offer-per">{{$.T "account.custom_range" "min" .MinText "max" .MaxText}}</p>
+    <div class="offer-action"><a class="button button-ghost" href="/account/login">{{$.T "account.offer_signin"}}</a></div>
+    {{- else if or $.Account.AutoTopUp $.Account.PromptPay}}
+    <form class="custom-form" {{if $.Account.AutoTopUp}}method="post" action="/account/buy"{{else}}method="get" action="/account#pay"{{end}}>
+      <label class="custom-amount"><span>{{$.T "account.custom_label"}}</span><input type="number" name="package" min="{{.Min}}" max="{{.Max}}" step="1" inputmode="numeric" required{{if .Value}} value="{{.Value}}"{{end}} data-custom-input data-tiers="{{.Tiers}}"></label>
+      <p class="offer-per" data-custom-price data-range="{{$.T "account.custom_range" "min" .MinText "max" .MaxText}}" data-template="{{$.T "account.custom_price" "price" "{price}" "per" "{per}"}}">{{if .Value}}{{$.T "account.custom_price" "price" .Price "per" .PerCredit}}{{else}}{{$.T "account.custom_range" "min" .MinText "max" .MaxText}}{{end}}</p>
+      <div class="offer-action">
+        {{- if $.Account.AutoTopUp}}
+        <button class="button button-ghost" type="submit">{{template "acc-icon" "qr"}}{{$.T "account.pay_qr"}}</button>
+        {{- else}}
+        <button class="button {{if .Selected}}button-primary{{else}}button-ghost{{end}}" type="submit">{{if .Selected}}{{template "acc-icon" "check"}}{{end}}{{$.T "account.custom_choose"}}</button>
+        {{- end}}
+      </div>
+    </form>
+    {{- end}}
+  </li>
+  {{- end}}
 </ul>
 <ul class="offer-perks">
   <li>{{template "acc-icon" "check"}}{{$.Priced "account.perk_rate"}}</li>

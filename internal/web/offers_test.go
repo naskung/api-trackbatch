@@ -70,8 +70,11 @@ func TestPackCardsLeadEachVisitorToTheNextStep(t *testing.T) {
 			t.Errorf("guest pack cards should contain %q", want)
 		}
 	}
-	if n := strings.Count(guest, `href="/account/login">เข้าสู่ระบบเพื่อซื้อ`); n != 3 {
-		t.Errorf("each pack should lead a guest to sign in, found %d", n)
+	if n := strings.Count(guest, `href="/account/login">เข้าสู่ระบบเพื่อซื้อ`); n != 4 {
+		t.Errorf("each pack and the custom card should lead a guest to sign in, found %d", n)
+	}
+	if !strings.Contains(guest, "กำหนดจำนวนเอง") || !strings.Contains(guest, "ใส่ได้ 50–1,000 เครดิต ราคาตามขั้นแพ็ก") || strings.Contains(guest, "data-custom-input") {
+		t.Error("guests see the custom card and its range but no amount box")
 	}
 	if strings.Contains(guest, "?package=") || strings.Contains(guest, `action="/account/buy"`) {
 		t.Error("a guest cannot choose or pay before signing in")
@@ -104,10 +107,28 @@ func TestPackCardsLeadEachVisitorToTheNextStep(t *testing.T) {
 		t.Errorf("once a pack is chosen only its button stands out, got %q", primary)
 	}
 
-	for _, target := range []string{"/account?package=123", "/account?package=abc"} {
+	for _, target := range []string{"/account?package=20", "/account?package=1001", "/account?package=abc"} {
 		if body := e.do(http.MethodGet, target, "", session).Body.String(); strings.Contains(body, "offer-selected") || strings.Contains(body, "data-pay-amount") {
-			t.Errorf("%s is not a pack and must not be selected", target)
+			t.Errorf("%s is not a pack or a custom amount and must not be selected", target)
 		}
+	}
+	if body := e.do(http.MethodGet, "/account?package=20", "", session).Body.String(); !strings.Contains(body, "จำนวนเครดิตแบบกำหนดเองต้องอยู่ระหว่าง 50–1,000 เครดิต") {
+		t.Error("an amount outside the custom range should explain the range")
+	}
+
+	custom := e.do(http.MethodGet, "/account?package=700", "", session).Body.String()
+	for _, want := range []string{
+		`class="offer offer-custom offer-selected"`, `method="get" action="/account#pay"`,
+		`name="package" min="50" max="1000" step="1" inputmode="numeric" required value="700"`, `data-tiers="100:199, 500:890, 1000:1590"`,
+		"1,246 บาท · ตกเลขละ 1.78 บาท", `data-pay-amount="700"`, "ยอดที่ต้องโอน (700 เครดิต)", `<strong>1,246 บาท</strong>`, `data-copy="1246"`,
+		`name="package" value="700" checked`, "700 เครดิต · 1,246 บาท",
+	} {
+		if !strings.Contains(custom, want) {
+			t.Errorf("after choosing 700 credits the page should contain %q", want)
+		}
+	}
+	if strings.Contains(custom, `name="package" value="100" checked`) || strings.Contains(custom, `class="offer offer-selected"`) {
+		t.Error("a custom amount must not also select a pack")
 	}
 
 	values.CreditPool = 50
@@ -121,8 +142,14 @@ func TestPackCardsLeadEachVisitorToTheNextStep(t *testing.T) {
 	values.AutoTopUp = true
 	e.settings.Save(ctx, values)
 	auto := e.do(http.MethodGet, "/account", "", session).Body.String()
-	if n := strings.Count(auto, `action="/account/buy"`); n != 3 || !strings.Contains(auto, "จ่ายผ่าน QR") || strings.Contains(auto, "?package=") {
-		t.Errorf("with automatic top-up every pack pays by QR (%d forms)", n)
+	if n := strings.Count(auto, `action="/account/buy"`); n != 4 || !strings.Contains(auto, "จ่ายผ่าน QR") || strings.Contains(auto, "?package=") {
+		t.Errorf("with automatic top-up every pack and the custom card pay by QR (%d forms)", n)
+	}
+
+	values.CustomMinCredits = 0
+	e.settings.Save(ctx, values)
+	if off := e.do(http.MethodGet, "/account", "", session).Body.String(); strings.Contains(off, "offer-custom") {
+		t.Error("a switched-off custom pack must not show")
 	}
 }
 

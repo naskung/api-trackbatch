@@ -551,6 +551,20 @@
 - ผล: `gofmt -l .` ว่าง, `go vet ./...` ผ่าน, `go test -count=1 ./...` ผ่านทุกแพ็กเกจ (165 test functions), E2E 22/22 (ข้อ "every carrier costs credits" ขยายเป็นเช็กซ้ำในแท็บใหม่ด้วย `CACHE_TTL=0s`: ไปรษณีย์ไทยถูกถามอีกรอบ เครดิตไม่ลด)
 - ยังไม่ได้ขึ้นเว็บจริง รอคำสั่ง deploy
 
+## 45. แพ็กกำหนดเอง: ลูกค้าเลือกจำนวนเครดิตเอง (2026-12-20 16:40)
+
+- เจ้าของเว็บขอแพ็กแบบเลือกจำนวนเครดิตเองได้ เลือกเอง 2 ข้อ: ราคาตามขั้นแพ็ก และขั้นต่ำ 50 เครดิต
+- `sitesettings`: ค่าใหม่ `CustomMinCredits` (คีย์ `site.custom_min`, ค่าเริ่มต้น `DefaultCustomMin` = 50, 0 = ปิด, ไม่เกิน `MaxCustomCredits` 1,000,000) `CustomOn()` และ `Price(credits)`: แพ็กที่ตรงจำนวนใช้ราคาแพ็ก จำนวนอื่นใช้อัตราของแพ็กที่ใหญ่ที่สุดที่ไม่เกินจำนวนนั้น (ต่ำกว่าแพ็กเล็กสุดใช้อัตราแพ็กเล็กสุด) ปัดขึ้นเป็นบาท และไม่เกินราคาแพ็กที่ใหญ่กว่า กับแพ็ก 100:199, 500:890, 1000:1590 ได้ 50 = 100 บาท, 300 = 597, 700 = 1,246, 999 = 1,590 (เท่าแพ็ก 1000 แทน 1,779), 2,000 = 3,180
+- `members`: `StartCheckout` และ `ReportTransfer` ใช้ `Price` แทนการหาแพ็กตรงตัว `Overview.Custom` ให้ช่วงขั้นต่ำถึงเครดิตที่ยังขายได้ (ขายเกินโควตาไม่ได้เหมือนแพ็ก)
+- หน้า `/account`: การ์ด "กำหนดจำนวนเอง" ต่อท้ายแพ็ก ช่องตัวเลข (min/max ตามช่วง) ฟอร์ม GET `/account#pay` (โอนเอง) หรือ POST `/account/buy` (QR อัตโนมัติ) แขกเห็นช่วงกับปุ่มเข้าสู่ระบบ `?package=N` ในช่วงถูกเลือกให้กล่องยอดโอนและฟอร์มแจ้งโอน (มีตัวเลือกจำนวนนั้นติ๊กไว้) นอกช่วงขึ้น `account.notice.custom_range` `site.js` แสดงราคาตัวอย่างตอนพิมพ์ด้วยสูตรเดียวกัน (`data-tiers`) แต่ราคาจริงคิดที่เซิร์ฟเวอร์เสมอ
+- หลังบ้าน → ตั้งค่า: ช่อง "แพ็กกำหนดเอง: ขั้นต่ำ (เครดิต)" พร้อมคำอธิบาย
+- ข้อความใหม่ 8 คีย์ใน 3 ภาษา: `account.custom_title`, `account.custom_label`, `account.custom_range`, `account.custom_price`, `account.custom_choose`, `account.notice.custom_range`, `admin.settings.custom_min`, `admin.settings.custom_min_hint`
+- เทสต์: `TestCustomAmountsFollowThePackTiers` (ราคาแต่ละขั้น ช่วงที่ไม่ขาย และราคาไม่ลดเมื่อจำนวนเพิ่มตั้งแต่ 50 ถึง 3,000), ค่าเริ่มต้นและการปิดใน `TestSettingsStartWithDefaultsAndRoundTrip`/`TestSettingsRejectBadValues`, `TestCustomAmountsArePricedByTheServer` (members: แจ้งโอน 123 เครดิต = 122 บาท, เกินโควตาถูกปฏิเสธ, QR รับจำนวนเอง, ปิดแล้วไม่ขาย, โควตาต่ำกว่าขั้นต่ำขึ้นหมด), `TestPackCardsLeadEachVisitorToTheNextStep` (การ์ดสำหรับแขก เลือก 700 แล้วยอดโอน 1,246 บาทและฟอร์มแจ้งโอนตาม นอกช่วงขึ้นคำเตือน QR 4 ฟอร์ม ปิดแล้วการ์ดหาย), หลังบ้านบันทึก `custom_min` และปฏิเสธค่าติดลบ เทสต์เดิมที่ใช้ 123 เครดิตเป็น "แพ็กที่ไม่มี" เปลี่ยนเป็น 42 (ต่ำกว่าขั้นต่ำ)
+- E2E ข้อใหม่ "custom pack" (`../trackbatch/e2e/run.mjs`): เจ้าของตั้งแพ็กในหลังบ้าน (ช่องขั้นต่ำเริ่มที่ 50) สมาชิกพิมพ์ 700 เห็น "1,246 บาท · ตกเลขละ 1.78 บาท" ทันที พิมพ์ 999 เห็น 1,590 บาท กดเลือกแล้วกล่องยอดโอนและฟอร์มแจ้งโอนเป็น 700 แจ้งโอนแล้วหลังบ้านเห็น 700 เครดิต 1,246 บาท ภาพ `e2e/output/account-custom-mobile.png` ตรวจแล้ว
+- แก้เอกสาร: README, ARCHITECTURE, `CLAUDE.md`
+- ผล: `gofmt -l .` ว่าง, `go vet ./...` ผ่าน, `go test -count=1 ./...` ผ่านทุกแพ็กเกจ (167 test functions), E2E 23/23
+- ยังไม่ได้ขึ้นเว็บจริง ฐานข้อมูลจริงยังไม่มีค่า `site.*` จึงใช้ค่าเริ่มต้น 50 ทันทีหลัง deploy การ์ดจะขึ้นเมื่อเจ้าของตั้งแพ็กในหลังบ้านแล้ว
+
 ## ผลการทดสอบล่าสุด (2026-12-20)
 
 ```text
@@ -562,7 +576,7 @@ $ go test -count=1 ./...
 ok  cmd/admin, internal/adzones, internal/backoffice, internal/carrier, internal/chat, internal/config, internal/httpapi,
     internal/members, internal/provider, internal/provider/seventeentrack, internal/provider/thailandpost, internal/ratelimit,
     internal/sitesettings, internal/storage, internal/tracking, internal/visitors, internal/web
-165 test functions ผ่าน 0 ล้มเหลว
+167 test functions ผ่าน 0 ล้มเหลว
 ```
 
 E2E ในเบราว์เซอร์ (หลัง `fvm flutter build web ...` ใน `../trackbatch` แล้วรัน `node run.mjs` ใน `../trackbatch/e2e`)
@@ -587,11 +601,12 @@ PASS cookie consent: decline keeps the language for the session only, accept rem
 PASS visitor counter: site pages and the app send empty heartbeats and the footer shows the counts
 PASS members: Google sign-in, PromptPay top-up, credits in /track/, back office grant and chat
 PASS every carrier costs credits: Thailand Post waits for check here, a number costs a credit once and re-checks are free
+PASS custom pack: a member types an amount, sees the tier price, chooses it and reports the transfer
 PASS the app has the site header, footer, chat, cookie bar and sponsor box, and choices follow the visitor
 PASS ad zones: staff drag banners and Google units onto the board; banners rotate on site pages and in the app; Google waits for consent and never reaches /track/
 PASS typed numbers are looked up without a bill; recipient names show, search and export, and never leave the browser
 SKIP real bill (set TRACKBATCH_REAL_BILL to the PDF path)
-22/22 scenarios passed
+23/23 scenarios passed
 ```
 
 ## งานค้าง
