@@ -24,12 +24,14 @@
       <li>{{.T "guide.step1"}}</li>
       <li>{{.T "guide.step2"}}</li>
       <li>{{.T "guide.step3"}}</li>
-      <li>{{.T "guide.step4"}}</li>
+      <li>{{.Priced "guide.step4"}}</li>
       <li>{{.T "guide.step5"}}</li>
     </ol>
     <p><a class="button button-primary" href="/track/">{{.T "nav.start"}}</a></p>
   </div>
 </section>
+
+{{template "zone-row" $.Zone "middle"}}
 
 <section class="section section-muted" id="carriers">
   <div class="container narrow">
@@ -63,7 +65,7 @@
       {{- end}}
     </ul>
     <p class="hint">{{.T "guide.carriers.shape_note"}}</p>
-    <p class="hint">{{.T "guide.carriers.service_note"}}</p>
+    <p class="hint">{{.Priced "guide.carriers.service_note"}}</p>
     <p class="hint">{{.T "guide.carriers.link_note"}}</p>
   </div>
 </section>
@@ -160,7 +162,7 @@
       <details><summary>{{.T "guide.trouble.q4"}}</summary><p>{{.T "guide.trouble.a4"}}</p></details>
       <details><summary>{{.T "guide.trouble.q5"}}</summary><p>{{.T "guide.trouble.a5"}}</p></details>
       <details><summary>{{.T "guide.trouble.q6"}}</summary><p>{{.T "guide.trouble.a6"}}</p></details>
-      <details><summary>{{.T "guide.trouble.q7"}}</summary><p>{{.T "guide.trouble.a7"}}</p></details>
+      <details><summary>{{.T "guide.trouble.q7"}}</summary><p>{{.Priced "guide.trouble.a7"}}</p></details>
       <details><summary>{{.T "guide.trouble.q8"}}</summary><p>{{.T "guide.trouble.a8"}}</p></details>
     </div>
   </div>

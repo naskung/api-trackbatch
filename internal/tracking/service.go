@@ -2,6 +2,10 @@ package tracking
 
 import (
 	"context"
+	"crypto/hmac"
+	"crypto/sha256"
+	"encoding/hex"
+	"fmt"
 	"log/slog"
 	"slices"
 	"sync"
@@ -35,6 +39,9 @@ type Settings struct {
 	ClientDailyLookupLimit  int
 	MeteredMonthlyLimit     int
 	MeteredClientDailyLimit int
+	ChargeEveryLookup       bool
+	FreeRecheck             time.Duration
+	RecheckKey              []byte
 	ProviderTimeout         time.Duration
 	QuotaLocation           *time.Location
 }
@@ -46,6 +53,8 @@ type Store interface {
 	ReleaseQuota(ctx context.Context, day string, amount int, scopes []string) error
 	QuotaUsed(ctx context.Context, day, scope string) (int, error)
 	QuotaUsedBetween(ctx context.Context, scope, fromDay, beforeDay string) (int, error)
+	PaidNumbers(ctx context.Context, memberID int64, hashes []string, now time.Time) (map[string]bool, error)
+	RememberPaidNumbers(ctx context.Context, memberID int64, hashes []string, now, expiresAt time.Time) error
 }
 
 type Caller struct {
@@ -380,26 +389,8 @@ func (s *Service) lookup(ctx context.Context, caller Caller, keys []storage.Cach
 
 func (s *Service) reserveMetered(ctx context.Context, caller Caller, now time.Time, lookups []*pendingLookup, freeScopes []storage.QuotaRequest, release func(int, []storage.QuotaRequest)) grant {
 	if caller.MemberID != 0 && s.credits != nil {
-		granted, giveBack, err := s.credits.Reserve(ctx, caller.MemberID, len(lookups))
-		if err != nil {
-			s.logger.Error("reserve credits failed", "error", err)
-			for _, p := range lookups {
-				s.finish(p, Result{Carrier: p.key.Carrier, Number: p.key.Number, Error: shipment.ErrProviderUnavailable})
-			}
-			return grant{}
-		}
-		if granted > 0 {
-			for _, p := range lookups[granted:] {
-				s.finish(p, Result{Carrier: p.key.Carrier, Number: p.key.Number, Error: shipment.ErrQuotaExceeded})
-			}
-			return grant{
-				lookups: lookups[:granted:granted],
-				giveBack: func(unused, uncharged int) {
-					if err := giveBack(context.WithoutCancel(ctx), unused+uncharged); err != nil {
-						s.logger.Error("release credits failed", "error", err)
-					}
-				},
-			}
+		if g, ok := s.reserveCredits(ctx, caller.MemberID, now, lookups); ok {
+			return g
 		}
 	}
 
@@ -415,6 +406,86 @@ func (s *Service) reserveMetered(ctx context.Context, caller Caller, now time.Ti
 			release(uncharged, meteredOnly)
 		},
 	}
+}
+
+func (s *Service) reserveCredits(ctx context.Context, memberID int64, now time.Time, lookups []*pendingLookup) (grant, bool) {
+	refuse := func(err error, what string) (grant, bool) {
+		s.logger.Error(what, "error", err)
+		for _, p := range lookups {
+			s.finish(p, Result{Carrier: p.key.Carrier, Number: p.key.Number, Error: shipment.ErrProviderUnavailable})
+		}
+		return grant{}, true
+	}
+	prepaid, due, hashes, err := s.splitPrepaid(ctx, memberID, now, lookups)
+	if err != nil {
+		return refuse(err, "read paid numbers failed")
+	}
+	granted := 0
+	giveBack := func(context.Context, int) error { return nil }
+	if len(due) > 0 {
+		if granted, giveBack, err = s.credits.Reserve(ctx, memberID, len(due)); err != nil {
+			return refuse(err, "reserve credits failed")
+		}
+	}
+	if granted == 0 && len(prepaid) == 0 {
+		return grant{}, false
+	}
+	for _, p := range due[granted:] {
+		s.finish(p, Result{Carrier: p.key.Carrier, Number: p.key.Number, Error: shipment.ErrQuotaExceeded})
+	}
+	charged := due[:granted:granted]
+	return grant{
+		lookups: append(slices.Clone(prepaid), charged...),
+		giveBack: func(int, int) {
+			refund := 0
+			var paid []string
+			for _, p := range charged {
+				if p.unused || (p.uncharged && !s.settings.ChargeEveryLookup) {
+					refund++
+				} else if hashes != nil {
+					paid = append(paid, hashes[p])
+				}
+			}
+			keep := context.WithoutCancel(ctx)
+			if err := giveBack(keep, refund); err != nil {
+				s.logger.Error("release credits failed", "error", err)
+			}
+			if err := s.store.RememberPaidNumbers(keep, memberID, paid, now, now.Add(s.settings.FreeRecheck)); err != nil {
+				s.logger.Error("remember paid numbers failed", "error", err)
+			}
+		},
+	}, true
+}
+
+func (s *Service) FreeRecheckOn() bool {
+	return s.settings.ChargeEveryLookup && s.settings.FreeRecheck > 0 && len(s.settings.RecheckKey) > 0
+}
+
+func (s *Service) splitPrepaid(ctx context.Context, memberID int64, now time.Time, lookups []*pendingLookup) ([]*pendingLookup, []*pendingLookup, map[*pendingLookup]string, error) {
+	if !s.FreeRecheckOn() {
+		return nil, lookups, nil, nil
+	}
+	hashes := make(map[*pendingLookup]string, len(lookups))
+	list := make([]string, len(lookups))
+	for i, p := range lookups {
+		mac := hmac.New(sha256.New, s.settings.RecheckKey)
+		fmt.Fprintf(mac, "%d|%s|%s", memberID, p.key.Carrier, p.key.Number)
+		list[i] = hex.EncodeToString(mac.Sum(nil))
+		hashes[p] = list[i]
+	}
+	paid, err := s.store.PaidNumbers(ctx, memberID, list, now)
+	if err != nil {
+		return nil, nil, nil, err
+	}
+	var prepaid, due []*pendingLookup
+	for _, p := range lookups {
+		if paid[hashes[p]] {
+			prepaid = append(prepaid, p)
+		} else {
+			due = append(due, p)
+		}
+	}
+	return prepaid, due, hashes, nil
 }
 
 func (s *Service) baseScopes(clientID string) []storage.QuotaRequest {

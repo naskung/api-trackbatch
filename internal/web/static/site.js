@@ -229,6 +229,60 @@
     }
   });
 
+  var still = window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+  document.querySelectorAll("[data-ad-zone]").forEach(function (zone) {
+    var slides = zone.querySelectorAll("[data-ad-slide]");
+    var dots = zone.querySelectorAll("[data-ad-dot]");
+    if (slides.length < 2) {
+      return;
+    }
+    var current = 0;
+    slides.forEach(function (slide, index) {
+      if (!slide.hidden) {
+        current = index;
+      }
+    });
+    var show = function (index) {
+      current = (index + slides.length) % slides.length;
+      slides.forEach(function (slide, i) {
+        slide.hidden = i !== current;
+      });
+      dots.forEach(function (dot, i) {
+        if (i === current) {
+          dot.setAttribute("aria-current", "true");
+        } else {
+          dot.removeAttribute("aria-current");
+        }
+      });
+    };
+    dots.forEach(function (dot, index) {
+      dot.addEventListener("click", function () {
+        show(index);
+      });
+    });
+    if (still) {
+      return;
+    }
+    var paused = false;
+    zone.addEventListener("pointerenter", function () {
+      paused = true;
+    });
+    zone.addEventListener("pointerleave", function () {
+      paused = false;
+    });
+    zone.addEventListener("focusin", function () {
+      paused = true;
+    });
+    zone.addEventListener("focusout", function () {
+      paused = false;
+    });
+    window.setInterval(function () {
+      if (!paused && !document.hidden && !zone.hidden) {
+        show(current + 1);
+      }
+    }, 7000);
+  });
+
   var dock = document.querySelector("[data-dock]");
   var bar = document.querySelector("[data-consent-bar]");
   if (dock && bar) {

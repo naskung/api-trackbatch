@@ -43,6 +43,7 @@ type Options struct {
 	GoogleConfigured bool
 	StripeConfigured bool
 	GoogleAdsEnabled bool
+	AdSenseClient    string
 	DatabasePath     string
 	WebDir           string
 	BackupDir        string
@@ -185,6 +186,12 @@ func (o *Office) routes(staticRoot fs.FS) {
 	o.mux.Handle("POST "+b+"/ads", protect.Handler(o.require(staff, o.createAd)))
 	post("/ads/{id}/toggle", staff, o.toggleAd)
 	post("/ads/{id}/delete", staff, o.deleteAd)
+	post("/ads/placements", staff, o.placeAd)
+	post("/ads/placements/{id}/move", staff, o.moveAd)
+	post("/ads/placements/{id}/delete", staff, o.unplaceAd)
+	post("/ads/google", staff, o.createGoogleAd)
+	post("/ads/google/{id}/toggle", staff, o.toggleGoogleAd)
+	post("/ads/google/{id}/delete", staff, o.deleteGoogleAd)
 	o.mux.Handle("GET "+b+"/server", o.require(serverRoles, o.server))
 	o.mux.Handle("GET "+b+"/settings", o.require(owner, o.settings))
 	post("/settings", owner, o.saveSettings)
@@ -354,6 +361,8 @@ var flashKeys = map[string]bool{
 	"granted": true, "revoked": true, "saved": true, "user_created": true, "user_updated": true,
 	"password_reset": true, "password_changed": true, "ad_created": true, "ad_updated": true, "ad_deleted": true,
 	"replied": true, "status": true,
+	"placed": true, "moved": true, "unplaced": true, "google_created": true, "google_updated": true, "google_deleted": true,
+	"bad_place": true, "zone_google": true, "google_track": true, "bad_google": true,
 	"unknown_member": true, "soldout": true, "bad_amount": true, "bad_settings": true, "bad_packages": true,
 	"bad_username": true, "bad_role": true, "weak_password": true, "duplicate": true, "last_owner": true, "self": true,
 	"wrong_password": true, "mismatch": true, "bad_ad": true, "bad_image": true, "empty": true, "too_long": true,
@@ -361,13 +370,16 @@ var flashKeys = map[string]bool{
 }
 
 func (o *Office) redirect(w http.ResponseWriter, r *http.Request, path, kind, key string) {
-	target := o.base + path
+	target, fragment, _ := strings.Cut(o.base+path, "#")
 	if key != "" {
 		sep := "?"
 		if strings.Contains(target, "?") {
 			sep = "&"
 		}
 		target += sep + kind + "=" + key
+	}
+	if fragment != "" {
+		target += "#" + fragment
 	}
 	http.Redirect(w, r, target, http.StatusSeeOther)
 }

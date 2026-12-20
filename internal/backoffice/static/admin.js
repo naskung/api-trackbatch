@@ -388,4 +388,98 @@
     document.addEventListener("visibilitychange", refreshInbox);
     refreshInbox();
   }
+  var board = document.querySelector("[data-ad-board]");
+  var placeForm = document.querySelector("[data-place-form]");
+  var moveForm = document.querySelector("[data-move-form]");
+  if (board && placeForm && moveForm) {
+    var drag = null;
+    var zoneAt = function (x, y) {
+      var target = document.elementFromPoint(x, y);
+      return target ? target.closest("[data-zone]") : null;
+    };
+    var mark = function (zone) {
+      board.querySelectorAll(".board-zone.is-over").forEach(function (node) {
+        if (node !== zone) {
+          node.classList.remove("is-over");
+        }
+      });
+      if (zone) {
+        zone.classList.add("is-over");
+      }
+    };
+    var finish = function (event, drop) {
+      if (!drag) {
+        return;
+      }
+      var current = drag;
+      drag = null;
+      document.removeEventListener("pointermove", onMove);
+      document.removeEventListener("pointerup", onUp);
+      document.removeEventListener("pointercancel", onCancel);
+      if (current.ghost) {
+        current.ghost.remove();
+      }
+      current.item.classList.remove("is-dragging");
+      board.classList.remove("is-dragging");
+      mark(null);
+      if (!drop || !current.moved) {
+        return;
+      }
+      var zone = zoneAt(event.clientX, event.clientY);
+      if (!zone || zone.contains(current.item)) {
+        return;
+      }
+      if (current.item.dataset.placement) {
+        moveForm.action = moveForm.dataset.base + current.item.dataset.placement + "/move";
+        moveForm.elements.zone.value = zone.dataset.zone;
+        moveForm.submit();
+      } else {
+        placeForm.elements.ad.value = current.item.dataset.ad;
+        placeForm.elements.zone.value = zone.dataset.zone;
+        placeForm.submit();
+      }
+    };
+    var onMove = function (event) {
+      if (!drag) {
+        return;
+      }
+      var dx = event.clientX - drag.x;
+      var dy = event.clientY - drag.y;
+      if (!drag.moved && Math.abs(dx) + Math.abs(dy) < 6) {
+        return;
+      }
+      if (!drag.moved) {
+        drag.moved = true;
+        drag.ghost = drag.item.cloneNode(true);
+        drag.ghost.classList.add("ad-ghost");
+        drag.ghost.style.width = drag.item.offsetWidth + "px";
+        document.body.appendChild(drag.ghost);
+        drag.item.classList.add("is-dragging");
+        board.classList.add("is-dragging");
+      }
+      event.preventDefault();
+      drag.ghost.style.transform = "translate(" + (event.clientX - drag.offsetX) + "px, " + (event.clientY - drag.offsetY) + "px)";
+      mark(zoneAt(event.clientX, event.clientY));
+    };
+    var onUp = function (event) {
+      finish(event, true);
+    };
+    var onCancel = function (event) {
+      finish(event, false);
+    };
+    board.addEventListener("pointerdown", function (event) {
+      var item = event.target.closest("[data-drag]");
+      if (!item || event.button > 0 || event.target.closest("button, form, a, input, select")) {
+        return;
+      }
+      var box = item.getBoundingClientRect();
+      drag = { item: item, x: event.clientX, y: event.clientY, offsetX: event.clientX - box.left, offsetY: event.clientY - box.top, moved: false, ghost: null };
+      document.addEventListener("pointermove", onMove);
+      document.addEventListener("pointerup", onUp);
+      document.addEventListener("pointercancel", onCancel);
+    });
+    board.addEventListener("dragstart", function (event) {
+      event.preventDefault();
+    });
+  }
 })();

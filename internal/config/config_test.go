@@ -26,8 +26,8 @@ func TestLoadDefaults(t *testing.T) {
 	if cfg.Providers.OthersProvider != ProviderSeventeenTrack || cfg.Providers.ThailandPostProvider != ProviderThailandPost {
 		t.Fatalf("unexpected provider defaults: %+v", cfg.Providers)
 	}
-	if _, ok := cfg.Ads.UnitFor("home"); ok {
-		t.Fatal("ads must be off by default")
+	if cfg.Ads.GoogleReady() || cfg.Ads.Provider != AdsProviderAdSense {
+		t.Fatalf("ads must be off by default: %+v", cfg.Ads)
 	}
 	if cfg.MeteredMonthlyLimit != 200 || cfg.MeteredClientDailyLimit != 20 {
 		t.Fatalf("metered limits = %d/month, %d/client/day", cfg.MeteredMonthlyLimit, cfg.MeteredClientDailyLimit)
@@ -61,6 +61,44 @@ func TestMeteredLimits(t *testing.T) {
 		if err == nil || !strings.Contains(err.Error(), want) {
 			t.Errorf("negative %s should be rejected, got %v", want, err)
 		}
+	}
+}
+
+func TestChargeAllCarriersNeedsNoFreeMeteredQuota(t *testing.T) {
+	cfg, err := Load(lookupFrom(nil))
+	if err != nil || cfg.ChargeAllCarriers {
+		t.Fatalf("charging every carrier must be off by default: %v, %v", cfg.ChargeAllCarriers, err)
+	}
+
+	key := strings.Repeat("k", 32)
+	cfg, err = Load(lookupFrom(map[string]string{
+		"CHARGE_ALL_CARRIERS":          "true",
+		"METERED_MONTHLY_LOOKUP_LIMIT": "0",
+		"RECHECK_HASH_KEY":             key,
+	}))
+	if err != nil || !cfg.ChargeAllCarriers || cfg.FreeRecheckDays != 30 || cfg.RecheckHashKey != key {
+		t.Fatalf("charge all = %v, recheck days %d, %v", cfg.ChargeAllCarriers, cfg.FreeRecheckDays, err)
+	}
+
+	_, err = Load(lookupFrom(map[string]string{
+		"CHARGE_ALL_CARRIERS":          "true",
+		"METERED_MONTHLY_LOOKUP_LIMIT": "0",
+		"RECHECK_HASH_KEY":             "short",
+	}))
+	if err == nil || !strings.Contains(err.Error(), "RECHECK_HASH_KEY") {
+		t.Fatalf("free re-checks need a long hash key, got %v", err)
+	}
+
+	for _, days := range []string{"0", "400"} {
+		_, err = Load(lookupFrom(map[string]string{"FREE_RECHECK_DAYS": days}))
+		if err == nil || !strings.Contains(err.Error(), "FREE_RECHECK_DAYS") {
+			t.Fatalf("FREE_RECHECK_DAYS=%s must be refused, got %v", days, err)
+		}
+	}
+
+	_, err = Load(lookupFrom(map[string]string{"CHARGE_ALL_CARRIERS": "true", "RECHECK_HASH_KEY": key}))
+	if err == nil || !strings.Contains(err.Error(), "METERED_MONTHLY_LOOKUP_LIMIT") {
+		t.Fatalf("a free metered quota must be refused when every carrier is charged, got %v", err)
 	}
 }
 
@@ -136,33 +174,29 @@ func TestLoadRejectsInvalidValues(t *testing.T) {
 	}
 }
 
-func TestAdsNeedEnabledFlagAndUnit(t *testing.T) {
+func TestAdsNeedEnabledFlagAndAdSenseClient(t *testing.T) {
 	cfg, err := Load(lookupFrom(map[string]string{
-		"ADS_ENABLED":          "true",
-		"ADS_GAM_HOME_AD_UNIT": "/123/home",
-		"ADS_DESKTOP_SIZE":     "728x410",
+		"ADS_ENABLED":        "true",
+		"ADS_ADSENSE_CLIENT": "ca-pub-1234567890123456",
 	}))
 	if err != nil {
 		t.Fatalf("load: %v", err)
 	}
-	if unit, ok := cfg.Ads.UnitFor("home"); !ok || unit != "/123/home" {
-		t.Fatalf("home unit = %q %v", unit, ok)
+	if !cfg.Ads.GoogleReady() || !cfg.Ads.NonPersonalized || cfg.Ads.ScriptURL == "" {
+		t.Fatalf("ads = %+v", cfg.Ads)
 	}
-	if _, ok := cfg.Ads.UnitFor("guide"); ok {
-		t.Fatal("guide has no unit configured")
+	if _, err := Load(lookupFrom(map[string]string{"ADS_ENABLED": "true"})); err == nil || !strings.Contains(err.Error(), "ADS_ADSENSE_CLIENT") {
+		t.Fatalf("enabled ads without a client should fail, got %v", err)
 	}
-	for _, page := range []string{"privacy", "account", "track"} {
-		if unit, ok := cfg.Ads.UnitFor(page); !ok || unit != "/123/home" {
-			t.Fatalf("%s should share the home unit, got %q %v", page, unit, ok)
-		}
+	if _, err := Load(lookupFrom(map[string]string{"ADS_ENABLED": "true", "ADS_ADSENSE_CLIENT": "pub-1"})); err == nil {
+		t.Fatal("a malformed client should fail")
 	}
-	for _, page := range []string{"notfound", "appmissing"} {
-		if _, ok := cfg.Ads.UnitFor(page); ok {
-			t.Fatalf("%s must not get an ad unit", page)
-		}
+	if _, err := Load(lookupFrom(map[string]string{"ADS_ENABLED": "true", "ADS_PROVIDER": "gam", "ADS_ADSENSE_CLIENT": "ca-pub-1234567890123456"})); err == nil || !strings.Contains(err.Error(), "ADS_PROVIDER") {
+		t.Fatalf("gam is no longer supported, got %v", err)
 	}
-	if cfg.Ads.DesktopSize != (AdSize{Width: 728, Height: 410}) {
-		t.Fatalf("desktop size = %+v", cfg.Ads.DesktopSize)
+	off, err := Load(lookupFrom(map[string]string{"ADS_PROVIDER": "gam"}))
+	if err != nil || off.Ads.GoogleReady() {
+		t.Fatalf("an old provider with ads off must still load: %v", err)
 	}
 }
 

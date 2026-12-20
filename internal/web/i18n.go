@@ -50,6 +50,16 @@ func (c Catalog) Translate(lang, key string, args ...any) string {
 	return message
 }
 
+func (c Catalog) Priced(key string, paidOnly, creditsOnly bool) string {
+	if _, ok := c[DefaultLanguage][key+"_paid"]; ok && paidOnly {
+		return key + "_paid"
+	}
+	if _, ok := c[DefaultLanguage][key+"_credits"]; ok && (paidOnly || creditsOnly) {
+		return key + "_credits"
+	}
+	return key
+}
+
 func NormalizeLanguage(raw string) (string, bool) {
 	switch strings.ToLower(strings.TrimSpace(raw)) {
 	case "th", "th-th":

@@ -4,15 +4,15 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>{{template "title" .}}</title>
-  <meta name="description" content="{{.T "meta.home.description"}}">
+  <meta name="description" content="{{.Priced "meta.home.description"}}">
   <link rel="icon" href="/static/favicon.svg" type="image/svg+xml">
   <link rel="stylesheet" href="/static/site.css?v={{.Assets}}">
   <script src="/static/site.js?v={{.Assets}}" defer></script>
-  {{- if .Ad}}
+  {{- if .GoogleAds}}
   <script src="/static/ads.js?v={{.Assets}}" defer></script>
   {{- end}}
 </head>
-<body class="page-{{.Page}}">
+<body class="page-{{.Page}}{{if .HasZone "corner"}} has-corner{{end}}">
   <header class="site-header">
     <div class="container header-row">
       <a class="brand" href="/">
@@ -46,7 +46,7 @@
           <p class="balance-label">{{$.T "account.balance"}}</p>
           <p class="account-menu-balance" data-menu-balance>{{$.T "account.credits" "n" .Credits}}</p>
           {{- if .HasCredits}}
-          <p class="account-menu-line">{{$.T "account.checkable" "n" .Credits}}</p>
+          <p class="account-menu-line">{{$.Priced "account.checkable" "n" .Credits}}</p>
           {{- end}}
           {{- with .Warning}}
           <p class="credit-warning" data-warning="{{.Kind}}"><svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path fill="currentColor" d="M1 21h22L12 2 1 21zm12-3h-2v-2h2v2zm0-4h-2v-4h2v4z"/></svg><span>{{.Text}}</span></p>
@@ -73,16 +73,19 @@
     </div>
   </header>
 
+  {{template "zone-row" .Zone "top"}}
   <main id="main">
     {{template "content" .}}
   </main>
-  {{template "sponsor" .}}
+  {{template "zone" .Zone "left"}}
+  {{template "zone" .Zone "right"}}
+  {{template "zone-row" .Zone "bottom"}}
 
   <footer class="site-footer">
     <div class="container footer-row">
       <div>
         <strong>{{.T "footer.copy"}}</strong>
-        <p>{{.T "footer.free"}}</p>
+        <p>{{.Priced "footer.free"}}</p>
         {{- with .Support}}
         <p class="footer-support">{{$.T "footer.support"}}{{if .Phone}} {{if .TelHref}}<a href="{{.TelHref}}">{{.Phone}}</a>{{else}}{{.Phone}}{{end}}{{end}}{{if .Hours}} · {{$.T "footer.support_hours" "hours" .Hours "days" .Days}}{{end}}</p>
         {{- end}}
@@ -101,9 +104,9 @@
       </nav>
     </div>
   </footer>
-  {{- if or .Ad .ChatEnabled}}
+  {{- if or (.HasZone "corner") .ChatEnabled}}
   <div class="corner-dock" data-dock>
-    {{- template "ad" .}}
+    {{- template "zone" .Zone "corner"}}
     {{- if .ChatEnabled}}
     {{- template "chat" .}}
     {{- end}}
@@ -121,30 +124,40 @@
 </html>
 {{end}}
 
-{{define "ad"}}
-{{- if .Ad}}
-<aside class="ad-slot" data-ad-slot data-dismissible="ad" data-ad-unit="{{.Ad.Unit}}" data-desktop-size="{{.Ad.Desktop}}" data-mobile-size="{{.Ad.Mobile}}" data-npa="{{if .Ad.NPA}}1{{else}}0{{end}}" data-gpt-src="{{.Ad.ScriptURL}}" aria-label="{{.T "ad.label"}}">
-  <div class="ad-box">
-    <div class="ad-top">
-      <span class="ad-label">{{.T "ad.label"}}</span>
-      <button type="button" class="icon-button" data-dismiss aria-label="{{.T "ad.close"}}">×</button>
-    </div>
-    <div class="ad-frame" id="ad-frame-{{.Page}}"></div>
-  </div>
-</aside>
+{{define "zone-row"}}
+{{- with .Zone}}
+<div class="zone-row zone-row-{{.Name}}">
+  <div class="container">{{template "zone" $}}</div>
+</div>
 {{- end}}
 {{end}}
 
-{{define "sponsor"}}
-{{- with .Sponsor}}
-<aside class="sponsor-rail" data-dismissible="sponsor" aria-label="{{$.T "ad.label"}}">
-  <div class="sponsor-box">
+{{define "zone"}}
+{{- with .Zone}}
+<aside class="ad-zone ad-zone-{{.Name}}" data-ad-zone="{{.Name}}" data-dismissible="{{.CloseKey}}" aria-label="{{$.T "ad.label"}}">
+  <div class="ad-zone-box">
     <div class="ad-top">
       <span class="ad-label">{{$.T "ad.label"}}</span>
       <button type="button" class="icon-button" data-dismiss aria-label="{{$.T "ad.close"}}">×</button>
     </div>
-    {{- with .Ad}}
-    <a class="sponsor-link" href="{{.Link}}" target="_blank" rel="sponsored noopener noreferrer"><img src="{{.ImageURL}}" alt="{{.Title}}" loading="lazy"></a>
+    {{- if .Google}}{{with .Google}}
+    <div class="ad-google" data-adsense-src="{{.Script}}" data-npa="{{if .NPA}}1{{else}}0{{end}}">
+      <ins class="adsbygoogle" data-ad-client="{{.Client}}" data-ad-slot="{{.Slot}}"{{if .Format}} data-ad-format="{{.Format}}" data-full-width-responsive="true"{{end}}></ins>
+    </div>
+    {{- end}}
+    {{- else if .Slides}}
+    <div class="ad-slides" data-ad-slides>
+      {{- range .Slides}}
+      <a class="ad-slide" href="{{.Link}}" target="_blank" rel="sponsored noopener noreferrer" data-ad-slide{{if .Hidden}} hidden{{end}}><img src="{{.ImageURL}}" alt="{{.Title}}" loading="lazy"></a>
+      {{- end}}
+    </div>
+    {{- if gt (len .Slides) 1}}
+    <div class="ad-dots">
+      {{- range .Slides}}
+      <button type="button" class="ad-dot" data-ad-dot aria-label="{{$.T "ad.show_n" "n" .Number}}"{{if not .Hidden}} aria-current="true"{{end}}></button>
+      {{- end}}
+    </div>
+    {{- end}}
     {{- else}}
     <div class="sponsor-empty">
       <strong>{{$.T "sponsor.empty_title"}}</strong>

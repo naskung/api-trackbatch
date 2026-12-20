@@ -81,6 +81,9 @@ func run(logger *slog.Logger) error {
 		ClientDailyLookupLimit:  cfg.ClientDailyLookupLimit,
 		MeteredMonthlyLimit:     cfg.MeteredMonthlyLimit,
 		MeteredClientDailyLimit: cfg.MeteredClientDailyLimit,
+		ChargeEveryLookup:       cfg.ChargeAllCarriers,
+		FreeRecheck:             time.Duration(cfg.FreeRecheckDays) * 24 * time.Hour,
+		RecheckKey:              []byte(cfg.RecheckHashKey),
 		ProviderTimeout:         cfg.ProviderTimeout,
 		QuotaLocation:           bangkok,
 	}, logger)
@@ -134,6 +137,9 @@ func run(logger *slog.Logger) error {
 		ClientKey:     api.ClientID,
 		CheckoutURL:   m.StripeCheckoutOrigin,
 		Location:      bangkok,
+		CreditsOnly:   cfg.MeteredMonthlyLimit == 0 && accounts.Enabled(),
+		PaidOnly:      cfg.ChargeAllCarriers && accounts.Enabled(),
+		RecheckDays:   cfg.FreeRecheckDays,
 	})
 	if err != nil {
 		return err
@@ -150,7 +156,8 @@ func run(logger *slog.Logger) error {
 		SecureCookies:    m.SecureCookies(),
 		GoogleConfigured: accounts.Enabled(),
 		StripeConfigured: accounts.StripeConfigured(),
-		GoogleAdsEnabled: cfg.Ads.Enabled,
+		GoogleAdsEnabled: cfg.Ads.GoogleReady(),
+		AdSenseClient:    cfg.Ads.Client,
 		DatabasePath:     cfg.DatabasePath,
 		WebDir:           cfg.FlutterWebDir,
 		BackupDir:        cfg.BackupDir,
@@ -229,6 +236,9 @@ func buildRouter(cfg config.Config, logger *slog.Logger) *provider.Router {
 		if chosen == nil {
 			logger.Warn("tracking provider not configured", "carrier", code, "provider", choice)
 			return
+		}
+		if cfg.ChargeAllCarriers {
+			chosen = provider.Charged(chosen)
 		}
 		router.Assign(code, chosen)
 		logger.Info("tracking provider ready", "carrier", code, "provider", chosen.Name())

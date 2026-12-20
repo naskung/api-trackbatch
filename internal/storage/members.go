@@ -132,6 +132,7 @@ func (s *Store) DeleteMember(ctx context.Context, memberID int64, now time.Time)
 	}{
 		{`DELETE FROM member_sessions WHERE member_id = ?`, []any{memberID}},
 		{`DELETE FROM credit_usage WHERE member_id = ?`, []any{memberID}},
+		{`DELETE FROM member_paid_numbers WHERE member_id = ?`, []any{memberID}},
 		{`DELETE FROM chat_threads WHERE member_id = ?`, []any{memberID}},
 		{`DELETE FROM transfer_reports WHERE member_id = ?`, []any{memberID}},
 		{`UPDATE credit_lots SET remaining = 0 WHERE member_id = ?`, []any{memberID}},
@@ -176,6 +177,9 @@ func (s *Store) PurgeMembers(ctx context.Context, now time.Time, keepUsageFromDa
 	}
 	if _, err := s.db.ExecContext(ctx, `DELETE FROM credit_usage WHERE day < ?`, keepUsageFromDay); err != nil {
 		return fmt.Errorf("purge credit usage: %w", err)
+	}
+	if _, err := s.db.ExecContext(ctx, `DELETE FROM member_paid_numbers WHERE expires_at <= ?`, now.Unix()); err != nil {
+		return fmt.Errorf("purge paid numbers: %w", err)
 	}
 	if _, err := s.db.ExecContext(ctx, `DELETE FROM admin_sessions WHERE expires_at <= ?`, now.Unix()); err != nil {
 		return fmt.Errorf("purge admin sessions: %w", err)

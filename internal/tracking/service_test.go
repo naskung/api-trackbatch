@@ -533,3 +533,169 @@ func TestCreditsComeBackWhenTheProviderFails(t *testing.T) {
 		t.Fatalf("credit store failure should read as unavailable, got %+v", results[0])
 	}
 }
+
+func TestChargingEveryCarrierCostsACreditPerLookup(t *testing.T) {
+	ctx := context.Background()
+	post := &fakeProvider{}
+	metered := &meteredProvider{fakeProvider: &fakeProvider{}, uncharged: map[string]bool{"TH0000000002AA": true}}
+	store, err := storage.Open(ctx, filepath.Join(t.TempDir(), "charged.db"))
+	if err != nil {
+		t.Fatalf("open store: %v", err)
+	}
+	t.Cleanup(func() { store.Close() })
+	router := provider.NewRouter()
+	router.Assign(carrier.ThailandPost, provider.Charged(post))
+	router.Assign(carrier.Flash, provider.Charged(metered))
+	svc := NewService(store, router, Settings{
+		DailyLookupLimit:  100,
+		CacheTTL:          time.Hour,
+		CacheTTLDelivered: time.Hour,
+		CacheTTLNotFound:  time.Hour,
+		ChargeEveryLookup: true,
+		QuotaLocation:     bangkokTest,
+	}, nil)
+	now := time.Date(2026, 12, 8, 10, 0, 0, 0, bangkokTest)
+	svc.SetClock(func() time.Time { return now })
+	store.SetClock(func() time.Time { return now })
+
+	if svc.CarrierConfigured(carrier.ThailandPost) {
+		t.Fatal("a charged carrier must not be offered without members or a free budget")
+	}
+	credits := &fakeCredits{balance: map[int64]int{7: 10}}
+	svc.UseCredits(credits)
+	if !svc.CarrierMetered(carrier.ThailandPost) || !svc.CarrierMetered(carrier.Flash) {
+		t.Fatal("every carrier must read as metered when every lookup is charged")
+	}
+
+	results, _ := svc.Check(ctx, Caller{ClientID: "a"}, []Item{{Carrier: carrier.ThailandPost, Number: "EF000000001TH"}})
+	if results[0].Error != shipment.ErrQuotaExceeded || len(post.calls) != 0 {
+		t.Fatalf("guests must not check a charged carrier for free, got %+v", results[0])
+	}
+
+	member := Caller{ClientID: "a", MemberID: 7}
+	items := []Item{
+		{Carrier: carrier.ThailandPost, Number: "EF000000001TH"},
+		{Carrier: carrier.Flash, Number: "TH0000000001AA"},
+		{Carrier: carrier.Flash, Number: "TH0000000002AA"},
+	}
+	results, _ = svc.Check(ctx, member, items)
+	if ok, _ := countOutcomes(results); ok != 3 {
+		t.Fatalf("results = %+v", results)
+	}
+	if left, _ := credits.Available(ctx, 7); left != 7 {
+		t.Fatalf("credits left = %d, want 7: a number the provider did not bill still costs a credit", left)
+	}
+
+	svc.Check(ctx, member, items[:1])
+	if left, _ := credits.Available(ctx, 7); left != 7 {
+		t.Fatalf("credits left = %d, want 7: a cached result is free", left)
+	}
+
+	now = now.Add(2 * time.Hour)
+	svc.Check(ctx, member, items[:1])
+	if left, _ := credits.Available(ctx, 7); left != 6 {
+		t.Fatalf("credits left = %d, want 6: checking the same number again costs a credit", left)
+	}
+
+	post.err = provider.Fail(shipment.ErrProviderUnavailable, errors.New("boom"))
+	results, _ = svc.Check(ctx, member, []Item{{Carrier: carrier.ThailandPost, Number: "EF000000002TH"}})
+	if results[0].Error != shipment.ErrProviderUnavailable {
+		t.Fatalf("result = %+v", results[0])
+	}
+	if left, _ := credits.Available(ctx, 7); left != 6 {
+		t.Fatalf("credits left = %d, want 6: a failed lookup gives its credit back", left)
+	}
+}
+
+func TestFreeRechecksChargeEachMemberOncePerNumber(t *testing.T) {
+	ctx := context.Background()
+	post := &fakeProvider{}
+	flash := &meteredProvider{fakeProvider: &fakeProvider{}, uncharged: map[string]bool{"TH0000000001AA": true}}
+	store, err := storage.Open(ctx, filepath.Join(t.TempDir(), "rechecks.db"))
+	if err != nil {
+		t.Fatalf("open store: %v", err)
+	}
+	t.Cleanup(func() { store.Close() })
+	router := provider.NewRouter()
+	router.Assign(carrier.ThailandPost, provider.Charged(post))
+	router.Assign(carrier.Flash, provider.Charged(flash))
+	window := 30 * 24 * time.Hour
+	svc := NewService(store, router, Settings{
+		DailyLookupLimit:  100,
+		CacheTTL:          time.Hour,
+		CacheTTLDelivered: time.Hour,
+		CacheTTLNotFound:  time.Hour,
+		ChargeEveryLookup: true,
+		FreeRecheck:       window,
+		RecheckKey:        []byte("test-key-test-key-test-key-test-key"),
+		QuotaLocation:     bangkokTest,
+	}, nil)
+	start := time.Date(2026, 12, 8, 10, 0, 0, 0, bangkokTest)
+	now := start
+	svc.SetClock(func() time.Time { return now })
+	store.SetClock(func() time.Time { return now })
+	credits := &fakeCredits{balance: map[int64]int{7: 3, 8: 1}}
+	svc.UseCredits(credits)
+	if !svc.FreeRecheckOn() {
+		t.Fatal("free re-checks should be on")
+	}
+	left := func(member int64) int {
+		n, _ := credits.Available(ctx, member)
+		return n
+	}
+	post1 := Item{Carrier: carrier.ThailandPost, Number: "EF000000001TH"}
+	flash1 := Item{Carrier: carrier.Flash, Number: "TH0000000001AA"}
+	alice := Caller{ClientID: "a", MemberID: 7}
+	bob := Caller{ClientID: "b", MemberID: 8}
+
+	results, _ := svc.Check(ctx, alice, []Item{post1, flash1})
+	if ok, _ := countOutcomes(results); ok != 2 || left(7) != 1 {
+		t.Fatalf("first check costs a credit each, results %+v, credits %d", results, left(7))
+	}
+
+	now = now.Add(2 * time.Hour)
+	calls := len(post.calls)
+	results, _ = svc.Check(ctx, alice, []Item{post1, flash1})
+	if ok, _ := countOutcomes(results); ok != 2 || left(7) != 1 || len(post.calls) != calls+1 {
+		t.Fatalf("re-checking paid numbers asks the carrier again for free, results %+v, credits %d", results, left(7))
+	}
+
+	now = now.Add(2 * time.Hour)
+	post2 := Item{Carrier: carrier.ThailandPost, Number: "EF000000002TH"}
+	post3 := Item{Carrier: carrier.ThailandPost, Number: "EF000000003TH"}
+	results, _ = svc.Check(ctx, alice, []Item{post1, post2, post3})
+	if results[0].Error != "" || results[1].Error != "" || results[2].Error != shipment.ErrQuotaExceeded || left(7) != 0 {
+		t.Fatalf("paid number free, one new number for the last credit, the rest refused: %+v, credits %d", results, left(7))
+	}
+
+	now = now.Add(2 * time.Hour)
+	results, _ = svc.Check(ctx, alice, []Item{post1, post2})
+	if ok, _ := countOutcomes(results); ok != 2 || left(7) != 0 {
+		t.Fatalf("paid numbers stay free with no credits left: %+v", results)
+	}
+
+	now = now.Add(2 * time.Hour)
+	results, _ = svc.Check(ctx, bob, []Item{post1})
+	if results[0].Error != "" || results[0].FromCache || left(8) != 0 {
+		t.Fatalf("another member pays for the same number once too: %+v, credits %d", results, left(8))
+	}
+
+	credits.balance[7] = 1
+	post.err = provider.Fail(shipment.ErrProviderUnavailable, errors.New("boom"))
+	svc.Check(ctx, alice, []Item{post3})
+	post.err = nil
+	if left(7) != 1 {
+		t.Fatalf("a failed lookup gives its credit back, credits %d", left(7))
+	}
+	now = now.Add(2 * time.Hour)
+	svc.Check(ctx, alice, []Item{post3})
+	if left(7) != 0 {
+		t.Fatalf("a failed lookup is not remembered as paid, credits %d", left(7))
+	}
+
+	now = start.Add(window + time.Hour)
+	results, _ = svc.Check(ctx, alice, []Item{post1})
+	if results[0].Error != shipment.ErrQuotaExceeded {
+		t.Fatalf("after the window a number costs a credit again: %+v", results[0])
+	}
+}

@@ -165,6 +165,7 @@ func TestDeletingAMemberKeepsSalesButDropsEverythingPersonal(t *testing.T) {
 	store.GrantCredits(ctx, NewLot{MemberID: member.ID, Credits: 5, Source: "manual", AmountSatang: 500, CreatedAt: now, ExpiresAt: now.AddDate(1, 0, 0)}, 100)
 	store.ReserveCredits(ctx, member.ID, 2, now, "2026-12-08")
 	store.CreatePayment(ctx, Payment{ID: "pay", MemberID: member.ID, Provider: "stripe", Credits: 10, CreatedAt: now}, 100)
+	store.RememberPaidNumbers(ctx, member.ID, []string{"h1"}, now, now.Add(time.Hour))
 
 	if err := store.DeleteMember(ctx, member.ID, now); err != nil {
 		t.Fatalf("delete: %v", err)
@@ -178,6 +179,9 @@ func TestDeletingAMemberKeepsSalesButDropsEverythingPersonal(t *testing.T) {
 	if usage, _ := store.MemberUsage(ctx, member.ID, "2026-01-01"); len(usage) != 0 {
 		t.Fatalf("usage should be gone: %+v", usage)
 	}
+	if paid, _ := store.PaidNumbers(ctx, member.ID, []string{"h1"}, now); len(paid) != 0 {
+		t.Fatalf("paid numbers should be gone: %+v", paid)
+	}
 	if p, _, _ := store.PaymentByID(ctx, "pay"); p.Status != PaymentExpired {
 		t.Fatalf("pending payment should end, got %q", p.Status)
 	}
@@ -187,5 +191,43 @@ func TestDeletingAMemberKeepsSalesButDropsEverythingPersonal(t *testing.T) {
 	totals, _ := store.CreditTotals(ctx, now, "2026-12-01", "2027-01-01")
 	if totals.Sold != 5 || totals.Outstanding != 0 || totals.RevenueSatang != 500 {
 		t.Fatalf("sales should stay for accounting, totals = %+v", totals)
+	}
+}
+
+func TestPaidNumbersLastUntilTheirWindowEnds(t *testing.T) {
+	ctx := context.Background()
+	store := openTestStore(t)
+	now := time.Date(2026, 12, 8, 3, 0, 0, 0, time.UTC)
+	window := 30 * 24 * time.Hour
+
+	if err := store.RememberPaidNumbers(ctx, 1, []string{"a", "b"}, now, now.Add(window)); err != nil {
+		t.Fatalf("remember: %v", err)
+	}
+	paid, err := store.PaidNumbers(ctx, 1, []string{"a", "b", "c"}, now.Add(time.Hour))
+	if err != nil || !paid["a"] || !paid["b"] || paid["c"] {
+		t.Fatalf("paid = %+v, %v", paid, err)
+	}
+	if other, _ := store.PaidNumbers(ctx, 2, []string{"a"}, now); len(other) != 0 {
+		t.Fatalf("another member must not share paid numbers: %+v", other)
+	}
+
+	later := now.Add(10 * 24 * time.Hour)
+	store.RememberPaidNumbers(ctx, 1, []string{"a"}, later, later.Add(window))
+	if paid, _ := store.PaidNumbers(ctx, 1, []string{"a"}, now.Add(window)); paid["a"] {
+		t.Fatal("paying again inside the window must not stretch it")
+	}
+
+	store.RememberPaidNumbers(ctx, 1, []string{"a"}, now.Add(window), now.Add(2*window))
+	if paid, _ := store.PaidNumbers(ctx, 1, []string{"a"}, now.Add(window+time.Hour)); !paid["a"] {
+		t.Fatal("paying after the window ends must start a new one")
+	}
+
+	if err := store.PurgeMembers(ctx, now.Add(window), "2026-01-01"); err != nil {
+		t.Fatalf("purge: %v", err)
+	}
+	var left int
+	store.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM member_paid_numbers`).Scan(&left)
+	if left != 1 {
+		t.Fatalf("purge should drop ended windows only, %d rows left", left)
 	}
 }

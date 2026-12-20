@@ -22,6 +22,7 @@ type accountView struct {
 	Lots            []lotRow
 	Usage           []usageRow
 	Offers          []offerRow
+	Selected        *offerRow
 	AutoTopUp       bool
 	PromptPay       *promptPayView
 	ExpiryMonths    int
@@ -91,8 +92,12 @@ type offerRow struct {
 	Credits     int
 	CreditsText string
 	Price       string
+	PriceDigits string
 	PerCredit   string
 	Available   bool
+	Best        bool
+	Save        int
+	Selected    bool
 }
 
 type promptPayView struct {
@@ -156,7 +161,8 @@ func (s *Site) serveAccount(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	lang := LanguageFromRequest(r)
-	view := s.accountView(lang, member, signedIn, overview)
+	selected, _ := strconv.Atoi(r.URL.Query().Get("package"))
+	view := s.accountView(lang, member, signedIn, overview, selected)
 	notice := r.URL.Query().Get("notice")
 	if tone, ok := accountNotices[notice]; ok {
 		view.Notice, view.NoticeTone = s.catalog.Translate(lang, "account.notice."+notice), tone
@@ -185,7 +191,7 @@ func (s *Site) serveAccount(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
-func (s *Site) accountView(lang string, member storage.Member, signedIn bool, o members.Overview) *accountView {
+func (s *Site) accountView(lang string, member storage.Member, signedIn bool, o members.Overview, selected int) *accountView {
 	loc := s.options.Location
 	view := &accountView{
 		SignedIn:     signedIn,
@@ -196,17 +202,17 @@ func (s *Site) accountView(lang string, member storage.Member, signedIn bool, o 
 	if o.Settings.PromptPayAccount != "" {
 		view.PromptPay = &promptPayView{Account: o.Settings.PromptPayAccount, Name: o.Settings.PromptPayName}
 	}
-	for _, offer := range o.Offers {
-		view.Offers = append(view.Offers, offerRow{
-			Credits:     offer.Credits,
-			CreditsText: groupDigits(int64(offer.Credits)),
-			Price:       FormatBaht(int64(offer.PriceBaht) * 100),
-			PerCredit:   strconv.FormatFloat(float64(offer.PriceBaht)/float64(offer.Credits), 'f', 2, 64),
-			Available:   offer.Available,
-		})
-	}
+	view.Offers = offerRows(o.Offers)
 	if !signedIn {
 		return view
+	}
+	if view.PromptPay != nil {
+		for i := range view.Offers {
+			if offer := &view.Offers[i]; offer.Available && offer.Credits == selected {
+				offer.Selected = true
+				view.Selected = offer
+			}
+		}
 	}
 	now := s.options.Members.Now()
 	view.Code = members.FormatCode(member.Code)
@@ -263,7 +269,7 @@ func (s *Site) accountView(lang string, member storage.Member, signedIn bool, o 
 	view.Used = groupDigits(int64(used))
 	view.Chart = s.usageChart(lang, o.Usage, now.In(loc))
 	if o.TransferOpen {
-		view.Transfer = s.transferForm(lang, o, now.In(loc))
+		view.Transfer = s.transferForm(lang, o, now.In(loc), view.Selected)
 	}
 	pending := 0
 	for _, t := range o.Transfers {
@@ -282,11 +288,51 @@ func (s *Site) accountView(lang string, member storage.Member, signedIn bool, o 
 	return view
 }
 
+func offerRows(offers []members.Offer) []offerRow {
+	rows := make([]offerRow, 0, len(offers))
+	dearest := -1
+	cheapest := -1
+	for i, offer := range offers {
+		rows = append(rows, offerRow{
+			Credits:     offer.Credits,
+			CreditsText: groupDigits(int64(offer.Credits)),
+			Price:       FormatBaht(int64(offer.PriceBaht) * 100),
+			PriceDigits: strconv.Itoa(offer.PriceBaht),
+			PerCredit:   strconv.FormatFloat(float64(offer.PriceBaht)/float64(offer.Credits), 'f', 2, 64),
+			Available:   offer.Available,
+		})
+		if dearest < 0 || cheaper(offers[dearest], offer) {
+			dearest = i
+		}
+		if cheapest < 0 || !cheaper(offers[cheapest], offer) {
+			cheapest = i
+		}
+	}
+	if len(rows) < 2 || !cheaper(offers[cheapest], offers[dearest]) {
+		return rows
+	}
+	rows[cheapest].Best = true
+	top := offers[dearest]
+	for i, offer := range offers {
+		gap := int64(top.PriceBaht)*int64(offer.Credits) - int64(offer.PriceBaht)*int64(top.Credits)
+		rows[i].Save = int(gap * 100 / (int64(top.PriceBaht) * int64(offer.Credits)))
+	}
+	return rows
+}
+
+func cheaper(a, b members.Offer) bool {
+	return int64(a.PriceBaht)*int64(b.Credits) < int64(b.PriceBaht)*int64(a.Credits)
+}
+
+func (s *Site) pricedKey(key string) string {
+	return s.catalog.Priced(key, s.options.PaidOnly, s.options.CreditsOnly)
+}
+
 func (s *Site) creditWarnings(lang string, b storage.CreditBalance, now time.Time) []accountWarning {
 	var out []accountWarning
 	switch {
 	case b.Credits <= 0:
-		out = append(out, accountWarning{Kind: "empty", Text: s.catalog.Translate(lang, "account.warn_empty")})
+		out = append(out, accountWarning{Kind: "empty", Text: s.catalog.Translate(lang, s.pricedKey("account.warn_empty"))})
 	case b.Credits <= members.LowCredits:
 		out = append(out, accountWarning{Kind: "low", Text: s.catalog.Translate(lang, "account.warn_low", "n", groupDigits(int64(b.Credits)))})
 	}
@@ -297,7 +343,7 @@ func (s *Site) creditWarnings(lang string, b storage.CreditBalance, now time.Tim
 	return out
 }
 
-func (s *Site) transferForm(lang string, o members.Overview, now time.Time) *transferForm {
+func (s *Site) transferForm(lang string, o members.Overview, now time.Time, selected *offerRow) *transferForm {
 	form := &transferForm{
 		Date:    now.Format(time.DateOnly),
 		Time:    now.Format("15:04"),
@@ -318,7 +364,9 @@ func (s *Site) transferForm(lang string, o members.Overview, now time.Time) *tra
 			Label:     s.catalog.Translate(lang, "account.transfer_option", "n", groupDigits(int64(offer.Credits)), "price", FormatBaht(int64(offer.PriceBaht)*100)),
 			Available: offer.Available,
 		}
-		if offer.Available && !checked {
+		if selected != nil {
+			p.Checked = offer.Credits == selected.Credits
+		} else if offer.Available && !checked {
 			p.Checked, checked = true, true
 		}
 		form.Packages = append(form.Packages, p)

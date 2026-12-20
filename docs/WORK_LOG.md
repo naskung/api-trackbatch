@@ -460,7 +460,98 @@
 - หลังขึ้น: จากภายนอก `/healthz`, `/`, `/account`, `/track/`, `/api/meta`, `/privacy`, `/guide`, `/trackbatch-admin/login` ได้ 200 ทั้งหมด `/account` เป็นหน้าใหม่ (`acc-guest`, ปุ่ม Google) `site.css` ใหม่มี `acc-hero`, `journalctl -p warning` 5 นาทีแรกไม่มีรายการ log มี `tracking provider not configured` ของ 17track 9 บรรทัดตอนเริ่ม (ขนส่งละบรรทัด ยังไม่มีคีย์ เหมือนเดิม)
 - ค้าง: สมัคร 17TRACK ต้องใช้อีเมลโดเมน เจ้าของเว็บกำลังตั้งการส่งต่ออีเมล `support@track-batch.com` (ตอนนี้โดเมนยังไม่มี MX record), เปลี่ยน Google client secret, ตั้งบัญชีพร้อมเพย์ในหลังบ้าน
 
-## ผลการทดสอบล่าสุด (2026-12-11)
+## 37. อีเมลโดเมนและ ads.txt สำหรับยืนยัน AdSense (2026-12-19 22:00)
+
+- อีเมล: เจ้าของเว็บใช้ ImprovMX (แบบฟรี) ส่งต่อ `*@track-batch.com` เข้ากล่องของตัวเอง เพิ่ม record ใน DNS ของ HostingLotus (Manage Free Services → Manage Records): MX `mx1.improvmx.com` priority 10, MX `mx2.improvmx.com` priority 20, TXT `v=spf1 include:spf.improvmx.com ~all` ช่องชื่อเว้นว่าง ฟอร์ม MX ต้องเลือกช่อง "Fully Qualified Domain Name" ไม่อย่างนั้นระบบต่อท้าย `.track-batch.com` ให้เอง ไม่ได้เลือก "Email Service" ของ HostingLotus เพราะจะตั้ง MX ของตัวเองทับ
+- `dig` ตอน 21:50: name server ของ orderbox ทั้ง 4 ตัวตอบแค่ `mx1` ยังไม่มี `mx2` และ TXT (`8.8.8.8` เห็นทั้งสอง MX แล้ว) ทั้งที่หน้าตั้งค่าขึ้น Active ครบ รอ DNS อัปเดต
+- AdSense: เจ้าของเว็บเพิ่ม `track-batch.com` ในบัญชี AdSense เดิมที่ผูกกับ YouTube (มีได้คนละบัญชีเดียว) เลือกยืนยันเว็บด้วย ads.txt โค้ดตอนนี้รองรับเฉพาะ Google Ad Manager ซึ่งต้องมี AdSense ที่อนุมัติแล้วก่อน
+- เจ้าของเว็บสั่ง "อัป env": `systemctl start trackbatch-backup.service` Result=success ได้ `trackbatch-20261219-2200.db.gz`, เขียน `/opt/trackbatch/ads.txt` (root:trackbatch 0644) หนึ่งบรรทัดตามที่ AdSense ให้ (รหัสผู้เผยแพร่เป็นข้อมูลสาธารณะ), `.env.production` เปลี่ยนแค่ `ADS_TXT_PATH=/opt/trackbatch/ads.txt` (`ADS_ENABLED` ยังเป็น `false`), `deploy/deploy.sh root@119.59.113.125 env`: `active`, `local health 200`
+- หลังขึ้น: `https://track-batch.com/ads.txt` ได้ 200 `text/plain` เนื้อหาตรงกับที่ AdSense ให้ `/`, `/guide`, `/privacy`, `/account`, `/track/`, `/healthz` ได้ 200 ทั้งหมด
+- 22:12 AdSense ยืนยันความเป็นเจ้าของผ่าน ads.txt ("เว็บไซต์ของคุณได้รับการยืนยันแล้ว") และ 22:13 เจ้าของเว็บกดขอให้ตรวจสอบแล้ว หน้าแรก AdSense ขึ้นว่าทำครบทุกขั้น (การชำระเงินและเว็บไซต์เป็นสีเขียว)
+- ค้าง: รอผลตรวจ AdSense ห้ามเปิด Auto ads (vignette และ anchor ขัดกฎห้ามป๊อปอัปและห้ามบังหน้าจอ) ถ้าอนุมัติแล้วต้องเพิ่มโค้ดรองรับ AdSense ตรง (ad unit แบบวางเอง ในช่องมุมขวาล่างเดิม ตามกฎ consent, ป้าย "โฆษณา", ปุ่มปิด และ CSP) หรือสมัคร Ad Manager ต่อจาก AdSense ตรวจ MX/TXT ให้ครบทุก name server แล้วทดสอบส่งเมลเข้า `support@track-batch.com` ก่อนสมัคร 17TRACK
+
+## 38. พื้นที่โฆษณาไม่จำกัด ลากวางตำแหน่งในหลังบ้าน และเปลี่ยน Google เป็น AdSense (2026-12-19 22:50)
+
+เจ้าของเว็บขอ: "เพิ่มพื้นที่โฆษณาได้ไม่จำกัด เลือกตำแหน่งวางผ่านหลังบ้าน" คำตอบ: วางตำแหน่งไหนก็ได้และมี UI ลากวาง ช่องที่มีหลายป้ายหมุนสไลด์อัตโนมัติ และรวม Google ด้วย
+
+- ตำแหน่ง: 6 ช่อง (`top`, `left`, `right`, `middle`, `bottom`, `corner`) ต่อหน้า (`*` ทุกหน้า หรือ `home`, `guide`, `privacy`, `account`, `track`) กติกาอยู่ใน package ใหม่ `internal/adzones` (`Conflict` ห้าม Google อยู่ช่องเดียวกับโฆษณาอื่นในหน้าที่ทับกัน, `GoogleAllowed` ห้าม Google ใน `track`, `CloseKey` ให้ `right`→`sponsor` และ `corner`→`ad` เพื่อให้คุกกี้ `tb_ads_closed` เดิมใช้ต่อได้)
+- ฐานข้อมูล: migration 6 สร้าง `google_ads` และ `ad_placements` และวางป้ายสปอนเซอร์เดิมทุกป้ายไว้ขอบขวาทุกหน้า (เหมือนที่แสดงอยู่เดิม) ลบป้ายแล้วลบตำแหน่งในธุรกรรมเดียวกัน `PlacedAds(page)` อ่านเฉพาะป้ายที่เปิดอยู่
+- หน้าเว็บ (`internal/web/zones.go`, `layout.html`, หน้าแต่ละหน้า): render เทมเพลต `zone`/`zone-row` ป้ายหลายอันเป็นสไลด์พร้อมจุด (`ad.show_n`) `site.js` หมุนทุก 7 วินาที หยุดเมื่อชี้เมาส์ โฟกัส แท็บซ่อน และไม่หมุนเมื่อ `prefers-reduced-motion` เลิกใช้ป้ายสุ่มครั้งละ 1 ป้าย
+- Google: เปลี่ยนจาก Google Ad Manager เป็น AdSense ตรง (`ADS_PROVIDER=adsense`, `ADS_ADSENSE_CLIENT`, `ADS_ADSENSE_SCRIPT_URL` ลบ `ADS_GAM_*`, `ADS_DESKTOP_SIZE`, `ADS_MOBILE_SIZE`, `ADS_GPT_SCRIPT_URL`) `ads.js` เขียนใหม่สำหรับ `<ins class="adsbygoogle">` ช่อง Google ขึ้นเฉพาะเมื่อยอมรับคุกกี้ วางได้อันเดียวต่อช่องและไม่หมุน ซ่อนเองเมื่อ `data-ad-status="unfilled"` เหตุผล: AdSense ห้ามวางโฆษณาในกรอบของหน้าอื่น (https://support.google.com/adsense/answer/3394713) และ Ad Manager ต้องมีบัญชี AdSense อยู่แล้ว
+- ลบกรอบ `/ads/frame` (`adframe.go`, `templates/adframe.html`, `static/adframe.js`, `static/adframe.css`) แอป `/track/` จึงไม่มีโฆษณา Google และ CSP ของแอปเปลี่ยนจาก `frame-src 'self'` เป็น `frame-src 'none'` `/api/meta` เปลี่ยน `site.sponsor`/`site.googleAd` เป็น `site.zones` (เฉพาะป้ายสปอนเซอร์ของหน้า `track`)
+- หลังบ้าน (`internal/backoffice/adplacements.go`, `templates/ads.html`, `admin.js`, `admin.css`): กระดานรูปจำลองหน้าเว็บ แท็บตามหน้า ลากจากรายการไปวาง ลากป้ายที่วางแล้วไปช่องอื่น กด × เอาออก ฟอร์ม "วางโดยไม่ต้องลาก" สำรอง การ์ดเพิ่มหน่วย AdSense (ชื่อ + รหัสตัวเลข 6–20 หลัก) ฟอร์มอัปโหลดป้ายเลือกช่องได้ (ค่าเริ่มต้นขอบขวาทุกหน้า) `redirect` เก็บ `#board` ไว้หลัง `?ok=`
+- เจอระหว่างดูภาพ E2E: จอ 1600×900 มุมขวาล่างทับท้ายแถบขวา (เป็นแบบนี้ตั้งแต่ก่อนแล้ว แต่จะเห็นจริงตอนเปิด AdSense) แก้ด้วย class `has-corner` ที่ `<body>`: แถบขวาไม่สูงขั้นต่ำ 420px รูปสูงไม่เกิน `100vh - 580px` และจอสูง < 800px ย้ายแถบขวาลงท้ายเนื้อหา แอปทำแบบเดียวกัน
+- ข้อความ: `ad.show_n`, `privacy.ads.body`, `privacy.sponsor.body` และ `admin.ads.*` ใหม่ครบ 3 ภาษา หน้า privacy บอกว่ามีหลายช่อง หมุน 7 วินาที Google เป็น AdSense และไม่ขึ้นใน `/track/`
+- เทสต์ใหม่: `internal/adzones` (กติกาช่อง), `storage` (`TestAdPlacementsListOnlyActiveAdsPerPage`, `TestExistingSponsorAdsKeepTheirRightSideSpot` ซึ่งลบ migration 6 แล้ว migrate ใหม่), `web/zones_test.go` (สไลด์ จุด ช่องเฉพาะหน้า ปิดช่อง CSP เข้มเมื่อไม่มี Google, Google ต้องยอมรับคุกกี้ + เปิดค่า + หน้าที่อนุญาต ไม่มี CSP เมื่อมี Google ไม่ขึ้นใน `/track/` และ `/api/meta` `frame-src 'none'` รูปแบบ JSON ของ `zones`), `backoffice` (`TestStaffPlaceAdsOnTheBoard`: อัปโหลดพร้อมช่อง วาง ย้าย เอาออก `zone_google` `google_track` `bad_place` `bad_google` แท็บ และสิทธิ์ support ถูกปฏิเสธ), `config` (`TestAdsNeedEnabledFlagAndAdSenseClient`) ลบเทสต์ของกรอบ `/ads/frame` และ GAM
+- E2E (`../trackbatch/e2e`): mock `adsbygoogle.js` แทน mock GPT สถานการณ์ใหม่ลากวางจริงด้วยเมาส์ในหลังบ้าน (วางซ้าย ย้ายขึ้นบน วางป้ายที่สอง วาง Google ที่มุม ถูกปฏิเสธเมื่อซ้อน แท็บ track ลาก Google ไม่ได้ วาง Google กลางหน้าแรก) แล้วตรวจหน้าเว็บ (2 สไลด์ 2 จุด กดจุด หมุนเองภายใน 12 วินาที ไม่มี AdSense และ CSP เข้มก่อนยอมรับคุกกี้ หลังยอมรับขึ้นโฆษณา ขอแบบไม่ปรับตามบุคคล ช่องว่างซ่อนเอง ไม่มี CSP) แอป (เห็นสไลด์ กดจุด ไม่มี Google ไม่เรียกโดเมนอื่น) และการปิดช่องที่ตามไปทุกหน้าและแอป
+- ผล: `gofmt -l .` ไม่มีไฟล์, `go vet ./...` ผ่าน, `go test -count=1 ./...` 158 test functions ผ่าน 0 ล้มเหลว, `fvm flutter analyze` No issues found!, `fvm flutter test` +241 ~2 All tests passed!, `fvm flutter build web ...` ✓ Built build/web, `node run.mjs` 21/21 scenarios passed
+- ปัญหาระหว่างทำ: Python 3.9 อ่านสคริปต์ที่มีภาษาไทยบรรทัดยาวไม่ได้ (แก้ด้วย `# -*- coding: utf-8 -*-`), หน้า account มี `<section class="section acc-section">` สองที่ (ใส่ช่องกลางทั้งสองที่), gofmt ย้าย import `adzones` ไปกลุ่ม std (ย้ายกลับเอง), `flutter` ใน PATH เป็น 3.29 ต้องใช้ `.fvm/flutter_sdk`
+- ยังไม่ขึ้นเว็บจริง ตอนขึ้นต้องสำรองฐานข้อมูลก่อน (migration 6) และแก้ `.env.production` เป็น `ADS_PROVIDER=adsense` กับ `ADS_ADSENSE_CLIENT=ca-pub-…` (`ADS_ENABLED` ยังเป็น `false` จนกว่า AdSense จะอนุมัติ) ยังไม่ได้ทดสอบกับ AdSense จริง (E2E ใช้ mock)
+
+## 39. ขึ้นเว็บจริง: พื้นที่โฆษณาแบบลากวาง (2026-12-19 22:58)
+
+- เจ้าของเว็บสั่ง "deploy" หลังข้อ 38 ผ่านเทสต์ครบ (Go 155 ผ่าน, Flutter +241 ~2, E2E 21/21)
+- สำรองก่อน: `systemctl start trackbatch-backup.service` Result=success ได้ `trackbatch-20261219-2253.db.gz`
+- `.env.production` แก้เฉพาะบรรทัดโฆษณา: `ADS_PROVIDER=adsense`, เพิ่ม `ADS_ADSENSE_CLIENT` (รหัสผู้เผยแพร่ตัวเดียวกับใน ads.txt ซึ่งเป็นข้อมูลสาธารณะ) และ `ADS_ADSENSE_SCRIPT_URL`, ลบ `ADS_GAM_*`, `ADS_DESKTOP_SIZE`, `ADS_MOBILE_SIZE`, `ADS_GPT_SCRIPT_URL` `ADS_ENABLED` ยังเป็น `false` จนกว่า AdSense จะอนุมัติ
+- `deploy/deploy.sh root@119.59.113.125`: `✓ Built build/web`, `active`, `local health 200`
+- หลังขึ้น: `/`, `/guide`, `/privacy`, `/account`, `/track/`, `/healthz`, `/ads.txt` ได้ 200, `/trackbatch-admin/ads` ได้ 303 ไปหน้า login, CSP ของ `/track/` มี `frame-src 'none'`, `/api/meta` มี `site.zones` = `{"right": {"close": "sponsor", "items": []}}` ไม่มี `sponsor`/`googleAd` แล้ว หน้าแรกมีแค่ `data-ad-zone="right"` (พื้นที่ว่าง) ไม่มี `adsbygoogle`, `schema_migrations` สูงสุด 6 (`sponsor_ads` 0 แถว `ad_placements` 0 `google_ads` 0) journal 3 นาทีหลังรีสตาร์ตไม่มี error
+- ระหว่างเตรียม env เผลอสั่ง `go run ./cmd/server -h` ในเครื่องตัวเอง ซึ่งเปิดเซิร์ฟเวอร์ค้างไว้ (ไม่ใช่เครื่องจริง) หยุดด้วย TaskStop แล้วก่อน deploy
+
+## 40. ขึ้นเว็บจริง: ใส่คีย์ 17TRACK (2026-12-20 01:24)
+
+- เจ้าของเว็บสมัคร 17TRACK API (โควตาทดลองครั้งเดียว 200 เลข อายุ 12 เดือน) แล้วใส่ `SEVENTEENTRACK_API_KEY` ใน `.env.production` เอง ตรวจแบบไม่แสดงคีย์: ยาว 32 ตัว ไม่มีช่องว่างหรือเครื่องหมายคำพูด `METERED_MONTHLY_LOOKUP_LIMIT=200`, `METERED_CLIENT_DAILY_LOOKUP_LIMIT=20` คงเดิม
+- สำรองก่อน: `systemctl start trackbatch-backup.service` Result=success ได้ `trackbatch-20261220-0123.db.gz`
+- `deploy/deploy.sh root@119.59.113.125 env`: `active`, `local health 200`
+- หลังขึ้น: `/opt/trackbatch/.env` มีบรรทัดคีย์ 1 บรรทัด `/api/meta` ตอบ `trackingConfigured: true` ขนส่งเอกชนทุกเจ้า (flash, kex, jt, spx, lex, ninjavan, best, nim, other) `trackingAvailable: true`, `metered: true` และ `quota.metered` = `monthlyLimit 200, usedThisMonth 0, todayLimit 17, clientLimit 20, available 17, source free` journal 5 นาทีหลังรีสตาร์ตไม่มี error/fail/panic ยังไม่ได้เช็กเลขจริงผ่าน 17TRACK เพื่อไม่ใช้โควตา
+- หมายเหตุ: 200 เลขของ 17TRACK เป็นโควตาครั้งเดียว ไม่ใช่รายเดือน เมื่อใช้หมด 17TRACK จะตอบ `-18019908` และระบบตอบ `quota_exceeded` จนกว่าจะซื้อแพ็กเกจ (ราคาในหน้าซื้อของ 17TRACK วันที่ 2026-12-20: 5,000 เลข 119 ดอลลาร์, 25,000 เลข 569 ดอลลาร์, 150,000 เลข 2,869 ดอลลาร์, 500,000 เลข 9,299 ดอลลาร์ ทุกแพ็กอายุ 12 เดือน) โควตาฟรีของเว็บกับเครดิตที่ขายใช้โควตา 17TRACK ก้อนเดียวกัน
+- ในหลังบ้านยังไม่ได้ตั้งแพ็กเกจ โควตาเครดิต (0 = ไม่ขาย) และบัญชีรับโอน
+
+## 41. ขายเครดิตอย่างเดียวและการ์ดแพ็กเกจแบบใหม่ (2026-12-20 02:31)
+
+- เจ้าของเว็บเลือกไม่แจกโควตาฟรีของขนส่งเอกชน เอาโควตา 17TRACK ทั้งหมด (รวม 200 เลขที่ได้ฟรีตอนสมัคร) มาขายเป็นเครดิต และขอให้หน้าแพ็กเกจสวยขึ้น ราคาที่เสนอให้ตั้งในหลังบ้าน: `100:199, 500:890, 1000:1590` โควตาเครดิต `150` (ซื้อ 5,000 แล้วเปลี่ยนเป็น `5150`) อายุเครดิต 6 เดือน (ยังไม่ได้ตั้ง เจ้าของเว็บกรอกเอง)
+- `.env.production`: `METERED_MONTHLY_LOOKUP_LIMIT=0` (ยังไม่ได้อัปขึ้นเครื่องจริง รอคำสั่ง deploy)
+- ข้อความแบบใช้เครดิต: `web.Options.CreditsOnly` (`cmd/server` ตั้งเป็น `METERED_MONTHLY_LOOKUP_LIMIT == 0 && accounts.Enabled()`), `pageData.CreditsOnly`, `Site.creditsKey` และคีย์ใหม่ `account.lead_credits`, `account.how_use_credits`, `account.warn_empty_credits`, `guide.step4_credits`, `guide.trouble.a7_credits`, `guide.carriers.service_note_credits` ใน 3 ภาษา ข้อความเดิมพูดถึง "โควตาฟรีรายวัน" ซึ่งจะไม่จริงเมื่อไม่แจกฟรี บล็อก `site.member` ของ `/api/meta` มี `creditsOnly` ให้แอป
+- การ์ดแพ็กเกจ (`account.go` `offerRows`, `templates/account.html`, `static/site.css`): ป้าย "คุ้มที่สุด" ป้าย "ประหยัด N%" (ปัดลง) แถบจุดเด่น 3 ข้อ ปุ่มในทุกการ์ด (เข้าสู่ระบบเพื่อซื้อ / จ่ายผ่าน QR / เลือกแพ็กนี้) และ `/account?package=N#pay` ที่ไฮไลต์การ์ด แสดง "ยอดที่ต้องโอน" พร้อมปุ่มคัดลอก และเลือกแพ็กในฟอร์มแจ้งโอน ย่อ `account.pay_qr` เป็น "จ่ายผ่าน QR" เพราะเดิมขึ้นสองบรรทัดในการ์ดแคบ ลบ `account.signin_to_buy` ที่ถูกแทนด้วยปุ่มในการ์ด
+- ตรวจหน้าตาด้วยภาพจาก Chrome headless (เทสต์ชั่วคราวเปิดเซิร์ฟเวอร์ในเครื่อง ลบแล้ว) ที่ 1280 px และ 390 px ทั้ง th, en, zh-Hans: ตอนเลือกแพ็กแล้วปุ่มเด่นของแพ็ก "คุ้มที่สุด" แย่งความสนใจ จึงให้เหลือปุ่มเด่นเฉพาะแพ็กที่เลือก
+- ตรวจแล้วว่าเครดิตไม่ติด `METERED_CLIENT_DAILY_LOOKUP_LIMIT` (`reserveMetered` ทางเครดิตไม่จองขอบเขตรายวัน) คนซื้อ 1,000 เลขจึงเช็กได้เกินวันละ 20
+- แก้เอกสาร: README (env, `not_configured`, `site.member`, หน้า `/account`), ARCHITECTURE, PROVIDERS (เดิมเขียนว่า `0` ปิดการเช็กในเว็บทั้งหมด ซึ่งจริงเฉพาะตอนไม่เปิดสมาชิก)
+- เทสต์ใหม่ `internal/web/offers_test.go`: `TestOfferRowsMarkTheBestValueAndHonestSavings`, `TestPackCardsLeadEachVisitorToTheNextStep`, `TestCreditsOnlyTextsReplaceTheFreeQuota` แก้ `members_test.go` ตามข้อความปุ่ม QR ใหม่
+- ผล: `gofmt -l .` ว่าง, `go vet ./...` ผ่าน, `go test -count=1 ./...` 158 test functions ผ่าน, E2E 21/21 (รอบแรก 19/21: ข้อสมาชิกกดปุ่มคัดลอกรหัสบนมือถือไม่โดนเพราะข้อความหัวหน้าบัญชีแบบใช้เครดิตยาวกว่าเดิม ปุ่มเลยไปอยู่ใต้แถบคุกกี้ จึงย่อข้อความและให้เทสต์เลื่อนปุ่มมากลางจอก่อนกด ส่วนข้อ "rows without a carrier" หมดเวลาครั้งเดียว รอบถัดไปผ่านโดยไม่ได้แก้อะไร)
+
+## 42. ขึ้นเว็บจริง: ขายเครดิตอย่างเดียวและการ์ดแพ็กเกจแบบใหม่ (2026-12-20 02:33)
+
+- เจ้าของเว็บสั่ง "deploy" หลังข้อ 41 ผ่านเทสต์ครบ (Go 158 ผ่าน, Flutter +242 ~2, E2E 21/21)
+- สำรองก่อน: `systemctl start trackbatch-backup.service` Result=success ได้ `trackbatch-20261220-0232.db.gz`
+- `deploy/deploy.sh root@119.59.113.125` (อัปโค้ด แอป และ `.env.production` ที่มี `METERED_MONTHLY_LOOKUP_LIMIT=0`): `✓ Built build/web`, `active`, `local health 200`
+- หลังขึ้น: `/`, `/guide`, `/privacy`, `/account`, `/track/`, `/healthz` ได้ 200 `/opt/trackbatch/.env` มี `METERED_MONTHLY_LOOKUP_LIMIT=0` `/api/meta` ตอบ `quota.metered` = `monthlyLimit 0, usedThisMonth 0, todayLimit 0, available 0, source free` ขนส่งเอกชนทั้ง 9 รหัสยัง `trackingAvailable: true` (เช็กด้วยเครดิต) หน้าคู่มือภาษาไทยแสดงข้อความแบบใช้เครดิต ("ทีละรายการหรือทั้งหมดด้วยเครดิตสมาชิก", "จึงใช้เครดิตสมาชิก 1 เครดิตต่อ 1 เลข") และไม่มี "ตามโควตาที่เหลือของวันนั้น" หรือ "จึงจำกัดจำนวนต่อวัน" แล้ว หน้า `/account` มี "ไม่สมัครก็ยังเช็กไปรษณีย์ไทย" ไม่มี "โควตาฟรีรายวัน" และยังขึ้น "ยังไม่เปิดขายแพ็กเครดิต" เพราะยังไม่ได้ตั้งแพ็กเกจในหลังบ้าน journal 4 นาทีหลังรีสตาร์ตไม่มี error/fail/panic
+- `usedThisMonth 0` แปลว่าโควตาทดลอง 200 เลขของ 17TRACK ยังไม่ถูกใช้ไปก่อนปิดโควตาฟรี
+- เหลือให้เจ้าของเว็บทำในหลังบ้าน → ตั้งค่า: แพ็กเกจ `100:199, 500:890, 1000:1590`, โควตาเครดิต `150` (ซื้อ 5,000 แล้วเปลี่ยนเป็น `5150`), อายุเครดิต `6`, บัญชีรับโอนและชื่อบัญชี
+
+## 43. คิดเครดิตทุกขนส่ง รวมไปรษณีย์ไทยและการเช็กซ้ำ (2026-12-20 09:50)
+
+- เจ้าของเว็บขอให้ไปรษณีย์ไทยใช้เครดิตด้วย ("ถึงจะฟรีเราก็คิดค่าเครดิตเหมือนกัน เพราะเป็นค่าบริการเรา") และให้การเช็กเลขเดิมซ้ำคิดเครดิตเหมือนกันทุกขนส่ง (17TRACK คิดเงินเราแค่ครั้งแรกที่ลงทะเบียน การเช็กซ้ำเดิมจึงคืนเครดิต)
+- ตั้งค่าใหม่ `CHARGE_ALL_CARRIERS` (`internal/config`, ค่าเริ่มต้น `false`) ต้องคู่กับ `METERED_MONTHLY_LOOKUP_LIMIT=0` ไม่อย่างนั้น config ปฏิเสธ เพราะงบฟรีของ 17TRACK จะถูกใช้กับไปรษณีย์ไทยด้วย `.env.production` ตั้ง `CHARGE_ALL_CARRIERS=true` แล้ว (ยังไม่ได้อัปขึ้นเครื่องจริง รอคำสั่ง deploy)
+- `provider.Charged` ห่อผู้ให้บริการให้ `Metered() == true` `cmd/server` ห่อทุกขนส่งเมื่อเปิดค่านี้ ไปรษณีย์ไทยจึงเดินทางเดียวกับขนส่งเอกชน: แขกไม่มีเครดิตได้ `quota_exceeded` สมาชิกใช้เครดิต แอปไม่ส่งไปเองตอนกด "เช็กสถานะทั้งหมด"
+- `tracking.Settings.ChargeEveryLookup`: ทางเครดิตไม่คืนเครดิตให้เลขที่ผู้ให้บริการไม่คิดเงิน (`Uncharged`) ผลจากแคชยังฟรี เลขที่ล้มเหลวยังคืนเครดิต
+- ข้อความ: `web.Options.PaidOnly` (`CHARGE_ALL_CARRIERS && สมาชิกเปิด`), `Catalog.Priced` เลือก `_paid` → `_credits` → คีย์เดิม แม่แบบเรียก `{{.Priced "..."}}` แทน `if .CreditsOnly` และ `Site.creditsKey` เปลี่ยนเป็น `pricedKey` คีย์ใหม่ 14 คีย์ใน 3 ภาษา: `footer.free_paid`, `meta.home.description_paid`, `home.step3.body_paid`, `guide.step4_paid`, `guide.carriers.service_note_paid`, `guide.trouble.a7_paid`, `privacy.providers.body_paid` (ไปรษณีย์ไทยได้เลขเฉพาะตอนกด "เช็กในเว็บ"), `account.lead_paid`, `account.checkable_paid`, `account.warn_empty_paid`, `account.how_use_paid`, `account.how_charge_paid`, `account.perk_rate_paid`, `account.perk_retry_paid` บล็อก `site` ของ `/api/meta` มี `paidOnly` ส่งให้ทุกคน
+- เทสต์ใหม่: `TestChargeAllCarriersNeedsNoFreeMeteredQuota` (config), `TestChargedMakesAProviderMeteredAndKeepsTheRest` (provider), `TestChargingEveryCarrierCostsACreditPerLookup` (tracking: แขกเช็กไปรษณีย์ไทยไม่ได้ สมาชิก 3 เลขหัก 3 รวมเลขที่ 17TRACK ไม่คิดเงิน ผลจากแคชไม่หัก เช็กซ้ำหลังแคชหมดอายุหัก ผู้ให้บริการล้มเหลวคืน), `TestPaidOnlyTextsChargeEveryCarrier` (web) เทสต์ tracking รอบแรกล้มเพราะนาฬิกาทดสอบไม่ได้ส่งให้ store (แคชถูกมองว่าหมดอายุ) จึงตั้ง `store.SetClock` ด้วย
+- แก้เอกสาร: README (env, `site.paidOnly`), ARCHITECTURE, PROVIDERS (หัวข้อคิดเครดิตทุกขนส่ง), `.env.example`, `CLAUDE.md`
+- ผล: `gofmt -l .` ว่าง, `go vet ./...` ผ่าน, `go test -count=1 ./...` 162 test functions ผ่าน, E2E 22/22 (ข้อใหม่ "every carrier costs credits" ผ่าน)
+- ข้อสังเกต: ทางเครดิตไม่ผ่าน `DAILY_LOOKUP_LIMIT` ถ้าสมาชิกเช็กไปรษณีย์ไทยเกินเพดานรายวันของ token ไปรษณีย์ไทย เลขเหล่านั้นจะได้ error และคืนเครดิต ข้อความ `admin.settings.pool_hint` ยังบอกให้ตั้งโควตาเครดิตไม่เกินที่ซื้อจาก 17TRACK ซึ่งยังปลอดภัย แต่เครดิตที่ใช้กับไปรษณีย์ไทยไม่กินโควตา 17TRACK
+
+## 44. เช็กเลขเดิมซ้ำฟรี 30 วันแบบ 17TRACK (2026-12-20 14:40)
+
+- เจ้าของเว็บถามว่า 17TRACK คิดเงินการเช็กเลขเดิมซ้ำไหม (ไม่คิด คิดแค่ครั้งแรกที่ลงทะเบียน) แล้วขอให้ปรับแบบ 17TRACK เลือกเอง 2 ข้อ: นับต่อคน (อีกคนเช็กเลขเดียวกันก็จ่ายของตัวเอง) และเช็กซ้ำฟรี 30 วัน ใช้ทุกขนส่งรวมไปรษณีย์ไทย ต้นทุนเราไม่เพิ่มเพราะ 17TRACK ไม่คิดเลขที่ลงทะเบียนแล้ว และ API ไปรษณีย์ไทยไม่คิดเงิน
+- ตั้งค่าใหม่ `FREE_RECHECK_DAYS` (ค่าเริ่มต้น 30, 1–365) และ `RECHECK_HASH_KEY` (อย่างน้อย 32 ตัวอักษร ต้องมีเมื่อ `CHARGE_ALL_CARRIERS=true`) ไม่มีโหมด "0 = หักทุกครั้ง" เพื่อให้ข้อความหน้าเว็บตรงกับการทำงานเสมอ `.env.production` เพิ่ม `FREE_RECHECK_DAYS=30` และกุญแจที่สุ่มด้วย `openssl rand -hex 32` (64 ตัวอักษร ไม่ได้แสดงค่าออกมาและไม่อยู่ใน repo)
+- migration 7 ตาราง `member_paid_numbers (member_id, number_hash, expires_at)` เก็บ HMAC-SHA256 ของ `member|carrier|number` ไม่เก็บเลขจริง `storage.PaidNumbers` / `RememberPaidNumbers` (ช่วงไม่ยืดเมื่อเช็กซ้ำ เริ่มใหม่เมื่อหมดช่วงแล้ว) `PurgeMembers` ลบแถวที่หมดช่วง `DeleteMember` ลบของบัญชีนั้น
+- `tracking.reserveCredits` (แยกจาก `reserveMetered`): `splitPrepaid` แยกเลขที่สมาชิกจ่ายแล้วออกไปเช็กโดยไม่หักเครดิตและไม่ติดเครดิตคงเหลือ หักเฉพาะเลขใหม่ เลขใหม่ที่เครดิตไม่พอได้ `quota_exceeded` เลขใหม่ที่เช็กแล้ว (ไม่ล้มเหลว) ถูกจำ ถ้าอ่านตารางไม่ได้ตอบ `provider_unavailable` แทนการหักผิด ผลจากแคชยังฟรีและไม่ถูกจำ
+- ข้อความ: `pageData.Priced` ส่ง `{days}` ให้ทุกข้อความ แก้ `account.how_charge_paid`, `account.perk_retry_paid`, `guide.step4_paid`, `guide.trouble.a7_paid`, `guide.carriers.service_note_paid`, `home.step3.body_paid` ใน 3 ภาษา และเพิ่ม `privacy.members.body_paid` (เดิมเขียนว่า "ระบบไม่บันทึกว่าบัญชีไหนเช็กเลขพัสดุอะไร" ซึ่งไม่จริงแล้ว ตอนนี้บอกว่าเก็บรหัสที่คำนวณด้วยกุญแจลับไว้ 30 วันแล้วลบ ไม่เก็บเลขพัสดุ และลบเมื่อลบบัญชี) `/api/meta` ส่ง `site.freeRecheckDays` เมื่อ `paidOnly`
+- เทสต์: `TestPaidNumbersLastUntilTheirWindowEnds` (storage), `TestDeletingAMemberKeepsSalesButDropsEverythingPersonal` ตรวจว่าลบรหัสเลขด้วย, `TestFreeRechecksChargeEachMemberOncePerNumber` (tracking: ครั้งแรกหัก เช็กซ้ำหลังแคชหมดฟรีและถามผู้ให้บริการจริง เครดิตหมดแล้วเลขเดิมยังเช็กได้ เลขใหม่ได้ `quota_exceeded` อีกสมาชิกจ่ายเอง เลขที่ล้มเหลวไม่ถูกจำ หมด 30 วันหักใหม่) รอบแรกล้มเพราะสมาชิกคนที่สองได้ผลจากแคชของคนแรก จึงเลื่อนนาฬิกาเกินแคชก่อน, config test ครอบ key สั้นและ `FREE_RECHECK_DAYS` 0/400, `TestPaidOnlyTextsChargeEveryCarrier` ตรวจข้อความใหม่ `"freeRecheckDays":30` และไม่มี `{days}` ค้าง
+- แก้เอกสาร: README (env 2 แถว, `site.freeRecheckDays`), ARCHITECTURE, PROVIDERS, `.env.example`, `CLAUDE.md`
+- ผล: `gofmt -l .` ว่าง, `go vet ./...` ผ่าน, `go test -count=1 ./...` ผ่านทุกแพ็กเกจ (165 test functions), E2E 22/22 (ข้อ "every carrier costs credits" ขยายเป็นเช็กซ้ำในแท็บใหม่ด้วย `CACHE_TTL=0s`: ไปรษณีย์ไทยถูกถามอีกรอบ เครดิตไม่ลด)
+- ยังไม่ได้ขึ้นเว็บจริง รอคำสั่ง deploy
+
+## ผลการทดสอบล่าสุด (2026-12-20)
 
 ```text
 $ gofmt -l .
@@ -468,10 +559,10 @@ $ gofmt -l .
 $ go vet ./...
 (ผ่าน)
 $ go test -count=1 ./...
-ok  cmd/admin, internal/backoffice, internal/carrier, internal/chat, internal/config, internal/httpapi,
-    internal/members, internal/provider/seventeentrack, internal/provider/thailandpost, internal/ratelimit,
+ok  cmd/admin, internal/adzones, internal/backoffice, internal/carrier, internal/chat, internal/config, internal/httpapi,
+    internal/members, internal/provider, internal/provider/seventeentrack, internal/provider/thailandpost, internal/ratelimit,
     internal/sitesettings, internal/storage, internal/tracking, internal/visitors, internal/web
-132 test functions ผ่าน 0 ล้มเหลว
+165 test functions ผ่าน 0 ล้มเหลว
 ```
 
 E2E ในเบราว์เซอร์ (หลัง `fvm flutter build web ...` ใน `../trackbatch` แล้วรัน `node run.mjs` ใน `../trackbatch/e2e`)
@@ -495,11 +586,12 @@ PASS site menu opens pages in the same tab and asks before leaving loaded bills
 PASS cookie consent: decline keeps the language for the session only, accept remembers it
 PASS visitor counter: site pages and the app send empty heartbeats and the footer shows the counts
 PASS members: Google sign-in, PromptPay top-up, credits in /track/, back office grant and chat
+PASS every carrier costs credits: Thailand Post waits for check here, a number costs a credit once and re-checks are free
 PASS the app has the site header, footer, chat, cookie bar and sponsor box, and choices follow the visitor
-PASS Google ads on /track/ load in their own frame after consent, sit above the chat, close everywhere and never see bill data
+PASS ad zones: staff drag banners and Google units onto the board; banners rotate on site pages and in the app; Google waits for consent and never reaches /track/
 PASS typed numbers are looked up without a bill; recipient names show, search and export, and never leave the browser
 SKIP real bill (set TRACKBATCH_REAL_BILL to the PDF path)
-21/21 scenarios passed
+22/22 scenarios passed
 ```
 
 ## งานค้าง
@@ -510,7 +602,7 @@ SKIP real bill (set TRACKBATCH_REAL_BILL to the PDF path)
 - สำรองฐานข้อมูลเป็นประจำเมื่อเริ่มขายเครดิต
 - ขอ `THAILANDPOST_API_TOKEN` และ `SEVENTEENTRACK_API_KEY` จริง แล้วทดสอบกับบริการจริงด้วยเลขพัสดุของตัวเอง (เทสต์และ E2E ใช้ mock ทั้งหมด ยังไม่เคยเรียกบริการจริง)
 - ตรวจเพดานรายวันของบัญชีไปรษณีย์ไทย แล้วตั้ง `DAILY_LOOKUP_LIMIT` ให้สอดคล้อง ตรวจราคาและยอดคงเหลือของ 17TRACK แล้วตั้ง `METERED_MONTHLY_LOOKUP_LIMIT` ให้ไม่เกินที่ซื้อไว้
-- สมัคร Google Ad Manager สร้าง ad unit ขนาด 300x250 และ 320x50 ใส่ ads.txt แล้วตั้ง `ADS_ENABLED=true` ตรวจเรื่อง CMP ถ้ามีผู้ใช้จากยุโรป หน้า `/privacy`, `/account` และ `/track/` ใช้ ad unit ของหน้าแรก ถ้าต้องการแยกรายงานต้องเพิ่มตัวแปรใหม่ ทดสอบโฆษณาในกรอบ `/ads/frame` ของ `/track/` กับ Ad Manager จริง (E2E ใช้ mock GPT)
+- รอ AdSense อนุมัติ แล้วตั้ง `ADS_ENABLED=true`, `ADS_PROVIDER=adsense`, `ADS_ADSENSE_CLIENT` สร้างหน่วยโฆษณา Display ใน AdSense เพิ่มรหัสในหลังบ้านแล้วลากวาง ห้ามเปิด Auto ads ตรวจเรื่อง CMP ถ้ามีผู้ใช้จากยุโรป ทดสอบกับ AdSense จริง (E2E ใช้ mock `adsbygoogle.js`)
 - ตั้ง `SITE_CONTACT_EMAIL` ให้หน้า privacy มีช่องทางติดต่อ
 - deploy: HTTPS ผ่าน reverse proxy, `TRUST_PROXY_HEADERS`, service ที่รีสตาร์ตเอง
 - ยืนยันรูปแบบลิงก์ตรงของขนส่งใหม่จากเว็บทางการก่อนเพิ่ม `directUrlTemplate`

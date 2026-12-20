@@ -168,6 +168,44 @@ var migrations = []migration{
 			`CREATE INDEX IF NOT EXISTS idx_transfer_reports_status ON transfer_reports (status, created_at)`,
 		},
 	},
+	{
+		version: 6,
+		name:    "ad zones and Google ad units",
+		statements: []string{
+			`CREATE TABLE IF NOT EXISTS google_ads (
+				id INTEGER PRIMARY KEY,
+				title TEXT NOT NULL,
+				slot TEXT NOT NULL,
+				active INTEGER NOT NULL DEFAULT 1,
+				created_at INTEGER NOT NULL,
+				updated_at INTEGER NOT NULL
+			)`,
+			`CREATE TABLE IF NOT EXISTS ad_placements (
+				id INTEGER PRIMARY KEY,
+				kind TEXT NOT NULL,
+				ad_id INTEGER NOT NULL,
+				page TEXT NOT NULL,
+				zone TEXT NOT NULL,
+				created_at INTEGER NOT NULL,
+				UNIQUE (kind, ad_id, page, zone)
+			)`,
+			`INSERT OR IGNORE INTO ad_placements (kind, ad_id, page, zone, created_at)
+				SELECT 'sponsor', id, '*', 'right', created_at FROM sponsor_ads ORDER BY id`,
+		},
+	},
+	{
+		version: 7,
+		name:    "numbers a member already paid for",
+		statements: []string{
+			`CREATE TABLE IF NOT EXISTS member_paid_numbers (
+				member_id INTEGER NOT NULL,
+				number_hash TEXT NOT NULL,
+				expires_at INTEGER NOT NULL,
+				PRIMARY KEY (member_id, number_hash)
+			)`,
+			`CREATE INDEX IF NOT EXISTS idx_member_paid_numbers_expires_at ON member_paid_numbers (expires_at)`,
+		},
+	},
 }
 
 func (s *Store) Migrate(ctx context.Context) error {

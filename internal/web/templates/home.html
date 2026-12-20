@@ -48,11 +48,13 @@
     <ol class="steps">
       <li><span class="step-number">1</span><h3>{{.T "home.step1.title"}}</h3><p>{{.T "home.step1.body"}}</p></li>
       <li><span class="step-number">2</span><h3>{{.T "home.step2.title"}}</h3><p>{{.T "home.step2.body"}}</p></li>
-      <li><span class="step-number">3</span><h3>{{.T "home.step3.title"}}</h3><p>{{.T "home.step3.body"}}</p></li>
+      <li><span class="step-number">3</span><h3>{{.T "home.step3.title"}}</h3><p>{{.Priced "home.step3.body"}}</p></li>
       <li><span class="step-number">4</span><h3>{{.T "home.step4.title"}}</h3><p>{{.T "home.step4.body"}}</p></li>
     </ol>
   </div>
 </section>
+
+{{template "zone-row" $.Zone "middle"}}
 
 <section class="section section-muted">
   <div class="container">

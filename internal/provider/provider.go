@@ -24,6 +24,19 @@ func IsMetered(p Provider) bool {
 	return ok && m.Metered()
 }
 
+type charged struct {
+	Provider
+}
+
+func (charged) Metered() bool { return true }
+
+func Charged(p Provider) Provider {
+	if p == nil || IsMetered(p) {
+		return p
+	}
+	return charged{p}
+}
+
 type Error struct {
 	Code shipment.ErrorCode
 	Err  error

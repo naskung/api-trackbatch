@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"net/url"
 	"os"
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -26,6 +27,9 @@ type Config struct {
 	ClientDailyLookupLimit  int
 	MeteredMonthlyLimit     int
 	MeteredClientDailyLimit int
+	ChargeAllCarriers       bool
+	FreeRecheckDays         int
+	RecheckHashKey          string
 	CacheTTL                time.Duration
 	CacheTTLDelivered       time.Duration
 	CacheTTLNotFound        time.Duration
@@ -61,25 +65,17 @@ type ProvidersConfig struct {
 type AdsConfig struct {
 	Enabled         bool
 	Provider        string
-	HomeAdUnit      string
-	GuideAdUnit     string
-	DesktopSize     AdSize
-	MobileSize      AdSize
+	Client          string
 	NonPersonalized bool
-	GPTScriptURL    string
+	ScriptURL       string
 	TxtPath         string
-}
-
-type AdSize struct {
-	Width  int
-	Height int
 }
 
 const (
 	ProviderThailandPost   = "thailandpost"
 	ProviderSeventeenTrack = "17track"
 	ProviderNone           = "none"
-	AdsProviderGAM         = "gam"
+	AdsProviderAdSense     = "adsense"
 )
 
 type Lookup func(key string) (string, bool)
@@ -100,6 +96,9 @@ func Load(lookup Lookup) (Config, error) {
 		ClientDailyLookupLimit:  r.integer("CLIENT_DAILY_LOOKUP_LIMIT", 300),
 		MeteredMonthlyLimit:     r.integer("METERED_MONTHLY_LOOKUP_LIMIT", 200),
 		MeteredClientDailyLimit: r.integer("METERED_CLIENT_DAILY_LOOKUP_LIMIT", 20),
+		ChargeAllCarriers:       r.boolean("CHARGE_ALL_CARRIERS", false),
+		FreeRecheckDays:         r.integer("FREE_RECHECK_DAYS", 30),
+		RecheckHashKey:          r.str("RECHECK_HASH_KEY", ""),
 		CacheTTL:                r.duration("CACHE_TTL", 30*time.Minute),
 		CacheTTLDelivered:       r.duration("CACHE_TTL_DELIVERED", 12*time.Hour),
 		CacheTTLNotFound:        r.duration("CACHE_TTL_NOT_FOUND", 10*time.Minute),
@@ -115,13 +114,10 @@ func Load(lookup Lookup) (Config, error) {
 		},
 		Ads: AdsConfig{
 			Enabled:         r.boolean("ADS_ENABLED", false),
-			Provider:        strings.ToLower(r.str("ADS_PROVIDER", AdsProviderGAM)),
-			HomeAdUnit:      r.str("ADS_GAM_HOME_AD_UNIT", ""),
-			GuideAdUnit:     r.str("ADS_GAM_GUIDE_AD_UNIT", ""),
-			DesktopSize:     r.size("ADS_DESKTOP_SIZE", AdSize{Width: 300, Height: 250}),
-			MobileSize:      r.size("ADS_MOBILE_SIZE", AdSize{Width: 320, Height: 50}),
+			Provider:        strings.ToLower(r.str("ADS_PROVIDER", AdsProviderAdSense)),
+			Client:          r.str("ADS_ADSENSE_CLIENT", ""),
 			NonPersonalized: r.boolean("ADS_NON_PERSONALIZED", true),
-			GPTScriptURL:    r.str("ADS_GPT_SCRIPT_URL", "https://securepubads.g.doubleclick.net/tag/js/gpt.js"),
+			ScriptURL:       r.str("ADS_ADSENSE_SCRIPT_URL", "https://pagead2.googlesyndication.com/pagead/js/adsbygoogle.js"),
 			TxtPath:         r.str("ADS_TXT_PATH", ""),
 		},
 		Members: MembersConfig{
@@ -163,6 +159,15 @@ func (c Config) validate() error {
 	if c.MeteredClientDailyLimit < 0 {
 		errs = append(errs, errors.New("METERED_CLIENT_DAILY_LOOKUP_LIMIT must not be negative"))
 	}
+	if c.ChargeAllCarriers && c.MeteredMonthlyLimit > 0 {
+		errs = append(errs, errors.New("CHARGE_ALL_CARRIERS needs METERED_MONTHLY_LOOKUP_LIMIT=0"))
+	}
+	if c.FreeRecheckDays < 1 || c.FreeRecheckDays > 365 {
+		errs = append(errs, errors.New("FREE_RECHECK_DAYS must be between 1 and 365"))
+	}
+	if c.ChargeAllCarriers && len(c.RecheckHashKey) < 32 {
+		errs = append(errs, errors.New("CHARGE_ALL_CARRIERS needs RECHECK_HASH_KEY of at least 32 characters"))
+	}
 	if c.RateLimitPerMinute < 1 {
 		errs = append(errs, errors.New("RATE_LIMIT_PER_MINUTE must be at least 1"))
 	}
@@ -179,8 +184,11 @@ func (c Config) validate() error {
 	if c.Providers.OthersProvider == ProviderThailandPost {
 		errs = append(errs, errors.New("TRACKING_PROVIDER_OTHERS cannot be thailandpost"))
 	}
-	if c.Ads.Enabled && c.Ads.Provider != AdsProviderGAM {
+	if c.Ads.Enabled && c.Ads.Provider != AdsProviderAdSense {
 		errs = append(errs, fmt.Errorf("ADS_PROVIDER %q is not supported", c.Ads.Provider))
+	}
+	if c.Ads.Enabled && !adSenseClient.MatchString(c.Ads.Client) {
+		errs = append(errs, errors.New("ADS_ADSENSE_CLIENT must look like ca-pub-1234567890123456 when ADS_ENABLED is true"))
 	}
 	errs = append(errs, c.Members.validate()...)
 	if !validAdminPath(c.AdminPath) {
@@ -211,6 +219,8 @@ func (m MembersConfig) validate() []error {
 	}
 	return errs
 }
+
+var adSenseClient = regexp.MustCompile(`^ca-pub-[0-9]{10,20}$`)
 
 var reservedPaths = []string{"/api", "/track", "/static", "/account", "/guide", "/privacy", "/consent", "/chat", "/media", "/webhooks", "/healthz", "/ads.txt"}
 
@@ -249,18 +259,8 @@ func NormalizeMemberCode(raw string) string {
 	return b.String()
 }
 
-func (a AdsConfig) UnitFor(page string) (string, bool) {
-	if !a.Enabled || a.Provider != AdsProviderGAM {
-		return "", false
-	}
-	var unit string
-	switch page {
-	case "home", "privacy", "account", "track":
-		unit = a.HomeAdUnit
-	case "guide":
-		unit = a.GuideAdUnit
-	}
-	return unit, unit != ""
+func (a AdsConfig) GoogleReady() bool {
+	return a.Enabled && a.Provider == AdsProviderAdSense && adSenseClient.MatchString(a.Client)
 }
 
 func LoadDotEnv(path string) error {
@@ -346,21 +346,6 @@ func (r *reader) boolean(key string, fallback bool) bool {
 		return fallback
 	}
 	return v
-}
-
-func (r *reader) size(key string, fallback AdSize) AdSize {
-	raw := strings.ToLower(r.str(key, ""))
-	if raw == "" {
-		return fallback
-	}
-	w, h, ok := strings.Cut(raw, "x")
-	width, errW := strconv.Atoi(strings.TrimSpace(w))
-	height, errH := strconv.Atoi(strings.TrimSpace(h))
-	if !ok || errW != nil || errH != nil || width < 1 || height < 1 {
-		r.errs = append(r.errs, fmt.Errorf("%s: %q must look like 640x360", key, raw))
-		return fallback
-	}
-	return AdSize{Width: width, Height: height}
 }
 
 func (r *reader) duration(key string, fallback time.Duration) time.Duration {

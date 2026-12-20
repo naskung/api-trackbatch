@@ -9,6 +9,8 @@
   </div>
 </section>
 
+{{template "zone-row" $.Zone "middle"}}
+
 <section class="section">
   <div class="container narrow prose">
     <h2>{{.T "privacy.files.title"}}</h2>
@@ -18,7 +20,7 @@
     <p>{{.T "privacy.sent.body"}}</p>
 
     <h2>{{.T "privacy.providers.title"}}</h2>
-    <p>{{.T "privacy.providers.body"}}</p>
+    <p>{{.Priced "privacy.providers.body"}}</p>
 
     <h2>{{.T "privacy.cache.title"}}</h2>
     <p>{{.T "privacy.cache.body" "ttl" .Privacy.CacheTTL "ttlDelivered" .Privacy.TTLDelivered "ttlNotFound" .Privacy.TTLNotFound}}</p>
@@ -27,7 +29,7 @@
     <p>{{.T "privacy.quota.body"}}</p>
 
     <h2 id="members">{{.T "privacy.members.title"}}</h2>
-    <p>{{.T "privacy.members.body"}}</p>
+    <p>{{.Priced "privacy.members.body"}}</p>
 
     <h2>{{.T "privacy.payments.title"}}</h2>
     <p>{{.T "privacy.payments.body"}}</p>

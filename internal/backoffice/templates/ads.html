@@ -1,10 +1,142 @@
+{{define "chip-face"}}{{with .C}}{{if eq .Kind "google"}}<span class="chip-g" aria-hidden="true">G</span>{{else}}<img src="{{$.V.Base}}/ads/{{.AdID}}/image" alt="">{{end}}<span class="chip-title">{{.Title}}</span>{{end}}{{end}}
+
+{{define "board-zone"}}
+<div class="board-zone board-zone-{{.Key}}" data-zone="{{.Key}}">
+  <span class="board-zone-label">{{.V.T (print "admin.ads.zone." .Key)}}</span>
+  {{- if .Chips}}
+  <ul class="chip-list">
+    {{- range .Chips}}
+    <li class="ad-chip is-placed{{if not .Active}} is-off{{end}}{{if .NotHere}} is-disabled{{end}}" data-drag data-placement="{{.ID}}">
+      {{template "chip-face" $.V.Part .}}
+      {{- if .AllPages}}<span class="chip-badge">{{$.V.T "admin.ads.all_badge"}}</span>{{end}}
+      {{- if .NotHere}}<span class="chip-badge">{{$.V.T "admin.ads.not_here"}}</span>{{end}}
+      {{- if not .Active}}<span class="chip-badge">{{$.V.T "admin.ads.inactive"}}</span>{{end}}
+      <form method="post" action="{{$.V.Base}}/ads/placements/{{.ID}}/delete" class="chip-remove">
+        <input type="hidden" name="page" value="{{$.V.Data.Page}}">
+        <button type="submit" class="chip-x" aria-label="{{$.V.T "admin.ads.unplace"}}: {{.Title}}" title="{{$.V.T "admin.ads.unplace"}}">×</button>
+      </form>
+    </li>
+    {{- end}}
+  </ul>
+  {{- else}}
+  <span class="board-drop">{{.V.T "admin.ads.zone_drop"}}</span>
+  {{- end}}
+</div>
+{{end}}
+
 {{define "content"}}
-<h1>{{.T "admin.nav.ads"}}</h1>
+<h1>{{$.T "admin.nav.ads"}}</h1>
 {{- with .Data}}
+<section class="card" id="board">
+  <h2>{{$.T "admin.ads.board"}}</h2>
+  <p class="muted">{{$.T "admin.ads.board_hint"}}</p>
+  <nav class="ad-pages" aria-label="{{$.T "admin.ads.board"}}">
+    {{- range .Pages}}
+    <a href="{{$.Base}}/ads?page={{.}}#board"{{if eq . $.Data.Page}} aria-current="page"{{end}}>{{$.T (print "admin.ads.page." .)}}</a>
+    {{- end}}
+  </nav>
+  {{- if .Track}}
+  <p class="ad-note">{{$.T "admin.ads.track_note"}}</p>
+  {{- end}}
+  <div class="ad-board" data-ad-board>
+    <div class="board-site">
+      <div class="board-bar board-header" aria-hidden="true"><span></span><span></span><span></span></div>
+      {{template "board-zone" $.Zone "top"}}
+      <div class="board-body">
+        {{template "board-zone" $.Zone "left"}}
+        <div class="board-content">
+          <span class="board-content-label">{{$.T "admin.ads.content"}}</span>
+          <div class="board-lines" aria-hidden="true"><span></span><span></span><span></span></div>
+          {{template "board-zone" $.Zone "middle"}}
+          <div class="board-lines" aria-hidden="true"><span></span><span></span></div>
+        </div>
+        {{template "board-zone" $.Zone "right"}}
+      </div>
+      {{template "board-zone" $.Zone "bottom"}}
+      <div class="board-foot">
+        <div class="board-bar board-footer" aria-hidden="true"></div>
+        {{template "board-zone" $.Zone "corner"}}
+      </div>
+      <p class="muted board-note">{{$.T "admin.ads.narrow_note"}}</p>
+    </div>
+    <aside class="board-palette">
+      <h3>{{$.T "admin.ads.palette"}}</h3>
+      {{- if .Palette}}
+      <ul class="chip-list">
+        {{- range .Palette}}
+        <li class="ad-chip{{if not .Active}} is-off{{end}}{{if .Disabled}} is-disabled{{end}}"{{if not .Disabled}} data-drag data-ad="{{.Value}}"{{end}}>
+          {{template "chip-face" $.Part .}}
+          {{- if not .Active}}<span class="chip-badge">{{$.T "admin.ads.inactive"}}</span>{{end}}
+        </li>
+        {{- end}}
+      </ul>
+      {{- else}}
+      <p class="muted">{{$.T "admin.ads.palette_empty"}}</p>
+      {{- end}}
+    </aside>
+  </div>
+  <form method="post" action="{{$.Base}}/ads/placements" data-place-form hidden>
+    <input type="hidden" name="page" value="{{.Page}}">
+    <input type="hidden" name="ad" value="">
+    <input type="hidden" name="zone" value="">
+  </form>
+  <form method="post" action="{{$.Base}}/ads/placements" data-move-form data-base="{{$.Base}}/ads/placements/" hidden>
+    <input type="hidden" name="page" value="{{.Page}}">
+    <input type="hidden" name="zone" value="">
+  </form>
+  {{- if .Palette}}
+  <details class="place-form">
+    <summary>{{$.T "admin.ads.place_form"}}</summary>
+    <form method="post" action="{{$.Base}}/ads/placements" class="grid-form">
+      <input type="hidden" name="page" value="{{.Page}}">
+      <label>{{$.T "admin.field.ad"}}<select name="ad" required>
+        {{- range .Palette}}{{if not .Disabled}}
+        <option value="{{.Value}}">{{if eq .Kind "google"}}{{$.T "admin.ads.kind_google"}} · {{end}}{{.Title}}</option>
+        {{- end}}{{end}}
+      </select></label>
+      <label>{{$.T "admin.field.zone"}}<select name="zone" required>
+        {{- range $.AdZones}}
+        <option value="{{.}}">{{$.T (print "admin.ads.zone." .)}}</option>
+        {{- end}}
+      </select></label>
+      <button class="btn btn-primary" type="submit">{{$.T "admin.ads.place"}}</button>
+    </form>
+  </details>
+  {{- end}}
+</section>
+
 <section class="card">
   <h2>{{$.T "admin.ads.google"}}</h2>
-  <p>{{if .GoogleAdsEnabled}}{{$.T "admin.ads.google_on"}}{{else}}{{$.T "admin.ads.google_off"}}{{end}}</p>
+  <p>{{if .GoogleEnabled}}{{$.T "admin.ads.google_on" "client" .Client}}{{else}}{{$.T "admin.ads.google_off"}}{{end}}</p>
+  <h3>{{$.T "admin.ads.google_add"}}</h3>
+  <p class="muted">{{$.T "admin.ads.google_hint"}}</p>
+  <form method="post" action="{{$.Base}}/ads/google" class="grid-form">
+    <label>{{$.T "admin.field.google_title"}}<input name="title" maxlength="80" required></label>
+    <label>{{$.T "admin.field.slot"}}<input name="slot" inputmode="numeric" pattern="[0-9]{6,20}" maxlength="20" required></label>
+    <button class="btn btn-primary" type="submit">{{$.T "admin.ads.google_create"}}</button>
+  </form>
+  {{- if .Google}}
+  <ul class="ad-list">
+    {{- range .Google}}
+    <li class="{{if not .Active}}inactive{{end}}">
+      <span class="chip-g chip-g-large" aria-hidden="true">G</span>
+      <div class="ad-info">
+        <strong>{{.Title}}</strong>
+        <code>{{.Slot}}</code>
+        <span class="muted">{{if .Active}}{{$.T "admin.ads.active"}}{{else}}{{$.T "admin.ads.inactive"}}{{end}} · {{$.Date .CreatedAt}}</span>
+      </div>
+      <div class="ad-actions">
+        <form method="post" action="{{$.Base}}/ads/google/{{.ID}}/toggle"><input type="hidden" name="active" value="{{if .Active}}0{{else}}1{{end}}"><button class="btn btn-small" type="submit">{{if .Active}}{{$.T "admin.ads.hide"}}{{else}}{{$.T "admin.ads.show"}}{{end}}</button></form>
+        <form method="post" action="{{$.Base}}/ads/google/{{.ID}}/delete" data-confirm="{{$.T "admin.ads.google_delete_confirm"}}"><button class="btn btn-small btn-danger" type="submit">{{$.T "admin.ads.delete"}}</button></form>
+      </div>
+    </li>
+    {{- end}}
+  </ul>
+  {{- else}}
+  <p class="muted">{{$.T "admin.ads.google_empty"}}</p>
+  {{- end}}
 </section>
+
 <section class="card">
   <h2>{{$.T "admin.ads.add"}}</h2>
   <p class="muted">{{$.T "admin.ads.hint"}}</p>
@@ -12,9 +144,16 @@
     <label>{{$.T "admin.field.ad_title"}}<input name="title" maxlength="120" required></label>
     <label>{{$.T "admin.field.link"}}<input name="link" type="url" pattern="https://.*" placeholder="https://" required></label>
     <label>{{$.T "admin.field.image"}}<input name="image" type="file" accept="image/png,image/jpeg,image/webp,image/gif" required></label>
+    <label>{{$.T "admin.field.place"}}<select name="zone">
+      {{- range $.AdZones}}
+      <option value="{{.}}"{{if eq . "right"}} selected{{end}}>{{$.T (print "admin.ads.zone." .)}}</option>
+      {{- end}}
+      <option value="">{{$.T "admin.ads.place_none"}}</option>
+    </select></label>
     <button class="btn btn-primary" type="submit">{{$.T "admin.ads.upload"}}</button>
   </form>
 </section>
+
 <section class="card">
   <h2>{{$.T "admin.ads.list"}}</h2>
   {{- if .Ads}}

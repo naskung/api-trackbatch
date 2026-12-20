@@ -190,7 +190,7 @@ func TestSignedInMemberSeesBalanceTopUpAndHistory(t *testing.T) {
 		t.Errorf("signed-in members should see their account menu in the header, got %q", got)
 	}
 	body := e.do(http.MethodGet, "/account", "", session).Body.String()
-	for _, want := range []string{"0 เครดิต", "0812345678", "Test Shop", "/account/buy", "จ่ายด้วย PromptPay QR", "ออกจากระบบ", "ยังไม่มีการเติมเครดิต"} {
+	for _, want := range []string{"0 เครดิต", "0812345678", "Test Shop", "/account/buy", "จ่ายผ่าน QR", "ออกจากระบบ", "ยังไม่มีการเติมเครดิต"} {
 		if !strings.Contains(body, want) {
 			t.Errorf("member page should contain %q", want)
 		}
@@ -347,13 +347,14 @@ func TestChatWidgetSendsAndReadsMessages(t *testing.T) {
 func TestSponsorRailShowsAdsOrAnInvitation(t *testing.T) {
 	e := newMemberSite(t)
 	body := get(e.site, "/guide").Body.String()
-	for _, want := range []string{"sponsor-rail", "พื้นที่โฆษณา", "สนใจลงโฆษณากับเรา ติดต่อ support", `href="tel:0900000000"`, "data-dismiss"} {
+	for _, want := range []string{`data-ad-zone="right"`, "พื้นที่โฆษณา", "สนใจลงโฆษณากับเรา ติดต่อ support", `href="tel:0900000000"`, "data-dismiss"} {
 		if !strings.Contains(body, want) {
 			t.Errorf("empty sponsor slot should contain %q", want)
 		}
 	}
 	png := []byte("\x89PNG\r\n\x1a\n0000")
 	id, _ := e.store.CreateSponsorAd(context.Background(), storage.SponsorAd{Title: "ร้านทดสอบ", LinkURL: "https://shop.example/", Image: png, ImageType: "image/png", Active: true, CreatedAt: time.Now()})
+	e.store.AddAdPlacement(context.Background(), storage.AdPlacement{Kind: "sponsor", AdID: id, Page: "*", Zone: "right", CreatedAt: time.Now()})
 	body = get(e.site, "/").Body.String()
 	if !strings.Contains(body, `alt="ร้านทดสอบ"`) || !strings.Contains(body, `rel="sponsored noopener noreferrer"`) || strings.Contains(body, "พื้นที่โฆษณา") {
 		t.Fatal("an active sponsor ad should replace the invitation")
@@ -375,7 +376,7 @@ func TestClosedSponsorStaysClosedAndTheAppGetsTheSameSiteInfo(t *testing.T) {
 	e := newMemberSite(t)
 	closed := &http.Cookie{Name: AdsClosedCookie, Value: "ad.sponsor"}
 	for _, path := range []string{"/", "/guide", "/privacy", "/account"} {
-		if body := get(e.site, path, closed).Body.String(); strings.Contains(body, "sponsor-rail") {
+		if body := get(e.site, path, closed).Body.String(); strings.Contains(body, `data-ad-zone="right"`) {
 			t.Errorf("%s should not show a sponsor box the visitor closed", path)
 		}
 		if body := get(e.site, path).Body.String(); !strings.Contains(body, `data-dismissible="sponsor"`) {
@@ -390,18 +391,20 @@ func TestClosedSponsorStaysClosedAndTheAppGetsTheSameSiteInfo(t *testing.T) {
 	if s := info.Support; s == nil || s.Phone != "090-000-0000" || s.Tel != "tel:0900000000" || s.Hours != "09.00–17.00" || s.Days != "mon-sat" {
 		t.Fatalf("support = %+v", info.Support)
 	}
-	if info.Sponsor == nil || info.Sponsor.ImageURL != "" {
-		t.Fatalf("without an active ad the app should get the invitation: %+v", info.Sponsor)
+	if z := info.Zones["right"]; z == nil || len(z.Items) != 0 || z.Close != "sponsor" {
+		t.Fatalf("without an active ad the app should get the invitation: %+v", info.Zones)
 	}
 	png := []byte("\x89PNG\r\n\x1a\n0000")
-	id, _ := e.store.CreateSponsorAd(context.Background(), storage.SponsorAd{Title: "ร้านทดสอบ", LinkURL: "https://shop.example/", Image: png, ImageType: "image/png", Active: true, CreatedAt: time.Now()})
+	ctx := context.Background()
+	id, _ := e.store.CreateSponsorAd(ctx, storage.SponsorAd{Title: "ร้านทดสอบ", LinkURL: "https://shop.example/", Image: png, ImageType: "image/png", Active: true, CreatedAt: time.Now()})
+	e.store.AddAdPlacement(ctx, storage.AdPlacement{Kind: "sponsor", AdID: id, Page: "*", Zone: "right", CreatedAt: time.Now()})
 	info = e.site.AppInfo(httptest.NewRequest(http.MethodGet, "/api/meta", nil))
-	if s := info.Sponsor; s == nil || s.Title != "ร้านทดสอบ" || s.Link != "https://shop.example/" || !strings.HasPrefix(s.ImageURL, "/media/sponsor/"+itoa(id)+"?v=") {
-		t.Fatalf("sponsor = %+v", info.Sponsor)
+	if z := info.Zones["right"]; z == nil || len(z.Items) != 1 || z.Items[0].Title != "ร้านทดสอบ" || z.Items[0].Link != "https://shop.example/" || !strings.HasPrefix(z.Items[0].ImageURL, "/media/sponsor/"+itoa(id)+"?v=") {
+		t.Fatalf("zones = %+v", info.Zones)
 	}
 	req := httptest.NewRequest(http.MethodGet, "/api/meta", nil)
 	req.AddCookie(closed)
-	if info := e.site.AppInfo(req); info.Sponsor != nil {
+	if info := e.site.AppInfo(req); info.Zones["right"] != nil {
 		t.Fatal("a closed sponsor box must stay closed in the app too")
 	}
 	raw, _ := json.Marshal(e.site.AppInfo(httptest.NewRequest(http.MethodGet, "/api/meta", nil)))

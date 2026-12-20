@@ -11,6 +11,7 @@ import (
 	"strings"
 	"unicode/utf8"
 
+	"github.com/naskung/api-trackbatch/internal/adzones"
 	"github.com/naskung/api-trackbatch/internal/chat"
 	"github.com/naskung/api-trackbatch/internal/members"
 	"github.com/naskung/api-trackbatch/internal/sitesettings"
@@ -331,19 +332,6 @@ func (o *Office) chatStatus(w http.ResponseWriter, r *http.Request) {
 	o.redirect(w, r, back, "ok", "status")
 }
 
-type adsData struct {
-	Ads              []storage.SponsorAd
-	GoogleAdsEnabled bool
-}
-
-func (o *Office) ads(w http.ResponseWriter, r *http.Request) {
-	ads, err := o.store.SponsorAds(r.Context(), false)
-	if err != nil {
-		o.logger.Error("read sponsor ads failed", "error", err)
-	}
-	o.render(w, r, "ads", http.StatusOK, adsData{Ads: ads, GoogleAdsEnabled: o.options.GoogleAdsEnabled})
-}
-
 func (o *Office) adImage(w http.ResponseWriter, r *http.Request) {
 	id, _ := strconv.ParseInt(r.PathValue("id"), 10, 64)
 	ad, ok, err := o.store.SponsorAdImage(r.Context(), id)
@@ -386,12 +374,19 @@ func (o *Office) createAd(w http.ResponseWriter, r *http.Request) {
 		o.redirect(w, r, "/ads", "err", "bad_image")
 		return
 	}
-	if _, err := o.store.CreateSponsorAd(r.Context(), storage.SponsorAd{
+	id, err := o.store.CreateSponsorAd(r.Context(), storage.SponsorAd{
 		Title: title, LinkURL: parsed.String(), Image: image, ImageType: kind, Active: true, CreatedAt: o.now(),
-	}); err != nil {
+	})
+	if err != nil {
 		o.logger.Error("create sponsor ad failed", "error", err)
 		o.redirect(w, r, "/ads", "err", "unavailable")
 		return
+	}
+	if zone := r.FormValue("zone"); adzones.ValidZone(zone) {
+		if failure := o.place(r, adzones.KindSponsor, id, adzones.AllPages, zone); failure != "" {
+			o.redirect(w, r, "/ads", "err", failure)
+			return
+		}
 	}
 	o.redirect(w, r, "/ads", "ok", "ad_created")
 }

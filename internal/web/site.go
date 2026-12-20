@@ -46,6 +46,9 @@ type Options struct {
 	ClientKey     func(*http.Request) string
 	CheckoutURL   string
 	Location      *time.Location
+	CreditsOnly   bool
+	PaidOnly      bool
+	RecheckDays   int
 }
 
 type PresenceStats interface {
@@ -58,15 +61,12 @@ type Site struct {
 	carriers []guideCarrier
 	catalog  Catalog
 	pages    map[string]*template.Template
-	adFrame  *template.Template
 	options  Options
 	logger   *slog.Logger
 	mux      *http.ServeMux
 }
 
 var pageNames = []string{"home", "guide", "privacy", "notfound", "appmissing", "account"}
-
-var sponsorPages = map[string]bool{"home": true, "guide": true, "privacy": true, "account": true}
 
 const xlsxMIME = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
 
@@ -86,10 +86,6 @@ func NewSite(options Options) (*Site, error) {
 		}
 		pages[name] = tmpl
 	}
-	adFrame, err := parseAdFrame()
-	if err != nil {
-		return nil, fmt.Errorf("parse template adframe: %w", err)
-	}
 	logger := options.Logger
 	if logger == nil {
 		logger = slog.Default()
@@ -100,7 +96,7 @@ func NewSite(options Options) (*Site, error) {
 	if options.ClientKey == nil {
 		options.ClientKey = func(r *http.Request) string { return r.RemoteAddr }
 	}
-	site := &Site{catalog: catalog, pages: pages, adFrame: adFrame, options: options, logger: logger, carriers: guideCarriers()}
+	site := &Site{catalog: catalog, pages: pages, options: options, logger: logger, carriers: guideCarriers()}
 	if options.Ads.TxtPath != "" {
 		content, err := os.ReadFile(options.Ads.TxtPath)
 		if err != nil {
@@ -123,7 +119,6 @@ func NewSite(options Options) (*Site, error) {
 	mux.HandleFunc("GET /guide", site.page("guide", http.StatusOK))
 	mux.HandleFunc("GET /privacy", site.page("privacy", http.StatusOK))
 	mux.HandleFunc("GET /ads.txt", site.serveAdsTxt)
-	mux.HandleFunc("GET "+AdFramePath, site.serveAdFrame)
 	mux.Handle("POST /consent", http.NewCrossOriginProtection().Handler(http.HandlerFunc(site.saveConsent)))
 	mux.Handle("GET /static/", cacheFor(time.Hour, http.StripPrefix("/static/", http.FileServerFS(staticRoot))))
 	mux.Handle("GET /track", http.RedirectHandler("/track/", http.StatusMovedPermanently))
@@ -152,14 +147,6 @@ type languageOption struct {
 	Current bool
 }
 
-type adSlot struct {
-	Unit      string
-	Desktop   string
-	Mobile    string
-	NPA       bool
-	ScriptURL string
-}
-
 type privacyFacts struct {
 	CacheTTL     string
 	TTLDelivered string
@@ -179,16 +166,6 @@ type supportView struct {
 	Days    string
 }
 
-type sponsorView struct {
-	Title    string
-	Link     string
-	ImageURL string
-}
-
-type sponsorSlot struct {
-	Ad *sponsorView
-}
-
 type pageData struct {
 	Lang           string
 	HTMLLang       string
@@ -202,13 +179,16 @@ type pageData struct {
 	Carriers       []guideCarrier
 	PhotoExamples  []guidePhoto
 	Presence       *presenceView
-	Ad             *adSlot
+	GoogleAds      bool
+	Zones          map[string]*zoneView
 	Privacy        privacyFacts
 	MembersEnabled bool
+	CreditsOnly    bool
+	PaidOnly       bool
+	RecheckDays    int
 	SignedIn       bool
 	Member         *headerMember
 	Support        *supportView
-	Sponsor        *sponsorSlot
 	ChatEnabled    bool
 	ChatActive     bool
 	Account        *accountView
@@ -218,6 +198,10 @@ type pageData struct {
 
 func (d pageData) T(key string, args ...any) string {
 	return d.catalog.Translate(d.Lang, key, args...)
+}
+
+func (d pageData) Priced(key string, args ...any) string {
+	return d.catalog.Translate(d.Lang, d.catalog.Priced(key, d.PaidOnly, d.CreditsOnly), append(args, "days", d.RecheckDays)...)
 }
 
 func (s *Site) page(name string, status int) http.HandlerFunc {
@@ -305,14 +289,8 @@ func (s *Site) renderWith(w http.ResponseWriter, r *http.Request, name string, s
 	if fill != nil {
 		fill(&data)
 	}
-	if unit, ok := s.options.Ads.UnitFor(name); ok && data.Consent == ConsentAccepted && !closedAds(r)[ClosedCornerAd] {
-		data.Ad = &adSlot{
-			Unit:      unit,
-			Desktop:   sizeText(s.options.Ads.DesktopSize),
-			Mobile:    sizeText(s.options.Ads.MobileSize),
-			NPA:       s.options.Ads.NonPersonalized,
-			ScriptURL: s.options.Ads.GPTScriptURL,
-		}
+	if zonePages[name] {
+		data.Zones, data.GoogleAds = s.pageZones(r, name, data.Consent == ConsentAccepted)
 	}
 
 	var buf bytes.Buffer
@@ -331,7 +309,7 @@ func (s *Site) renderWith(w http.ResponseWriter, r *http.Request, name string, s
 	h.Set("Vary", "Cookie")
 	h.Set("X-Frame-Options", "DENY")
 	h.Set("Referrer-Policy", "strict-origin-when-cross-origin")
-	if data.Ad == nil {
+	if !data.GoogleAds {
 		formAction := "'self'"
 		if data.formAction != "" {
 			formAction += " " + data.formAction
@@ -345,6 +323,9 @@ func (s *Site) renderWith(w http.ResponseWriter, r *http.Request, name string, s
 func (s *Site) decorate(r *http.Request, name string, data *pageData) {
 	ctx := r.Context()
 	data.MembersEnabled = s.options.Members.Enabled()
+	data.CreditsOnly = s.options.CreditsOnly
+	data.PaidOnly = s.options.PaidOnly
+	data.RecheckDays = s.options.RecheckDays
 	if data.MembersEnabled {
 		var member storage.Member
 		if member, data.SignedIn = s.options.Members.Current(r); data.SignedIn && name != "appmissing" {
@@ -363,9 +344,6 @@ func (s *Site) decorate(r *http.Request, name string, data *pageData) {
 	if s.options.Chat != nil && settings.ChatEnabled && name != "appmissing" {
 		data.ChatEnabled = true
 		_, data.ChatActive = s.options.Chat.Thread(r)
-	}
-	if sponsorPages[name] {
-		data.Sponsor = s.sponsorSlot(ctx, r)
 	}
 }
 
@@ -424,10 +402,6 @@ func groupDigits(n int64) string {
 		b.WriteRune(r)
 	}
 	return b.String()
-}
-
-func sizeText(size config.AdSize) string {
-	return strconv.Itoa(size.Width) + "x" + strconv.Itoa(size.Height)
 }
 
 func cacheFor(d time.Duration, next http.Handler) http.Handler {

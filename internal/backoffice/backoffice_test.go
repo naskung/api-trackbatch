@@ -696,3 +696,132 @@ func withCookie(c *http.Cookie) *http.Request {
 func itoa(n int64) string {
 	return strconv.FormatInt(n, 10)
 }
+
+func TestStaffPlaceAdsOnTheBoard(t *testing.T) {
+	env := newOffice(t)
+	env.office.options.GoogleAdsEnabled = true
+	env.office.options.AdSenseClient = "ca-pub-1234567890123456"
+	env.addUser("admin", "admin password", RoleAdmin)
+	env.addUser("helper", "helper password", RoleSupport)
+	session := env.mustLogin("admin", "admin password")
+	ctx := context.Background()
+
+	var body bytes.Buffer
+	mw := multipart.NewWriter(&body)
+	mw.WriteField("title", "Banner")
+	mw.WriteField("link", "https://shop.example/")
+	mw.WriteField("zone", "top")
+	part, _ := mw.CreateFormFile("image", "ad.png")
+	part.Write(append([]byte("\x89PNG\r\n\x1a\n"), bytes.Repeat([]byte{0}, 64)...))
+	mw.Close()
+	req := httptest.NewRequest(http.MethodPost, base+"/ads", &body)
+	req.Header.Set("Content-Type", mw.FormDataContentType())
+	req.AddCookie(session)
+	rec := httptest.NewRecorder()
+	env.office.ServeHTTP(rec, req)
+	if !strings.Contains(location(rec), "ok=ad_created") {
+		t.Fatalf("upload = %q", location(rec))
+	}
+	sponsors, _ := env.store.SponsorAds(ctx, false)
+	placed, _ := env.store.AdPlacements(ctx)
+	if len(sponsors) != 1 || len(placed) != 1 || placed[0].Zone != "top" || placed[0].Page != "*" {
+		t.Fatalf("upload with a zone should place the banner on every page: %+v", placed)
+	}
+	banner := "sponsor:" + itoa(sponsors[0].ID)
+
+	for _, slot := range []string{"", "12ab", "123"} {
+		if rec := env.do(http.MethodPost, base+"/ads/google", url.Values{"title": {"Unit"}, "slot": {slot}}, session); !strings.Contains(location(rec), "err=bad_google") {
+			t.Errorf("slot %q = %q", slot, location(rec))
+		}
+	}
+	if rec := env.do(http.MethodPost, base+"/ads/google", url.Values{"title": {"Home unit"}, "slot": {"1234567890"}}, session); !strings.Contains(location(rec), "ok=google_created") {
+		t.Fatalf("google = %q", location(rec))
+	}
+	units, _ := env.store.GoogleAds(ctx)
+	unit := "google:" + itoa(units[0].ID)
+
+	place := func(ad, page, zone string) string {
+		return location(env.do(http.MethodPost, base+"/ads/placements", url.Values{"ad": {ad}, "page": {page}, "zone": {zone}}, session))
+	}
+	for _, c := range []struct{ ad, page, zone, want string }{
+		{unit, "track", "left", "err=google_track"},
+		{unit, "home", "top", "err=zone_google"},
+		{unit, "home", "corner", "ok=placed"},
+		{banner, "all", "corner", "err=zone_google"},
+		{banner, "guide", "corner", "ok=placed"},
+		{banner, "home", "middle", "ok=placed"},
+		{banner, "home", "nowhere", "err=bad_place"},
+		{"sponsor:999", "home", "left", "err=bad_place"},
+		{"video:1", "home", "left", "err=bad_place"},
+	} {
+		got := place(c.ad, c.page, c.zone)
+		if !strings.Contains(got, c.want) {
+			t.Errorf("place %s on %s/%s = %q, want %s", c.ad, c.page, c.zone, got, c.want)
+		}
+		if !strings.Contains(got, "#board") {
+			t.Errorf("place should return to the board: %q", got)
+		}
+	}
+	if got := place(banner, "home", "left"); !strings.Contains(got, "page=home") {
+		t.Errorf("place should stay on the page tab: %q", got)
+	}
+
+	placed, _ = env.store.AdPlacements(ctx)
+	ids := map[string]int64{}
+	for _, p := range placed {
+		ids[p.Kind+"/"+p.Page+"/"+p.Zone] = p.ID
+	}
+	move := func(key, zone string) string {
+		return location(env.do(http.MethodPost, base+"/ads/placements/"+itoa(ids[key])+"/move", url.Values{"zone": {zone}, "page": {"home"}}, session))
+	}
+	if got := move("sponsor/home/left", "corner"); !strings.Contains(got, "err=zone_google") {
+		t.Errorf("moving next to a Google unit = %q", got)
+	}
+	if got := move("google/home/corner", "bottom"); !strings.Contains(got, "ok=moved") {
+		t.Errorf("move google = %q", got)
+	}
+	if got := move("sponsor/home/left", "corner"); !strings.Contains(got, "ok=moved") {
+		t.Errorf("move into the freed corner = %q", got)
+	}
+	if got := move("sponsor/home/left", "sideways"); !strings.Contains(got, "err=bad_place") {
+		t.Errorf("move to an unknown zone = %q", got)
+	}
+
+	home := env.do(http.MethodGet, base+"/ads?page=home", nil, session).Body.String()
+	for _, want := range []string{`data-ad-board`, `data-zone="corner"`, `data-zone="middle"`, `data-placement="` + itoa(ids["sponsor/*/top"]) + `"`, "ทุกหน้า", `data-ad="` + unit + `"`, "Home unit", "ca-pub-1234567890123456"} {
+		if !strings.Contains(home, want) {
+			t.Errorf("home board should contain %s", want)
+		}
+	}
+	all := env.do(http.MethodGet, base+"/ads?page=all", nil, session).Body.String()
+	if strings.Contains(all, `data-placement="`+itoa(ids["sponsor/home/middle"])+`"`) {
+		t.Error("the all-pages tab shows only all-page placements")
+	}
+	track := env.do(http.MethodGet, base+"/ads?page=track", nil, session).Body.String()
+	if strings.Contains(track, `data-ad="`+unit+`"`) {
+		t.Error("Google units cannot be dragged onto the tracking page")
+	}
+
+	if got := location(env.do(http.MethodPost, base+"/ads/placements/"+itoa(ids["sponsor/home/middle"])+"/delete", url.Values{"page": {"home"}}, session)); !strings.Contains(got, "ok=unplaced") {
+		t.Errorf("unplace = %q", got)
+	}
+	env.do(http.MethodPost, base+"/ads/google/"+itoa(units[0].ID)+"/toggle", url.Values{"active": {"0"}}, session)
+	if units, _ := env.store.GoogleAds(ctx); units[0].Active {
+		t.Error("toggle should pause the unit")
+	}
+	env.do(http.MethodPost, base+"/ads/google/"+itoa(units[0].ID)+"/delete", url.Values{}, session)
+	if units, _ := env.store.GoogleAds(ctx); len(units) != 0 {
+		t.Error("unit should be deleted")
+	}
+	placed, _ = env.store.AdPlacements(ctx)
+	for _, p := range placed {
+		if p.Kind == "google" {
+			t.Errorf("deleted unit left a placement: %+v", p)
+		}
+	}
+
+	helper := env.mustLogin("helper", "helper password")
+	if rec := env.do(http.MethodPost, base+"/ads/placements", url.Values{"ad": {banner}, "page": {"all"}, "zone": {"left"}}, helper); rec.Code != http.StatusForbidden {
+		t.Errorf("support placing ads = %d", rec.Code)
+	}
+}

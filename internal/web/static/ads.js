@@ -1,55 +1,45 @@
 (function () {
-  var container = document.querySelector("[data-ad-slot]");
-  if (!container) {
-    return;
-  }
-  var frame = container.querySelector(".ad-frame");
-  if (!frame || !container.dataset.adUnit || !container.dataset.gptSrc) {
-    container.hidden = true;
+  var holders = Array.prototype.slice.call(document.querySelectorAll("[data-adsense-src]"));
+  if (!holders.length) {
     return;
   }
 
-  function parseSize(text) {
-    var parts = String(text || "").split("x");
-    return [parseInt(parts[0], 10), parseInt(parts[1], 10)];
+  function hide(holder) {
+    var zone = holder.closest("[data-ad-zone]");
+    (zone || holder).hidden = true;
   }
 
-  var desktop = parseSize(container.dataset.desktopSize);
-  var mobile = parseSize(container.dataset.mobileSize);
+  window.adsbygoogle = window.adsbygoogle || [];
+  if (holders[0].dataset.npa === "1") {
+    window.adsbygoogle.requestNonPersonalizedAds = 1;
+  }
 
-  window.googletag = window.googletag || { cmd: [] };
   var script = document.createElement("script");
-  script.src = container.dataset.gptSrc;
+  script.src = holders[0].dataset.adsenseSrc;
   script.async = true;
   script.crossOrigin = "anonymous";
   script.onerror = function () {
-    container.hidden = true;
+    holders.forEach(hide);
   };
   document.head.appendChild(script);
 
-  window.googletag.cmd.push(function () {
-    var googletag = window.googletag;
-    var mapping = googletag.sizeMapping()
-      .addSize([768, 0], [desktop])
-      .addSize([0, 0], [mobile])
-      .build();
-    var slot = googletag.defineSlot(container.dataset.adUnit, [desktop, mobile], frame.id);
-    if (!slot) {
-      container.hidden = true;
+  holders.forEach(function (holder) {
+    var ins = holder.querySelector("ins.adsbygoogle");
+    if (!ins) {
+      hide(holder);
       return;
     }
-    slot.defineSizeMapping(mapping).addService(googletag.pubads());
-    if (container.dataset.npa === "1") {
-      googletag.pubads().setPrivacySettings({ nonPersonalizedAds: true });
+    if (window.MutationObserver) {
+      new MutationObserver(function () {
+        if (ins.getAttribute("data-ad-status") === "unfilled") {
+          hide(holder);
+        }
+      }).observe(ins, { attributes: true, attributeFilter: ["data-ad-status"] });
     }
-    googletag.pubads().collapseEmptyDivs(true);
-    googletag.pubads().enableLazyLoad({ fetchMarginPercent: 100, renderMarginPercent: 50 });
-    googletag.pubads().addEventListener("slotRenderEnded", function (event) {
-      if (event.slot === slot && event.isEmpty) {
-        container.hidden = true;
-      }
-    });
-    googletag.enableServices();
-    googletag.display(frame.id);
+    try {
+      window.adsbygoogle.push({});
+    } catch (error) {
+      hide(holder);
+    }
   });
 })();

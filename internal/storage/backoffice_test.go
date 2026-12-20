@@ -133,3 +133,78 @@ func TestSettingsRoundTrip(t *testing.T) {
 		t.Fatalf("settings = %v, %v", values, err)
 	}
 }
+
+func TestAdPlacementsListOnlyActiveAdsPerPage(t *testing.T) {
+	ctx := context.Background()
+	store := openTestStore(t)
+	now := time.Date(2026, 12, 19, 3, 0, 0, 0, time.UTC)
+	shop, _ := store.CreateSponsorAd(ctx, SponsorAd{Title: "Shop", LinkURL: "https://example.com", Image: []byte{1}, ImageType: "image/png", Active: true, CreatedAt: now})
+	off, _ := store.CreateSponsorAd(ctx, SponsorAd{Title: "Off", LinkURL: "https://example.org", Image: []byte{2}, ImageType: "image/png", CreatedAt: now})
+	unit, err := store.CreateGoogleAd(ctx, GoogleAd{Title: "Home top", Slot: "1234567890", Active: true, CreatedAt: now})
+	if err != nil {
+		t.Fatalf("create google ad: %v", err)
+	}
+	for _, p := range []AdPlacement{
+		{Kind: "sponsor", AdID: shop, Page: "*", Zone: "right"},
+		{Kind: "sponsor", AdID: shop, Page: "*", Zone: "right"},
+		{Kind: "sponsor", AdID: shop, Page: "home", Zone: "right"},
+		{Kind: "sponsor", AdID: shop, Page: "guide", Zone: "top"},
+		{Kind: "sponsor", AdID: off, Page: "*", Zone: "bottom"},
+		{Kind: "google", AdID: unit, Page: "home", Zone: "top"},
+	} {
+		p.CreatedAt = now
+		if err := store.AddAdPlacement(ctx, p); err != nil {
+			t.Fatalf("add %+v: %v", p, err)
+		}
+	}
+	if all, _ := store.AdPlacements(ctx); len(all) != 5 {
+		t.Fatalf("placements = %+v, want the duplicate ignored", all)
+	}
+	home, err := store.PlacedAds(ctx, "home")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(home) != 2 || home[0].Zone != "right" || home[0].LinkURL != "https://example.com" || home[1].Kind != "google" || home[1].Slot != "1234567890" {
+		t.Fatalf("home = %+v, want one right banner and the Google unit", home)
+	}
+	store.SetGoogleAdActive(ctx, unit, false, now)
+	if home, _ := store.PlacedAds(ctx, "home"); len(home) != 1 {
+		t.Fatalf("paused Google unit still placed: %+v", home)
+	}
+	all, _ := store.AdPlacements(ctx)
+	var guideTop int64
+	for _, p := range all {
+		if p.Page == "guide" {
+			guideTop = p.ID
+		}
+	}
+	store.MoveAdPlacement(ctx, guideTop, "right")
+	if guide, _ := store.PlacedAds(ctx, "guide"); len(guide) != 1 || guide[0].Zone != "right" {
+		t.Fatalf("guide after move = %+v", guide)
+	}
+	store.DeleteAdPlacement(ctx, guideTop)
+	store.DeleteSponsorAd(ctx, shop)
+	store.DeleteGoogleAd(ctx, unit)
+	if left, _ := store.AdPlacements(ctx); len(left) != 1 || left[0].AdID != off {
+		t.Fatalf("deleting ads should drop their placements: %+v", left)
+	}
+}
+
+func TestExistingSponsorAdsKeepTheirRightSideSpot(t *testing.T) {
+	ctx := context.Background()
+	store := openTestStore(t)
+	now := time.Date(2026, 12, 19, 3, 0, 0, 0, time.UTC)
+	for _, q := range []string{`DROP TABLE ad_placements`, `DROP TABLE google_ads`, `DELETE FROM schema_migrations WHERE version = 6`} {
+		if _, err := store.db.ExecContext(ctx, q); err != nil {
+			t.Fatal(err)
+		}
+	}
+	id, _ := store.CreateSponsorAd(ctx, SponsorAd{Title: "Old", LinkURL: "https://example.com", Image: []byte{1}, ImageType: "image/png", Active: true, CreatedAt: now})
+	if err := store.Migrate(ctx); err != nil {
+		t.Fatalf("migrate: %v", err)
+	}
+	placed, _ := store.AdPlacements(ctx)
+	if len(placed) != 1 || placed[0].AdID != id || placed[0].Page != "*" || placed[0].Zone != "right" || placed[0].Kind != "sponsor" {
+		t.Fatalf("placements = %+v", placed)
+	}
+}
