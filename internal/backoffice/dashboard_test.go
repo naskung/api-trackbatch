@@ -32,8 +32,8 @@ func TestDashboardDrawsChartsForTheChosenPeriod(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	env.store.GrantCredits(ctx, storage.NewLot{MemberID: member.ID, Credits: 100, Source: "transfer", AmountSatang: 9900, CreatedAt: env.now.Add(-time.Hour), ExpiresAt: env.now.AddDate(1, 0, 0)}, 1000)
-	env.store.GrantCredits(ctx, storage.NewLot{MemberID: member.ID, Credits: 20, Source: "manual", CreatedAt: env.now.Add(-time.Hour), ExpiresAt: env.now.AddDate(1, 0, 0)}, 1000)
+	env.store.GrantCredits(ctx, storage.NewLot{MemberID: member.ID, Credits: 100, Source: "transfer", AmountSatang: 9900, CreatedAt: env.now.Add(-time.Hour), ExpiresAt: env.now.AddDate(1, 0, 0)})
+	env.store.GrantCredits(ctx, storage.NewLot{MemberID: member.ID, Credits: 20, Source: "manual", CreatedAt: env.now.Add(-time.Hour), ExpiresAt: env.now.AddDate(1, 0, 0)})
 
 	expect := func(page string, wants ...string) {
 		t.Helper()

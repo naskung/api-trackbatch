@@ -9,10 +9,7 @@ import (
 	"time"
 )
 
-var (
-	ErrDuplicateCode = errors.New("member code already in use")
-	ErrPoolExhausted = errors.New("not enough credits left to sell")
-)
+var ErrDuplicateCode = errors.New("member code already in use")
 
 const PendingPaymentWindow = time.Hour
 
@@ -88,10 +85,6 @@ type CreditTotals struct {
 	PendingCredits int
 	UsedInPeriod   int
 	RevenueSatang  int64
-}
-
-type queryer interface {
-	QueryRowContext(ctx context.Context, query string, args ...any) *sql.Row
 }
 
 func (s *Store) MemberByGoogleKey(ctx context.Context, key string) (Member, bool, error) {
@@ -187,19 +180,12 @@ func (s *Store) PurgeMembers(ctx context.Context, now time.Time, keepUsageFromDa
 	return nil
 }
 
-func (s *Store) GrantCredits(ctx context.Context, lot NewLot, pool int) (CreditLot, error) {
+func (s *Store) GrantCredits(ctx context.Context, lot NewLot) (CreditLot, error) {
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
 		return CreditLot{}, fmt.Errorf("begin grant: %w", err)
 	}
 	defer tx.Rollback()
-	forSale, err := creditsForSale(ctx, tx, pool, lot.CreatedAt)
-	if err != nil {
-		return CreditLot{}, err
-	}
-	if lot.Credits > forSale {
-		return CreditLot{}, ErrPoolExhausted
-	}
 	id, err := insertLot(ctx, tx, lot, nil)
 	if err != nil {
 		return CreditLot{}, err
@@ -211,12 +197,8 @@ func (s *Store) GrantCredits(ctx context.Context, lot NewLot, pool int) (CreditL
 }
 
 func (s *Store) CreditsForSale(ctx context.Context, pool int, now time.Time) (int, error) {
-	return creditsForSale(ctx, s.db, pool, now)
-}
-
-func creditsForSale(ctx context.Context, q queryer, pool int, now time.Time) (int, error) {
 	var sold, pending int
-	if err := q.QueryRowContext(ctx,
+	if err := s.db.QueryRowContext(ctx,
 		`SELECT
 		   (SELECT COALESCE(SUM(credits - revoked), 0) FROM credit_lots),
 		   (SELECT COALESCE(SUM(credits), 0) FROM payments WHERE status = ? AND created_at > ?)`,
@@ -224,7 +206,7 @@ func creditsForSale(ctx context.Context, q queryer, pool int, now time.Time) (in
 	).Scan(&sold, &pending); err != nil {
 		return 0, fmt.Errorf("read credits sold: %w", err)
 	}
-	return max(pool-sold-pending, 0), nil
+	return pool - sold - pending, nil
 }
 
 func insertLot(ctx context.Context, tx *sql.Tx, lot NewLot, paymentID any) (int64, error) {
@@ -434,27 +416,15 @@ func (s *Store) CreditTotals(ctx context.Context, now time.Time, fromDay, before
 	return t, nil
 }
 
-func (s *Store) CreatePayment(ctx context.Context, p Payment, pool int) error {
-	tx, err := s.db.BeginTx(ctx, nil)
-	if err != nil {
-		return fmt.Errorf("begin payment: %w", err)
-	}
-	defer tx.Rollback()
-	forSale, err := creditsForSale(ctx, tx, pool, p.CreatedAt)
-	if err != nil {
-		return err
-	}
-	if p.Credits > forSale {
-		return ErrPoolExhausted
-	}
-	if _, err := tx.ExecContext(ctx,
+func (s *Store) CreatePayment(ctx context.Context, p Payment) error {
+	if _, err := s.db.ExecContext(ctx,
 		`INSERT INTO payments (id, member_id, provider, session_id, credits, amount_satang, status, created_at, updated_at)
 		 VALUES (?, ?, ?, NULL, ?, ?, ?, ?, ?)`,
 		p.ID, p.MemberID, p.Provider, p.Credits, p.AmountSatang, PaymentPending, p.CreatedAt.Unix(), p.CreatedAt.Unix(),
 	); err != nil {
 		return fmt.Errorf("create payment: %w", err)
 	}
-	return tx.Commit()
+	return nil
 }
 
 func (s *Store) SetPaymentSession(ctx context.Context, id, sessionID string, now time.Time) error {

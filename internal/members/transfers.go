@@ -67,13 +67,6 @@ func (s *Service) ReportTransfer(ctx context.Context, member storage.Member, cre
 	if transferredAt.After(now.Add(transferLead)) || transferredAt.Before(now.Add(-TransferWindow)) {
 		return storage.Transfer{}, ErrTransferTime
 	}
-	forSale, err := s.store.CreditsForSale(ctx, settings.CreditPool, now)
-	if err != nil {
-		return storage.Transfer{}, err
-	}
-	if credits > forSale {
-		return storage.Transfer{}, ErrSoldOut
-	}
 	t, err := s.store.CreateTransfer(ctx, storage.NewTransfer{
 		MemberID: member.ID, Credits: credits, AmountSatang: int64(priceBaht) * 100,
 		TransferredAt: transferredAt, CreatedAt: now,
@@ -104,7 +97,7 @@ func (s *Service) ApproveTransfer(ctx context.Context, id, adminID int64) (stora
 	now := s.now()
 	t, err := s.store.ApproveTransfer(ctx, id, storage.NewLot{
 		Source: SourceTransfer, AdminID: adminID, CreatedAt: now, ExpiresAt: s.expiry(now, settings),
-	}, settings.CreditPool)
+	})
 	return t, transferError(err)
 }
 
@@ -115,8 +108,6 @@ func (s *Service) RejectTransfer(ctx context.Context, id, adminID int64) (storag
 
 func transferError(err error) error {
 	switch {
-	case errors.Is(err, storage.ErrPoolExhausted):
-		return ErrSoldOut
 	case errors.Is(err, storage.ErrTransferResolved):
 		return ErrTransferResolved
 	case errors.Is(err, sql.ErrNoRows):

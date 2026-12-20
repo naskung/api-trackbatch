@@ -11,15 +11,14 @@ import (
 	"testing"
 	"time"
 
-	"github.com/naskung/api-trackbatch/internal/members"
 	"github.com/naskung/api-trackbatch/internal/sitesettings"
 )
 
 func TestOfferRowsMarkTheBestValueAndHonestSavings(t *testing.T) {
-	offer := func(credits, price int) members.Offer {
-		return members.Offer{Package: sitesettings.Package{Credits: credits, PriceBaht: price}, Available: true}
+	offer := func(credits, price int) sitesettings.Package {
+		return sitesettings.Package{Credits: credits, PriceBaht: price}
 	}
-	rows := offerRows([]members.Offer{offer(100, 199), offer(500, 890), offer(1000, 1590)})
+	rows := offerRows([]sitesettings.Package{offer(100, 199), offer(500, 890), offer(1000, 1590)})
 	want := []struct {
 		best bool
 		save int
@@ -34,7 +33,7 @@ func TestOfferRowsMarkTheBestValueAndHonestSavings(t *testing.T) {
 		t.Errorf("price text = %q digits %q credits %q", rows[2].Price, rows[2].PriceDigits, rows[2].CreditsText)
 	}
 
-	for name, offers := range map[string][]members.Offer{
+	for name, offers := range map[string][]sitesettings.Package{
 		"one pack":       {offer(100, 199)},
 		"same unit cost": {offer(100, 100), offer(500, 500)},
 	} {
@@ -45,11 +44,11 @@ func TestOfferRowsMarkTheBestValueAndHonestSavings(t *testing.T) {
 		}
 	}
 
-	tie := offerRows([]members.Offer{offer(100, 200), offer(500, 900), offer(1000, 1800)})
+	tie := offerRows([]sitesettings.Package{offer(100, 200), offer(500, 900), offer(1000, 1800)})
 	if tie[1].Best || !tie[2].Best || tie[1].Save != 10 || tie[2].Save != 10 {
 		t.Errorf("on a tie the bigger pack is the best value: %+v", tie)
 	}
-	if odd := offerRows([]members.Offer{offer(3, 10), offer(7, 20)}); odd[1].Save != 14 {
+	if odd := offerRows([]sitesettings.Package{offer(3, 10), offer(7, 20)}); odd[1].Save != 14 {
 		t.Errorf("savings round down so they never overstate: got %d%%, exact 14.29%%", odd[1].Save)
 	}
 }
@@ -75,7 +74,7 @@ func TestPackCardsLeadEachVisitorToTheNextStep(t *testing.T) {
 	if n := strings.Count(guest, `href="/account/login">เข้าสู่ระบบเพื่อซื้อ`); n != 4 {
 		t.Errorf("each pack and the custom card should lead a guest to sign in, found %d", n)
 	}
-	if !strings.Contains(guest, "กำหนดจำนวนเอง") || !strings.Contains(guest, "ใส่ได้ 50–1,000 เครดิต ราคาตามขั้นแพ็ก") || strings.Contains(guest, "data-custom-input") {
+	if !strings.Contains(guest, "กำหนดจำนวนเอง") || !strings.Contains(guest, "ใส่ได้ 50–1,000,000 เครดิต ราคาตามขั้นแพ็ก") || strings.Contains(guest, "data-custom-input") {
 		t.Error("guests see the custom card and its range but no amount box")
 	}
 	if strings.Contains(guest, "?package=") || strings.Contains(guest, `action="/account/buy"`) {
@@ -109,19 +108,19 @@ func TestPackCardsLeadEachVisitorToTheNextStep(t *testing.T) {
 		t.Errorf("once a pack is chosen only its button stands out, got %q", primary)
 	}
 
-	for _, target := range []string{"/account?package=20", "/account?package=1001", "/account?package=abc"} {
+	for _, target := range []string{"/account?package=20", "/account?package=1000001", "/account?package=abc"} {
 		if body := e.do(http.MethodGet, target, "", session).Body.String(); strings.Contains(body, "offer-selected") || strings.Contains(body, "data-pay-amount") {
 			t.Errorf("%s is not a pack or a custom amount and must not be selected", target)
 		}
 	}
-	if body := e.do(http.MethodGet, "/account?package=20", "", session).Body.String(); !strings.Contains(body, "จำนวนเครดิตแบบกำหนดเองต้องอยู่ระหว่าง 50–1,000 เครดิต") {
+	if body := e.do(http.MethodGet, "/account?package=20", "", session).Body.String(); !strings.Contains(body, "จำนวนเครดิตแบบกำหนดเองต้องอยู่ระหว่าง 50–1,000,000 เครดิต") {
 		t.Error("an amount outside the custom range should explain the range")
 	}
 
 	custom := e.do(http.MethodGet, "/account?package=700", "", session).Body.String()
 	for _, want := range []string{
 		`class="offer offer-custom offer-selected"`, `method="get" action="/account#pay"`,
-		`name="package" min="50" max="1000" step="1" inputmode="numeric" required value="700"`, `data-tiers="100:199, 500:890, 1000:1590"`,
+		`name="package" min="50" max="1000000" step="1" inputmode="numeric" required value="700"`, `data-tiers="100:199, 500:890, 1000:1590"`,
 		"1,246 บาท · ตกเลขละ 1.78 บาท", `data-pay-amount="700"`, "ยอดที่ต้องโอน (700 เครดิต)", `<strong>1,246 บาท</strong>`, `data-copy="1246"`,
 		`name="package" value="700" checked`, "700 เครดิต · 1,246 บาท",
 	} {
@@ -135,9 +134,9 @@ func TestPackCardsLeadEachVisitorToTheNextStep(t *testing.T) {
 
 	values.CreditPool = 50
 	e.settings.Save(ctx, values)
-	soldout := e.do(http.MethodGet, "/account?package=500", "", session).Body.String()
-	if strings.Contains(soldout, "data-pay-amount") || !strings.Contains(soldout, `<span class="offer-status">หมดชั่วคราว</span>`) {
-		t.Error("a sold-out pack cannot be chosen")
+	past := e.do(http.MethodGet, "/account?package=500", "", session).Body.String()
+	if !strings.Contains(past, `data-pay-amount="500"`) || !strings.Contains(past, `name="package" value="1000"`) || strings.Contains(past, "หมดชั่วคราว") {
+		t.Error("the pool must not stop a member from choosing any pack")
 	}
 
 	values.CreditPool = 5000

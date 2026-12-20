@@ -42,7 +42,7 @@
 {{- if .Offers}}
 <ul class="offer-grid">
   {{- range .Offers}}
-  <li class="offer{{if .Best}} offer-best{{end}}{{if .Selected}} offer-selected{{end}}{{if not .Available}} offer-soldout{{end}}" data-offer="{{.Credits}}"{{if .Best}} data-best{{end}}>
+  <li class="offer{{if .Best}} offer-best{{end}}{{if .Selected}} offer-selected{{end}}" data-offer="{{.Credits}}"{{if .Best}} data-best{{end}}>
     {{- if .Best}}
     <span class="offer-badge">{{template "acc-icon" "tag"}}{{$.T "account.offer_best"}}</span>
     {{- end}}
@@ -50,9 +50,7 @@
     <p class="offer-price">{{$.T "price.baht" "n" .Price}}</p>
     <p class="offer-per"><span>{{$.T "account.per_number" "n" .PerCredit}}</span>{{if .Save}}<span class="offer-save" data-save="{{.Save}}">{{$.T "account.offer_save" "n" .Save}}</span>{{end}}</p>
     <div class="offer-action">
-    {{- if not .Available}}
-      <span class="offer-status">{{$.T "account.soldout"}}</span>
-    {{- else if not $.Account.SignedIn}}
+    {{- if not $.Account.SignedIn}}
       <a class="button {{if .Best}}button-primary{{else}}button-ghost{{end}}" href="/account/login">{{$.T "account.offer_signin"}}</a>
     {{- else if $.Account.AutoTopUp}}
       <form method="post" action="/account/buy" data-buy-confirm data-credits="{{.CreditsText}}" data-price="{{.Price}}" data-per="{{.PerCredit}}">
@@ -70,12 +68,9 @@
   </li>
   {{- end}}
   {{- with .Custom}}
-  <li class="offer offer-custom{{if .Selected}} offer-selected{{end}}{{if not .Available}} offer-soldout{{end}}" data-offer-custom>
+  <li class="offer offer-custom{{if .Selected}} offer-selected{{end}}" data-offer-custom>
     <p class="offer-credits">{{$.T "account.custom_title"}}</p>
-    {{- if not .Available}}
-    <p class="offer-per">{{$.T "account.custom_range" "min" .MinText "max" .MaxText}}</p>
-    <div class="offer-action"><span class="offer-status">{{$.T "account.soldout"}}</span></div>
-    {{- else if not $.Account.SignedIn}}
+    {{- if not $.Account.SignedIn}}
     <p class="offer-per">{{$.T "account.custom_range" "min" .MinText "max" .MaxText}}</p>
     <div class="offer-action"><a class="button button-ghost" href="/account/login">{{$.T "account.offer_signin"}}</a></div>
     {{- else if or $.Account.AutoTopUp $.Account.PromptPay}}
@@ -244,7 +239,7 @@
           <fieldset class="transfer-packages">
             <legend>{{$.T "account.transfer_package"}}</legend>
             {{- range .Packages}}
-            <label class="transfer-package{{if not .Available}} offer-soldout{{end}}"><input type="radio" name="package" value="{{.Credits}}"{{if .Checked}} checked{{end}}{{if not .Available}} disabled{{end}} required> <span>{{.Label}}</span>{{if not .Available}} <span class="offer-status">{{$.T "account.soldout"}}</span>{{end}}</label>
+            <label class="transfer-package"><input type="radio" name="package" value="{{.Credits}}"{{if .Checked}} checked{{end}} required> <span>{{.Label}}</span></label>
             {{- end}}
           </fieldset>
           <div class="transfer-when">

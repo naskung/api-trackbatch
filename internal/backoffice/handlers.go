@@ -96,8 +96,6 @@ func (o *Office) resolveTransfer(approve bool) http.HandlerFunc {
 			o.redirect(w, r, "/credits", "err", "unknown_transfer")
 		case errors.Is(err, members.ErrTransferResolved):
 			o.redirect(w, r, "/credits", "err", "transfer_resolved")
-		case errors.Is(err, members.ErrSoldOut):
-			o.redirect(w, r, "/credits", "err", "soldout")
 		case err != nil:
 			o.logger.Error("resolve transfer report failed", "error", err)
 			o.redirect(w, r, "/credits", "err", "unavailable")
@@ -144,8 +142,6 @@ func (o *Office) grantCredits(w http.ResponseWriter, r *http.Request) {
 	switch {
 	case errors.Is(err, members.ErrUnknownMember):
 		o.redirect(w, r, back, "err", "unknown_member")
-	case errors.Is(err, members.ErrSoldOut):
-		o.redirect(w, r, back, "err", "soldout")
 	case errors.Is(err, members.ErrBadAmount):
 		o.redirect(w, r, back, "err", "bad_amount")
 	case err != nil:

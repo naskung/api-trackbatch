@@ -5,6 +5,8 @@ import (
 	"errors"
 	"testing"
 	"time"
+
+	"github.com/naskung/api-trackbatch/internal/sitesettings"
 )
 
 func TestTransferReportsAreCheckedThenCreditedByStaff(t *testing.T) {
@@ -60,20 +62,24 @@ func TestTransferReportsAreCheckedThenCreditedByStaff(t *testing.T) {
 	if _, err := e.svc.ApproveTransfer(ctx, report.ID, 0); !errors.Is(err, ErrTransferResolved) {
 		t.Fatalf("second approval = %v", err)
 	}
-	if _, err := e.svc.ApproveTransfer(ctx, big.ID, 0); !errors.Is(err, ErrSoldOut) {
-		t.Fatalf("approval past the pool = %v", err)
+	if _, err := e.svc.ApproveTransfer(ctx, big.ID, 0); err != nil {
+		t.Fatalf("approval past the pool should go through, got %v", err)
 	}
-	if _, err := e.svc.ReportTransfer(ctx, member, 500, e.now); !errors.Is(err, ErrSoldOut) {
-		t.Fatalf("reports past the pool = %v", err)
+	extra, err := e.svc.ReportTransfer(ctx, member, 500, e.now)
+	if err != nil {
+		t.Fatalf("reports past the pool should go through, got %v", err)
 	}
-	if _, err := e.svc.RejectTransfer(ctx, big.ID, 0); err != nil {
+	if _, err := e.svc.RejectTransfer(ctx, extra.ID, 0); err != nil {
 		t.Fatal(err)
+	}
+	if totals, _ := e.svc.Totals(ctx); totals.Sold != 600 || totals.ForSale != -50 || totals.Shortfall() != 50 {
+		t.Fatalf("totals past the pool = %+v", totals)
 	}
 	if _, err := e.svc.RejectTransfer(ctx, 9999, 0); !errors.Is(err, ErrUnknownTransfer) {
 		t.Fatalf("unknown report = %v", err)
 	}
 	summary, _ = e.svc.Summary(ctx, member.ID)
-	if summary.PendingTransfers != 1 || summary.Balance.Credits != 100 {
+	if summary.PendingTransfers != 1 || summary.Balance.Credits != 600 {
 		t.Fatalf("summary after review = %+v", summary)
 	}
 
@@ -96,15 +102,15 @@ func TestCustomAmountsArePricedByTheServer(t *testing.T) {
 	e.settings.Save(ctx, values)
 
 	overview, err := e.svc.Overview(ctx, &member)
-	if err != nil || overview.Custom == nil || overview.Custom.Min != 50 || overview.Custom.Max != 300 || !overview.Custom.Available {
+	if err != nil || overview.Custom == nil || overview.Custom.Min != 50 || overview.Custom.Max != sitesettings.MaxCustomCredits {
 		t.Fatalf("custom offer = %+v, %v", overview.Custom, err)
 	}
 	report, err := e.svc.ReportTransfer(ctx, member, 123, e.now)
 	if err != nil || report.Credits != 123 || report.AmountSatang != 12200 {
 		t.Fatalf("123 credits at the 100-credit rate should cost 122 baht: %+v, %v", report, err)
 	}
-	if _, err := e.svc.ReportTransfer(ctx, member, 301, e.now); !errors.Is(err, ErrSoldOut) {
-		t.Fatalf("custom amounts must not pass the pool, got %v", err)
+	if past, err := e.svc.ReportTransfer(ctx, member, 301, e.now); err != nil || past.AmountSatang != 29800 {
+		t.Fatalf("custom amounts may pass the pool: %+v, %v", past, err)
 	}
 	if _, err := e.svc.StartCheckout(ctx, member, 77, "x", "th"); err != nil {
 		t.Fatalf("checkout should take a custom amount: %v", err)
@@ -125,7 +131,7 @@ func TestCustomAmountsArePricedByTheServer(t *testing.T) {
 	values.CustomMinCredits = 50
 	values.CreditPool = 40
 	e.settings.Save(ctx, values)
-	if overview, _ := e.svc.Overview(ctx, &member); overview.Custom == nil || overview.Custom.Available {
-		t.Fatalf("a pool below the minimum leaves the custom pack sold out: %+v", overview.Custom)
+	if overview, _ := e.svc.Overview(ctx, &member); overview.Custom == nil || overview.Custom.Max != sitesettings.MaxCustomCredits {
+		t.Fatalf("a pool below the minimum still offers the custom pack: %+v", overview.Custom)
 	}
 }

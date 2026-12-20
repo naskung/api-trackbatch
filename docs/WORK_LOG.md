@@ -631,7 +631,7 @@
 - ผล: `gofmt -l .` ว่าง, `go vet ./...` ผ่าน, `go test -count=1 ./...` ผ่านทุกแพ็กเกจ, `E2E_ONLY="members: Google sign-in" node run.mjs` 1/1 ผ่าน
 - ยังไม่ได้ขึ้นเว็บจริง
 
-## 53. หน้าต่าง "ยืนยันการซื้อเครดิต" ก่อนไปหน้า QR และเปลี่ยนชื่อปุ่ม "เช็กในเว็บ" เป็น "เช็กเลย" (2026-12-20 22:30)
+## 53. หน้าต่าง "ยืนยันการซื้อเครดิต" ก่อนไปหน้า QR และเปลี่ยนชื่อปุ่ม "เช็กในเว็บ" เป็น "เช็กเลย" (2026-12-20)
 
 - เจ้าของเว็บถามว่ากดเลือกแพ็กแล้วควรมีหน้าต่างยืนยันก่อนขึ้น QR ไหม และขอให้ออกแบบ ก่อนหน้านี้ปุ่ม "จ่ายผ่าน QR" POST `/account/buy` แล้วพาไป Stripe ทันที (และตอนทดลองซื้อเจ้าของเว็บกดซ้ำ 5 ครั้ง)
 - `templates/account.html`: ฟอร์ม `/account/buy` ทุกใบมี `data-buy-confirm` (แพ็กมี `data-credits`/`data-price`/`data-per`) และ `<dialog class="buy-dialog" data-buy-dialog>` เฉพาะสมาชิกที่เข้าสู่ระบบและเปิดเติมอัตโนมัติ: หัวข้อ "ยืนยันการซื้อเครดิต" สรุปแพ็ก ราคา ตกเลขละ "เครดิตใช้ได้ถึง" (`accountView.ConfirmExpires` = วันนี้ + `CreditExpiryMonths` ตามสูตร `members.expiry`) วิธีจ่าย "QR พร้อมเพย์" ขั้นตอน 3 ข้อ (ไปหน้า Stripe, สแกนจ่ายภายใน 30 นาที, เครดิตเข้าทันทีแล้วกลับมาหน้านี้) `account.terms_note` + "การกดไปหน้าชำระเงินถือว่ายอมรับข้อตกลงนี้" + ลิงก์ `/terms#refund` (แท็บใหม่) ปุ่ม "ยกเลิก" กับ "ไปหน้าชำระเงิน"
@@ -643,7 +643,7 @@
 - ผล: `gofmt -l .` ว่าง, `go vet ./...` ผ่าน, `go test -count=1 ./...` ผ่าน 18 แพ็กเกจ, คีย์ภาษา 757 ต่อภาษา, E2E `node run.mjs` 23/23 (รอบที่มีหน้าต่างยืนยันก่อนแก้แอป) และ 23/23 อีกรอบหลังแก้ชื่อปุ่มในแอปและ build ใหม่
 - ยังไม่ได้ขึ้นเว็บจริง (รวมกับข้อ 52)
 
-## 54. รหัสใหม่ `credits_required`: เครดิตไม่พอไม่ใช่ "เกินโควตาวันนี้" (2026-12-20 23:10)
+## 54. รหัสใหม่ `credits_required`: เครดิตไม่พอไม่ใช่ "เกินโควตาวันนี้" (2026-12-20)
 
 - เจ้าของเว็บส่งภาพหน้ารายละเอียดพัสดุบนเว็บจริงที่ขึ้น "เช็กไม่สำเร็จ / เกินโควตาวันนี้" แล้วถามว่าเครดิตไม่พอหรือเปล่า ตรวจฐานข้อมูลจริง (อ่านอย่างเดียว ไม่แสดงข้อมูลส่วนตัว): `credit_lots` ว่าง, `credit_usage` ว่าง, `payments` 5 แถว Stripe สถานะ `failed` เวลา 21:40 (ก่อนแก้ข้อ 52) และ `.env` มี `METERED_MONTHLY_LOOKUP_LIMIT=0`, `CHARGE_ALL_CARRIERS=true` สาเหตุจึงเป็นเครดิต 0 พอ `reserveCredits` ไม่ได้เครดิต ระบบหันไปใช้งบฟรีซึ่งเป็น 0 แล้วตอบ `quota_exceeded` แอปเลยแปลว่า "เกินโควตาวันนี้" ซึ่งไม่ตรงกับความจริง
 - `internal/shipment`: `ErrCreditsRequired = "credits_required"` `internal/tracking/service.go`: เลขที่เครดิตไม่พอใน `reserveCredits` (`due[granted:]`) ตอบ `credits_required` แทน `quota_exceeded` และ `reserveMetered` ตอบ `credits_required` ทุกเลขทันทีเมื่อไม่ได้ใช้ทางเครดิตและ `MeteredMonthlyLimit <= 0` (ไม่จองโควตาที่เพดานเป็น 0) `quota_exceeded` เหลือไว้สำหรับเพดานรายวัน งบฟรี และโควตาบัญชี 17TRACK หมด
@@ -651,6 +651,14 @@
 - แก้เอกสาร: README (ตารางรหัสข้อผิดพลาดและบล็อก `account`), ARCHITECTURE (ขั้นจองโควตา)
 - ผล: `gofmt -l .` ว่าง, `go vet ./...` ผ่าน, `go test -count=1 ./...` ผ่าน 18 แพ็กเกจ, E2E: `node run.mjs` 23/23 scenarios passed (ข้อ real bill ข้ามเพราะไม่ได้ตั้ง TRACKBATCH_REAL_BILL)
 - ยังไม่ได้ขึ้นเว็บจริง (รวมกับข้อ 52 และ 53)
+
+## 55. ขึ้นเว็บจริง: แก้ Stripe endive, หน้าต่างยืนยันการซื้อ, "เช็กเลย", `credits_required` (2026-12-20 22:25)
+
+- เจ้าของเว็บพิมพ์ "deploy" หลังเทสต์ครบ (Go 18 แพ็กเกจ, Flutter +253 ~2, E2E 23/23)
+- สำรองก่อน: `systemctl start trackbatch-backup.service` → `success`, ไฟล์ใหม่ `trackbatch-20261220-2225.db.gz` (เวลาเซิร์ฟเวอร์ 22:25)
+- `deploy/deploy.sh root@119.59.113.125` → build Flutter (`✓ Built build/web`) + Go, rsync, restart → `active`, `local health 200`
+- ตรวจหลังขึ้น: `/`, `/guide`, `/privacy`, `/terms`, `/account`, `/track/`, `/api/meta` ตอบ 200 ทุกหน้า, `/track/main.dart.js` มี `credits_required` (3 ที่), หน้าแรกภาษาไทยมี “เช็กเลย” และไม่มี "เช็กในเว็บ", `/account` แบบไม่ได้เข้าสู่ระบบไม่มี `data-buy-dialog` (ถูกต้อง หน้าต่างมีเฉพาะสมาชิก), journal หลัง restart มี `members enabled payments=true` และไม่มี ERROR
+- ยังต้องทำ: ให้เจ้าของเว็บลองซื้อจริงหนึ่งครั้ง แล้วดู journal กับ Event deliveries ของ Stripe (ต้องตอบ 200) และเครดิตเข้าบัญชี (ข้อ 52) ซึ่งก่อนหน้านี้ทั้ง 5 รายการที่ลองซื้อเป็น `failed` จากบั๊ก `payment_method_types`
 
 ## ผลการทดสอบล่าสุด (2026-12-20)
 

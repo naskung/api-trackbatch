@@ -59,10 +59,9 @@ type transferForm struct {
 }
 
 type transferPackage struct {
-	Credits   int
-	Label     string
-	Available bool
-	Checked   bool
+	Credits int
+	Label   string
+	Checked bool
 }
 
 type transferRow struct {
@@ -97,7 +96,6 @@ type offerRow struct {
 	Price       string
 	PriceDigits string
 	PerCredit   string
-	Available   bool
 	Best        bool
 	Save        int
 	Selected    bool
@@ -113,7 +111,6 @@ type customView struct {
 	Price     string
 	PerCredit string
 	Tiers     string
-	Available bool
 	Selected  bool
 }
 
@@ -127,7 +124,6 @@ var accountNotices = map[string]string{
 	"signin_cancelled": "warn",
 	"signed_out":       "ok",
 	"deleted":          "ok",
-	"soldout":          "warn",
 	"payment_error":    "error",
 	"topup_off":        "warn",
 	"confirm_delete":   "warn",
@@ -139,7 +135,6 @@ var transferNotices = map[string]string{
 	"transfer_time":    "error",
 	"transfer_many":    "warn",
 	"transfer_package": "error",
-	"transfer_soldout": "warn",
 	"transfer_error":   "error",
 }
 
@@ -223,7 +218,7 @@ func (s *Site) accountView(lang string, member storage.Member, signedIn bool, o 
 	if c := o.Custom; c != nil {
 		view.Custom = &customView{
 			Min: c.Min, Max: c.Max, MinText: groupDigits(int64(c.Min)), MaxText: groupDigits(int64(c.Max)),
-			Tiers: sitesettings.FormatPackages(o.Settings.Packages), Available: c.Available,
+			Tiers: sitesettings.FormatPackages(o.Settings.Packages),
 		}
 	}
 	if !signedIn {
@@ -231,14 +226,14 @@ func (s *Site) accountView(lang string, member storage.Member, signedIn bool, o 
 	}
 	if view.PromptPay != nil {
 		for i := range view.Offers {
-			if offer := &view.Offers[i]; offer.Available && offer.Credits == selected {
+			if offer := &view.Offers[i]; offer.Credits == selected {
 				offer.Selected = true
 				view.Selected = offer
 			}
 		}
 		if c := view.Custom; c != nil && view.Selected == nil && selected > 0 {
-			if pkg, ok := o.Settings.Price(selected); ok && c.Available && selected >= c.Min && selected <= c.Max {
-				row := offerRows([]members.Offer{{Package: pkg, Available: true}})[0]
+			if pkg, ok := o.Settings.Price(selected); ok && selected >= c.Min && selected <= c.Max {
+				row := offerRows([]sitesettings.Package{pkg})[0]
 				row.Selected, row.Custom = true, true
 				view.Selected = &row
 				c.Selected, c.Value, c.Price, c.PerCredit = true, selected, row.Price, row.PerCredit
@@ -324,7 +319,7 @@ func (s *Site) accountView(lang string, member storage.Member, signedIn bool, o 
 	return view
 }
 
-func offerRows(offers []members.Offer) []offerRow {
+func offerRows(offers []sitesettings.Package) []offerRow {
 	rows := make([]offerRow, 0, len(offers))
 	dearest := -1
 	cheapest := -1
@@ -335,7 +330,6 @@ func offerRows(offers []members.Offer) []offerRow {
 			Price:       FormatBaht(int64(offer.PriceBaht) * 100),
 			PriceDigits: strconv.Itoa(offer.PriceBaht),
 			PerCredit:   strconv.FormatFloat(float64(offer.PriceBaht)/float64(offer.Credits), 'f', 2, 64),
-			Available:   offer.Available,
 		})
 		if dearest < 0 || cheaper(offers[dearest], offer) {
 			dearest = i
@@ -356,7 +350,7 @@ func offerRows(offers []members.Offer) []offerRow {
 	return rows
 }
 
-func cheaper(a, b members.Offer) bool {
+func cheaper(a, b sitesettings.Package) bool {
 	return int64(a.PriceBaht)*int64(b.Credits) < int64(b.PriceBaht)*int64(a.Credits)
 }
 
@@ -393,26 +387,23 @@ func (s *Site) transferForm(lang string, o members.Overview, now time.Time, sele
 		}
 	}
 	form.Full = pending >= members.MaxPendingTransfers
-	checked := false
-	for _, offer := range o.Offers {
+	for i, offer := range o.Offers {
 		p := transferPackage{
-			Credits:   offer.Credits,
-			Label:     s.catalog.Translate(lang, "account.transfer_option", "n", groupDigits(int64(offer.Credits)), "price", FormatBaht(int64(offer.PriceBaht)*100)),
-			Available: offer.Available,
+			Credits: offer.Credits,
+			Label:   s.catalog.Translate(lang, "account.transfer_option", "n", groupDigits(int64(offer.Credits)), "price", FormatBaht(int64(offer.PriceBaht)*100)),
 		}
 		if selected != nil {
 			p.Checked = offer.Credits == selected.Credits
-		} else if offer.Available && !checked {
-			p.Checked, checked = true, true
+		} else {
+			p.Checked = i == 0
 		}
 		form.Packages = append(form.Packages, p)
 	}
 	if selected != nil && selected.Custom {
 		form.Packages = append(form.Packages, transferPackage{
-			Credits:   selected.Credits,
-			Label:     s.catalog.Translate(lang, "account.transfer_option", "n", selected.CreditsText, "price", selected.Price),
-			Available: true,
-			Checked:   true,
+			Credits: selected.Credits,
+			Label:   s.catalog.Translate(lang, "account.transfer_option", "n", selected.CreditsText, "price", selected.Price),
+			Checked: true,
 		})
 	}
 	return form
@@ -455,8 +446,6 @@ func (s *Site) reportTransfer(w http.ResponseWriter, r *http.Request) {
 		back("transfer_time")
 	case errors.Is(err, members.ErrTooManyTransfers):
 		back("transfer_many")
-	case errors.Is(err, members.ErrSoldOut):
-		back("transfer_soldout")
 	default:
 		s.logger.Error("report transfer failed", "error", err)
 		back("transfer_error")
@@ -504,8 +493,6 @@ func (s *Site) buyCredits(w http.ResponseWriter, r *http.Request) {
 	checkoutURL, err := m.StartCheckout(r.Context(), member, credits, name, lang)
 	notice := ""
 	switch {
-	case errors.Is(err, members.ErrSoldOut):
-		notice = "soldout"
 	case errors.Is(err, members.ErrAutoTopUpOff), errors.Is(err, members.ErrUnknownPackage):
 		notice = "topup_off"
 	case err != nil:

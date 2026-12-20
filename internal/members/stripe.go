@@ -44,10 +44,7 @@ func (s *Service) StartCheckout(ctx context.Context, member storage.Member, cred
 		ID: "tb_" + randomToken()[:24], MemberID: member.ID, Provider: stripeProvider,
 		Credits: pkg.Credits, AmountSatang: int64(pkg.PriceBaht) * 100, CreatedAt: now,
 	}
-	if err := s.store.CreatePayment(ctx, payment, settings.CreditPool); err != nil {
-		if errors.Is(err, storage.ErrPoolExhausted) {
-			return "", ErrSoldOut
-		}
+	if err := s.store.CreatePayment(ctx, payment); err != nil {
 		return "", err
 	}
 	sessionID, checkoutURL, err := s.createCheckoutSession(ctx, payment, productName, lang)

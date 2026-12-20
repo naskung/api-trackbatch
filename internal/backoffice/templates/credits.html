@@ -2,7 +2,14 @@
 <h1>{{.T "admin.nav.credits"}}</h1>
 {{- with .Data}}
 <div class="stats">
-  <div class="stat"><span>{{$.T "admin.dash.for_sale"}}</span><strong>{{$.Num .Totals.ForSale}}</strong><small>{{$.T "admin.dash.pool_of" "sold" ($.Num .Totals.Sold) "pool" ($.Num .Totals.Pool)}}</small></div>
+  <div class="stat{{if .Totals.Shortfall}} needs-action{{end}}" data-for-sale="{{.Totals.ForSale}}">
+    <span>{{$.T "admin.dash.for_sale"}}</span>
+    <strong>{{$.Num .Totals.ForSale}}</strong>
+    <small>{{$.T "admin.dash.pool_of" "sold" ($.Num .Totals.Sold) "pool" ($.Num .Totals.Pool)}}</small>
+    {{- if .Totals.Shortfall}}
+    <small class="stat-alert" data-pool-over>{{$.T "admin.dash.pool_over" "n" ($.Num .Totals.Shortfall)}}</small>
+    {{- end}}
+  </div>
   <div class="stat"><span>{{$.T "admin.dash.outstanding"}}</span><strong>{{$.Num .Totals.Outstanding}}</strong></div>
   <div class="stat"><span>{{$.T "admin.dash.used_month"}}</span><strong>{{$.Num .Totals.UsedInPeriod}}</strong></div>
 </div>

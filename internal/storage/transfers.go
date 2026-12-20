@@ -106,7 +106,7 @@ func (s *Store) CountPendingTransfers(ctx context.Context, memberID int64) (int,
 	return n, nil
 }
 
-func (s *Store) ApproveTransfer(ctx context.Context, id int64, lot NewLot, pool int) (Transfer, error) {
+func (s *Store) ApproveTransfer(ctx context.Context, id int64, lot NewLot) (Transfer, error) {
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
 		return Transfer{}, fmt.Errorf("begin transfer approval: %w", err)
@@ -126,13 +126,6 @@ func (s *Store) ApproveTransfer(ctx context.Context, id int64, lot NewLot, pool 
 	}
 	if status != TransferPending {
 		return Transfer{}, ErrTransferResolved
-	}
-	forSale, err := creditsForSale(ctx, tx, pool, lot.CreatedAt)
-	if err != nil {
-		return Transfer{}, err
-	}
-	if credits > forSale {
-		return Transfer{}, ErrPoolExhausted
 	}
 	lot.MemberID, lot.Credits, lot.AmountSatang = memberID, credits, amount
 	lotID, err := insertLot(ctx, tx, lot, nil)

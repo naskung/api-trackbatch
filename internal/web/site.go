@@ -394,10 +394,11 @@ func (s *Site) humanDuration(lang string, d time.Duration) string {
 
 func groupDigits(n int64) string {
 	digits := strconv.FormatInt(n, 10)
-	if n < 0 {
-		return digits
-	}
 	var b strings.Builder
+	if n < 0 {
+		b.WriteByte('-')
+		digits = digits[1:]
+	}
 	for i, r := range digits {
 		if i > 0 && (len(digits)-i)%3 == 0 {
 			b.WriteByte(',')

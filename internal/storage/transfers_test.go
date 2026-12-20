@@ -54,7 +54,7 @@ func TestTransferReportsWaitForStaffAndCreditOnce(t *testing.T) {
 	}
 
 	approved, err := store.ApproveTransfer(ctx, first.ID, NewLot{Source: "transfer", AdminID: admin.ID, CreatedAt: now.Add(time.Hour),
-		ExpiresAt: now.AddDate(1, 0, 0)}, 120)
+		ExpiresAt: now.AddDate(1, 0, 0)})
 	if err != nil || approved.Status != TransferApproved || approved.LotID == 0 || approved.AdminName != "staff" || approved.ResolvedAt.IsZero() {
 		t.Fatalf("approve = %+v, %v", approved, err)
 	}
@@ -62,14 +62,8 @@ func TestTransferReportsWaitForStaffAndCreditOnce(t *testing.T) {
 	if len(lots) != 1 || lots[0].ID != approved.LotID || lots[0].Credits != 100 || lots[0].AmountSatang != 10000 || lots[0].Source != "transfer" {
 		t.Fatalf("approval should add one lot from the report: %+v", lots)
 	}
-	if _, err := store.ApproveTransfer(ctx, first.ID, NewLot{Source: "transfer", CreatedAt: now, ExpiresAt: now.AddDate(1, 0, 0)}, 1000); !errors.Is(err, ErrTransferResolved) {
+	if _, err := store.ApproveTransfer(ctx, first.ID, NewLot{Source: "transfer", CreatedAt: now, ExpiresAt: now.AddDate(1, 0, 0)}); !errors.Is(err, ErrTransferResolved) {
 		t.Fatalf("approving twice must not credit twice, got %v", err)
-	}
-	if _, err := store.ApproveTransfer(ctx, second.ID, NewLot{Source: "transfer", CreatedAt: now, ExpiresAt: now.AddDate(1, 0, 0)}, 120); !errors.Is(err, ErrPoolExhausted) {
-		t.Fatalf("approval past the pool should fail, got %v", err)
-	}
-	if still, _ := store.Transfer(ctx, second.ID); still.Status != TransferPending {
-		t.Fatalf("a refused approval leaves the report waiting: %+v", still)
 	}
 	if balance, _ := store.CreditBalance(ctx, member.ID, now); balance.Credits != 100 {
 		t.Fatalf("balance = %+v", balance)
@@ -85,7 +79,7 @@ func TestTransferReportsWaitForStaffAndCreditOnce(t *testing.T) {
 	if _, err := store.RejectTransfer(ctx, 9999, admin.ID, now); !errors.Is(err, sql.ErrNoRows) {
 		t.Fatalf("unknown report = %v", err)
 	}
-	if _, err := store.ApproveTransfer(ctx, 9999, NewLot{CreatedAt: now, ExpiresAt: now}, 1000); !errors.Is(err, sql.ErrNoRows) {
+	if _, err := store.ApproveTransfer(ctx, 9999, NewLot{CreatedAt: now, ExpiresAt: now}); !errors.Is(err, sql.ErrNoRows) {
 		t.Fatalf("unknown report = %v", err)
 	}
 

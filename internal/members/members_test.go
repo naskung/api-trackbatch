@@ -231,7 +231,7 @@ func TestSignOutEndsTheSession(t *testing.T) {
 	}
 }
 
-func TestAdminGrantRespectsThePool(t *testing.T) {
+func TestAdminGrantCanGoPastThePool(t *testing.T) {
 	e := newEnv(t)
 	ctx := context.Background()
 	member, _ := e.signIn(t)
@@ -240,8 +240,8 @@ func TestAdminGrantRespectsThePool(t *testing.T) {
 	if err != nil || lot.Credits != 900 || !lot.ExpiresAt.Equal(time.Date(2027, 12, 8, 3, 0, 0, 0, time.UTC)) {
 		t.Fatalf("grant = %+v, %v", lot, err)
 	}
-	if _, err := e.svc.Grant(ctx, member.Code, 101, 0, 0); !errors.Is(err, ErrSoldOut) {
-		t.Fatalf("grant over the pool should fail, got %v", err)
+	if _, err := e.svc.Grant(ctx, member.Code, 101, 0, 0); err != nil {
+		t.Fatalf("a grant past the pool should go through, got %v", err)
 	}
 	if _, err := e.svc.Grant(ctx, "NOPE-NOPE", 1, 0, 0); !errors.Is(err, ErrUnknownMember) {
 		t.Fatalf("unknown code should fail, got %v", err)
@@ -255,18 +255,18 @@ func TestAdminGrantRespectsThePool(t *testing.T) {
 		t.Fatalf("reserve = %d, %v", granted, err)
 	}
 	release(ctx, 2)
-	if available, _ := e.svc.Available(ctx, member.ID); available != 897 {
-		t.Fatalf("available = %d, want 897", available)
+	if available, _ := e.svc.Available(ctx, member.ID); available != 998 {
+		t.Fatalf("available = %d, want 998", available)
 	}
 	overview, _ := e.svc.Overview(ctx, &member)
-	if overview.Balance.Credits != 897 || len(overview.Usage) != 1 || overview.Usage[0].Used != 3 || !overview.AutoTopUp {
+	if overview.Balance.Credits != 998 || len(overview.Usage) != 1 || overview.Usage[0].Used != 3 || !overview.AutoTopUp {
 		t.Fatalf("overview = %+v", overview)
 	}
-	if !overview.Offers[0].Available || overview.Offers[1].Available {
-		t.Fatalf("only the 100 pack fits the remaining pool: %+v", overview.Offers)
+	if len(overview.Offers) != 2 {
+		t.Fatalf("every pack stays on sale past the pool: %+v", overview.Offers)
 	}
 	totals, _ := e.svc.Totals(ctx)
-	if totals.Sold != 900 || totals.ForSale != 100 || totals.UsedInPeriod != 3 || totals.RevenueSatang != 79900 {
+	if totals.Sold != 1001 || totals.ForSale != -1 || totals.Shortfall() != 1 || totals.UsedInPeriod != 3 || totals.RevenueSatang != 79900 {
 		t.Fatalf("totals = %+v", totals)
 	}
 }
@@ -331,7 +331,7 @@ func TestPromptPayCheckoutAddsCreditsOnceWhenPaid(t *testing.T) {
 	}
 }
 
-func TestCheckoutRefusesWhenOffSoldOutOrFailing(t *testing.T) {
+func TestCheckoutRefusesWhenOffOrFailing(t *testing.T) {
 	e := newEnv(t)
 	ctx := context.Background()
 	member, _ := e.signIn(t)
@@ -349,8 +349,11 @@ func TestCheckoutRefusesWhenOffSoldOutOrFailing(t *testing.T) {
 	}
 	e.svc.StartCheckout(ctx, member, 500, "x", "th")
 	e.svc.StartCheckout(ctx, member, 500, "x", "th")
-	if _, err := e.svc.StartCheckout(ctx, member, 100, "x", "th"); !errors.Is(err, ErrSoldOut) {
-		t.Fatalf("pending payments hold the pool, got %v", err)
+	if _, err := e.svc.StartCheckout(ctx, member, 100, "x", "th"); err != nil {
+		t.Fatalf("pending payments must not block a sale past the pool, got %v", err)
+	}
+	if totals, _ := e.svc.Totals(ctx); totals.ForSale != -100 || totals.PendingCredits != 1100 {
+		t.Fatalf("pending payments count against the pool: %+v", totals)
 	}
 	values, _ := e.settings.Get(ctx)
 	values.AutoTopUp = false

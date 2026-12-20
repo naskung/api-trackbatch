@@ -114,6 +114,9 @@
   {{- with .Footnote}}
   <p class="chart-empty-note">{{.}}</p>
   {{- end}}
+  {{- with .Alert}}
+  <p class="chart-alert" data-chart-alert>{{.}}</p>
+  {{- end}}
   <p class="chart-readout" data-chart-readout aria-live="polite" data-hint=""></p>
   {{- end}}
 </section>

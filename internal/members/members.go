@@ -20,7 +20,6 @@ import (
 var (
 	ErrUnknownMember  = errors.New("unknown member code")
 	ErrUnknownPackage = errors.New("unknown credit package")
-	ErrSoldOut        = errors.New("credits are sold out for now")
 	ErrAutoTopUpOff   = errors.New("automatic top-up is switched off")
 	ErrBadAmount      = errors.New("credits must be between 1 and 1,000,000")
 )
@@ -174,15 +173,9 @@ func (s *Service) Reserve(ctx context.Context, memberID int64, want int) (int, f
 	return granted, release, nil
 }
 
-type Offer struct {
-	sitesettings.Package
-	Available bool
-}
-
 type CustomOffer struct {
-	Min       int
-	Max       int
-	Available bool
+	Min int
+	Max int
 }
 
 type Overview struct {
@@ -191,7 +184,7 @@ type Overview struct {
 	Usage         []storage.DayUsage
 	LatestPayment *storage.Payment
 	Transfers     []storage.Transfer
-	Offers        []Offer
+	Offers        []sitesettings.Package
 	Custom        *CustomOffer
 	AutoTopUp     bool
 	TransferOpen  bool
@@ -204,17 +197,12 @@ func (s *Service) Overview(ctx context.Context, member *storage.Member) (Overvie
 		return Overview{}, err
 	}
 	now := s.now()
-	forSale, err := s.store.CreditsForSale(ctx, settings.CreditPool, now)
-	if err != nil {
-		return Overview{}, err
-	}
-	out := Overview{Settings: settings, AutoTopUp: s.StripeConfigured() && settings.AutoTopUp, TransferOpen: settings.PromptPayAccount != ""}
-	for _, p := range settings.Packages {
-		out.Offers = append(out.Offers, Offer{Package: p, Available: p.Credits <= forSale})
+	out := Overview{
+		Settings: settings, Offers: settings.Packages,
+		AutoTopUp: s.StripeConfigured() && settings.AutoTopUp, TransferOpen: settings.PromptPayAccount != "",
 	}
 	if settings.CustomOn() {
-		top := min(forSale, sitesettings.MaxCustomCredits)
-		out.Custom = &CustomOffer{Min: settings.CustomMinCredits, Max: max(top, settings.CustomMinCredits), Available: top >= settings.CustomMinCredits}
+		out.Custom = &CustomOffer{Min: settings.CustomMinCredits, Max: sitesettings.MaxCustomCredits}
 	}
 	if member == nil {
 		return out, nil
@@ -280,14 +268,10 @@ func (s *Service) Grant(ctx context.Context, code string, credits int, amountSat
 		return storage.CreditLot{}, err
 	}
 	now := s.now()
-	lot, err := s.store.GrantCredits(ctx, storage.NewLot{
+	return s.store.GrantCredits(ctx, storage.NewLot{
 		MemberID: member.ID, Credits: credits, Source: "manual", AmountSatang: amountSatang, AdminID: adminID,
 		CreatedAt: now, ExpiresAt: s.expiry(now, settings),
-	}, settings.CreditPool)
-	if errors.Is(err, storage.ErrPoolExhausted) {
-		return lot, ErrSoldOut
-	}
-	return lot, err
+	})
 }
 
 func (s *Service) Revoke(ctx context.Context, lotID int64) (storage.CreditLot, error) {
@@ -298,6 +282,10 @@ type Totals struct {
 	storage.CreditTotals
 	Pool    int
 	ForSale int
+}
+
+func (t Totals) Shortfall() int {
+	return max(-t.ForSale, 0)
 }
 
 func (s *Service) Totals(ctx context.Context) (Totals, error) {

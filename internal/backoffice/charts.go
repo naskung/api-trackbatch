@@ -95,6 +95,7 @@ type donutChart struct {
 	Center      string
 	CenterLabel string
 	Footnote    string
+	Alert       string
 	Parts       []donutPart
 	Empty       bool
 	EmptyText   string

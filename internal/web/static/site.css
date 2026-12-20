@@ -479,9 +479,6 @@ code, pre { font-family: var(--mono); }
 }
 .offer-badge .acc-icon { width: 14px; height: 14px; }
 .offer-selected { border-color: var(--brand); box-shadow: 0 0 0 4px rgba(41, 82, 227, 0.16); }
-.offer-soldout { opacity: 0.6; }
-.offer-soldout:hover { border-color: var(--border); box-shadow: none; }
-.offer-status { display: block; font-weight: 600; color: var(--attention); text-align: center; }
 .custom-form { display: flex; flex-direction: column; flex: 1; gap: 6px; margin: 0; }
 .custom-amount { display: grid; gap: 4px; margin-top: 4px; color: var(--muted); font-size: 0.88rem; }
 .custom-amount input {

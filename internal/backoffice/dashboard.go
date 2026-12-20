@@ -150,10 +150,13 @@ func (o *Office) staffCharts(r *http.Request, v view, data *dashboardData, span 
 	data.PoolChart = v.donutChart("pool", v.T("admin.dash.chart_pool"), v.T("admin.dash.pool_note"), v.T("admin.dash.pool_center"), []donutInput{
 		{name: v.T("admin.dash.pool_used"), value: used, label: credits(used)},
 		{name: v.T("admin.dash.pool_held"), value: int64(t.Outstanding), label: credits(int64(t.Outstanding))},
-		{name: v.T("admin.dash.pool_free"), value: int64(t.ForSale), label: credits(int64(t.ForSale))},
+		{name: v.T("admin.dash.pool_free"), value: int64(max(t.ForSale, 0)), label: credits(int64(t.ForSale))},
 	}, web.GroupDigits(int64(t.Pool)))
 	if t.PendingCredits > 0 {
 		data.PoolChart.Footnote = v.T("admin.dash.pool_pending", "n", web.GroupDigits(int64(t.PendingCredits)))
+	}
+	if short := t.Shortfall(); short > 0 {
+		data.PoolChart.Alert = v.T("admin.dash.pool_over", "n", web.GroupDigits(int64(short)))
 	}
 	if t.Pool == 0 && t.Sold == 0 {
 		data.PoolChart.EmptyText = v.T("admin.dash.pool_unset")

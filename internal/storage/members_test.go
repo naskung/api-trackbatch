@@ -51,12 +51,12 @@ func TestCreditsAreSpentOldestExpiryFirstAndGivenBack(t *testing.T) {
 	member, _ := store.CreateMember(ctx, "key", "CODE0001", now)
 
 	late, err := store.GrantCredits(ctx, NewLot{MemberID: member.ID, Credits: 10, Source: "manual", AmountSatang: 9900,
-		CreatedAt: now, ExpiresAt: now.AddDate(1, 0, 0)}, 100)
+		CreatedAt: now, ExpiresAt: now.AddDate(1, 0, 0)})
 	if err != nil {
 		t.Fatalf("grant: %v", err)
 	}
 	early, err := store.GrantCredits(ctx, NewLot{MemberID: member.ID, Credits: 3, Source: "manual",
-		CreatedAt: now, ExpiresAt: now.AddDate(0, 1, 0)}, 100)
+		CreatedAt: now, ExpiresAt: now.AddDate(0, 1, 0)})
 	if err != nil {
 		t.Fatalf("grant: %v", err)
 	}
@@ -98,7 +98,7 @@ func TestCreditsAreSpentOldestExpiryFirstAndGivenBack(t *testing.T) {
 	}
 }
 
-func TestPoolLimitsGrantsAndPendingPayments(t *testing.T) {
+func TestCreditsForSaleCountsGrantsAndPendingPayments(t *testing.T) {
 	ctx := context.Background()
 	store := openTestStore(t)
 	now := time.Date(2026, 12, 8, 3, 0, 0, 0, time.UTC)
@@ -107,21 +107,21 @@ func TestPoolLimitsGrantsAndPendingPayments(t *testing.T) {
 		return NewLot{MemberID: member.ID, Credits: credits, Source: "manual", CreatedAt: now, ExpiresAt: now.AddDate(1, 0, 0)}
 	}
 
-	if _, err := store.GrantCredits(ctx, lot(60), 100); err != nil {
+	if _, err := store.GrantCredits(ctx, lot(60)); err != nil {
 		t.Fatalf("grant: %v", err)
 	}
 	payment := Payment{ID: "pay-1", MemberID: member.ID, Provider: "stripe", Credits: 30, AmountSatang: 2900, CreatedAt: now}
-	if err := store.CreatePayment(ctx, payment, 100); err != nil {
+	if err := store.CreatePayment(ctx, payment); err != nil {
 		t.Fatalf("create payment: %v", err)
 	}
 	if forSale, _ := store.CreditsForSale(ctx, 100, now); forSale != 10 {
 		t.Fatalf("for sale = %d, want 10 (100 - 60 sold - 30 pending)", forSale)
 	}
-	if _, err := store.GrantCredits(ctx, lot(11), 100); !errors.Is(err, ErrPoolExhausted) {
-		t.Fatalf("grant over the pool should fail, got %v", err)
+	if err := store.CreatePayment(ctx, Payment{ID: "pay-2", MemberID: member.ID, Provider: "stripe", Credits: 11, CreatedAt: now}); err != nil {
+		t.Fatalf("a payment past the pool should go through, got %v", err)
 	}
-	if err := store.CreatePayment(ctx, Payment{ID: "pay-2", MemberID: member.ID, Provider: "stripe", Credits: 11, CreatedAt: now}, 100); !errors.Is(err, ErrPoolExhausted) {
-		t.Fatalf("payment over the pool should fail, got %v", err)
+	if forSale, _ := store.CreditsForSale(ctx, 100, now); forSale != -1 {
+		t.Fatalf("for sale = %d, want -1 (100 - 60 sold - 41 pending)", forSale)
 	}
 	if forSale, _ := store.CreditsForSale(ctx, 100, now.Add(PendingPaymentWindow+time.Minute)); forSale != 40 {
 		t.Fatalf("abandoned payments should stop holding credits, for sale = %d", forSale)
@@ -154,6 +154,12 @@ func TestPoolLimitsGrantsAndPendingPayments(t *testing.T) {
 	if totals.Sold != 30 || totals.Outstanding != 30 || totals.RevenueSatang != 2900 {
 		t.Fatalf("totals = %+v", totals)
 	}
+	if _, err := store.GrantCredits(ctx, lot(200)); err != nil {
+		t.Fatalf("a grant past the pool should go through, got %v", err)
+	}
+	if forSale, _ := store.CreditsForSale(ctx, 100, now); forSale != -141 {
+		t.Fatalf("for sale = %d, want -141 (100 - 230 sold - 11 pending)", forSale)
+	}
 }
 
 func TestDeletingAMemberKeepsSalesButDropsEverythingPersonal(t *testing.T) {
@@ -162,9 +168,9 @@ func TestDeletingAMemberKeepsSalesButDropsEverythingPersonal(t *testing.T) {
 	now := time.Date(2026, 12, 8, 3, 0, 0, 0, time.UTC)
 	member, _ := store.CreateMember(ctx, "key", "CODE0001", now)
 	store.CreateSession(ctx, "hash", member.ID, now.Add(time.Hour))
-	store.GrantCredits(ctx, NewLot{MemberID: member.ID, Credits: 5, Source: "manual", AmountSatang: 500, CreatedAt: now, ExpiresAt: now.AddDate(1, 0, 0)}, 100)
+	store.GrantCredits(ctx, NewLot{MemberID: member.ID, Credits: 5, Source: "manual", AmountSatang: 500, CreatedAt: now, ExpiresAt: now.AddDate(1, 0, 0)})
 	store.ReserveCredits(ctx, member.ID, 2, now, "2026-12-08")
-	store.CreatePayment(ctx, Payment{ID: "pay", MemberID: member.ID, Provider: "stripe", Credits: 10, CreatedAt: now}, 100)
+	store.CreatePayment(ctx, Payment{ID: "pay", MemberID: member.ID, Provider: "stripe", Credits: 10, CreatedAt: now})
 	store.RememberPaidNumbers(ctx, member.ID, []string{"h1"}, now, now.Add(time.Hour))
 
 	if err := store.DeleteMember(ctx, member.ID, now); err != nil {

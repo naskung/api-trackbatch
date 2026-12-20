@@ -287,7 +287,6 @@ func TestStaffAddAndRevokeCustomerCredits(t *testing.T) {
 		{url.Values{"code": {"ZZZZ9999"}, "package": {"100"}}, "err=unknown_member"},
 		{url.Values{"code": {"ABCD2345"}, "package": {"999"}}, "err=bad_amount"},
 		{url.Values{"code": {"ABCD2345"}, "package": {"custom"}, "credits": {"-3"}}, "err=bad_amount"},
-		{url.Values{"code": {"ABCD2345"}, "package": {"custom"}, "credits": {"5000"}}, "err=soldout"},
 	} {
 		if rec := env.do(http.MethodPost, base+"/credits/grant", c.form, session); !strings.Contains(location(rec), c.want) {
 			t.Fatalf("grant %v = %q, want %s", c.form, location(rec), c.want)
@@ -305,6 +304,43 @@ func TestStaffAddAndRevokeCustomerCredits(t *testing.T) {
 	}
 	if balance, _ := env.store.CreditBalance(ctx, member.ID, env.now); balance.Credits != 100 {
 		t.Fatalf("balance after revoke = %+v", balance)
+	}
+}
+
+func TestSalesPastThePoolShowHowMuchToBuy(t *testing.T) {
+	env := newOffice(t)
+	ctx := context.Background()
+	env.addUser("admin", "admin password", RoleAdmin)
+	session := env.mustLogin("admin", "admin password")
+	if _, err := env.store.CreateMember(ctx, "google-key", "ABCD2345", env.now); err != nil {
+		t.Fatal(err)
+	}
+	alert := "ขายเกินโควตาแล้ว ซื้อจาก 17TRACK เพิ่มอย่างน้อย 200 เลข แล้วบวกโควตาในหน้าตั้งค่า"
+
+	page := env.do(http.MethodGet, base+"/credits", nil, session).Body.String()
+	if !strings.Contains(page, `<div class="stat" data-for-sale="1000">`) || strings.Contains(page, "data-pool-over") {
+		t.Fatalf("within the pool the card shows what is left and no warning:\n%s", page)
+	}
+
+	rec := env.do(http.MethodPost, base+"/credits/grant", url.Values{"code": {"ABCD2345"}, "package": {"custom"}, "credits": {"1200"}}, session)
+	if !strings.Contains(location(rec), "ok=granted") {
+		t.Fatalf("a grant past the pool should go through: %q", location(rec))
+	}
+	page = env.do(http.MethodGet, base+"/credits", nil, session).Body.String()
+	for _, want := range []string{
+		`<div class="stat needs-action" data-for-sale="-200">`, "<strong>-200</strong>", "ขายแล้ว 1,200 จากโควตา 1,000",
+		`<small class="stat-alert" data-pool-over>` + alert + `</small>`,
+	} {
+		if !strings.Contains(page, want) {
+			t.Fatalf("missing %q on the credits page:\n%s", want, page)
+		}
+	}
+
+	dashboard := env.do(http.MethodGet, base+"/", nil, session).Body.String()
+	for _, want := range []string{`<p class="chart-alert" data-chart-alert>` + alert + `</p>`, "ยังขายได้: -200 เครดิต"} {
+		if !strings.Contains(dashboard, want) {
+			t.Fatalf("missing %q on the dashboard:\n%s", want, dashboard)
+		}
 	}
 }
 

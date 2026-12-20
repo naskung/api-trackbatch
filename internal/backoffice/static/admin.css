@@ -653,6 +653,11 @@ summary:focus-visible {
   font-weight: 500;
 }
 
+.stat > .stat-alert {
+  color: var(--warn-ink);
+  font-weight: 600;
+}
+
 .tone-blue .stat-icon {
   background: var(--brand-soft);
   color: var(--brand);
@@ -861,6 +866,16 @@ summary:focus-visible {
   margin: 12px 0 0;
   font-size: 0.85rem;
   color: var(--muted);
+}
+
+.chart-alert {
+  margin: 12px 0 0;
+  padding: 8px 12px;
+  border-radius: var(--radius-small);
+  background: var(--warn-bg);
+  color: var(--warn-ink);
+  font-size: 0.85rem;
+  font-weight: 600;
 }
 
 .donut-wrap {

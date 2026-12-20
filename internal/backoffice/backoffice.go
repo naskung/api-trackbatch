@@ -363,7 +363,7 @@ var flashKeys = map[string]bool{
 	"replied": true, "status": true,
 	"placed": true, "moved": true, "unplaced": true, "google_created": true, "google_updated": true, "google_deleted": true,
 	"bad_place": true, "zone_google": true, "google_track": true, "bad_google": true,
-	"unknown_member": true, "soldout": true, "bad_amount": true, "bad_settings": true, "bad_packages": true,
+	"unknown_member": true, "bad_amount": true, "bad_settings": true, "bad_packages": true,
 	"bad_username": true, "bad_role": true, "weak_password": true, "duplicate": true, "last_owner": true, "self": true,
 	"wrong_password": true, "mismatch": true, "bad_ad": true, "bad_image": true, "empty": true, "too_long": true,
 	"unavailable": true, "transfer_approved": true, "transfer_rejected": true, "transfer_resolved": true, "unknown_transfer": true,

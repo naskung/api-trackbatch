@@ -51,7 +51,7 @@ func TestDashboardReadsDailyCountsLotsAndMembers(t *testing.T) {
 	}
 
 	grant := func(member Member, credits int, source string, satang int64, at time.Time) CreditLot {
-		lot, err := store.GrantCredits(ctx, NewLot{MemberID: member.ID, Credits: credits, Source: source, AmountSatang: satang, CreatedAt: at, ExpiresAt: at.AddDate(1, 0, 0)}, 1000)
+		lot, err := store.GrantCredits(ctx, NewLot{MemberID: member.ID, Credits: credits, Source: source, AmountSatang: satang, CreatedAt: at, ExpiresAt: at.AddDate(1, 0, 0)})
 		if err != nil {
 			t.Fatal(err)
 		}
