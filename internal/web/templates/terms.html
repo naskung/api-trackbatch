@@ -1,0 +1,63 @@
+{{define "title"}}{{.T "meta.terms.title"}}{{end}}
+
+{{define "content"}}
+<section class="page-head">
+  <div class="container narrow">
+    <h1>{{.T "terms.title"}}</h1>
+    <p class="muted">{{.T "terms.updated"}}</p>
+    <p class="lead">{{.T "terms.lead"}}</p>
+  </div>
+</section>
+
+<section class="section">
+  <div class="container narrow prose">
+    <h2>{{.T "terms.service.title"}}</h2>
+    <p>{{.Priced "terms.service.body"}}</p>
+
+    <h2>{{.T "terms.status.title"}}</h2>
+    <p>{{.T "terms.status.body"}}</p>
+
+    <h2 id="buy">{{.T "terms.buy.title"}}</h2>
+    <p>{{.T "terms.buy.body"}}</p>
+
+    <h2>{{.T "terms.credits.title"}}</h2>
+    <p>{{.T "terms.credits.body" "months" .ExpiryMonths}}</p>
+
+    <h2 id="refund">{{.T "terms.refund.title"}}</h2>
+    <p>{{.T "terms.refund.body"}}</p>
+    <ul>
+      <li>{{.T "terms.refund.missing"}}</li>
+      <li>{{.T "terms.refund.double"}}</li>
+      <li>{{.T "terms.refund.error"}}</li>
+    </ul>
+    <p>{{.T "terms.refund.how"}}</p>
+
+    <h2>{{.T "terms.dispute.title"}}</h2>
+    <p>{{.T "terms.dispute.body"}}</p>
+
+    <h2>{{.T "terms.cancel.title"}}</h2>
+    <p>{{.T "terms.cancel.body"}}</p>
+
+    <h2>{{.T "terms.changes.title"}}</h2>
+    <p>{{.T "terms.changes.body"}}</p>
+
+    <h2 id="contact">{{.T "terms.contact.title"}}</h2>
+    {{- if or .ChatEnabled (and .Support .Support.Phone) .Privacy.Contact}}
+    <p>{{.T "terms.contact.body"}}</p>
+    <ul>
+      {{- if .ChatEnabled}}
+      <li>{{.T "terms.contact.chat" "button" (.T "chat.open")}}</li>
+      {{- end}}
+      {{- with .Support}}{{if .Phone}}
+      <li>{{$.T "terms.contact.phone"}} {{if .TelHref}}<a href="{{.TelHref}}">{{.Phone}}</a>{{else}}{{.Phone}}{{end}}{{if .Hours}} · {{$.T "footer.support_hours" "hours" .Hours "days" .Days}}{{end}}</li>
+      {{- end}}{{end}}
+      {{- if .Privacy.Contact}}
+      <li>{{.T "terms.contact.email" "contact" .Privacy.Contact}}</li>
+      {{- end}}
+    </ul>
+    {{- else}}
+    <p>{{.T "privacy.contact.missing"}}</p>
+    {{- end}}
+  </div>
+</section>
+{{end}}

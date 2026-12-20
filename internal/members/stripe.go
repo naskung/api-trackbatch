@@ -23,6 +23,8 @@ var ErrBadSignature = errors.New("webhook signature does not match")
 const (
 	stripeProvider   = "stripe"
 	webhookTolerance = 5 * time.Minute
+	checkoutLifetime = 35 * time.Minute
+	stripeAPIVersion = "2026-12-16.endive"
 )
 
 func (s *Service) StartCheckout(ctx context.Context, member storage.Member, credits int, productName, lang string) (string, error) {
@@ -64,7 +66,7 @@ func (s *Service) StartCheckout(ctx context.Context, member storage.Member, cred
 func (s *Service) createCheckoutSession(ctx context.Context, payment storage.Payment, productName, lang string) (string, string, error) {
 	form := url.Values{
 		"mode":                                          {"payment"},
-		"payment_method_types[0]":                       {"promptpay"},
+		"allowed_payment_method_types[0]":               {"promptpay"},
 		"line_items[0][quantity]":                       {"1"},
 		"line_items[0][price_data][currency]":           {"thb"},
 		"line_items[0][price_data][unit_amount]":        {strconv.FormatInt(payment.AmountSatang, 10)},
@@ -73,6 +75,7 @@ func (s *Service) createCheckoutSession(ctx context.Context, payment storage.Pay
 		"success_url":                                   {s.options.BaseURL + "/account?payment=done"},
 		"cancel_url":                                    {s.options.BaseURL + "/account"},
 		"locale":                                        {stripeLocale(lang)},
+		"expires_at":                                    {strconv.FormatInt(payment.CreatedAt.Add(checkoutLifetime).Unix(), 10)},
 	}
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, s.options.Stripe.BaseURL+"/v1/checkout/sessions", strings.NewReader(form.Encode()))
 	if err != nil {
@@ -81,6 +84,7 @@ func (s *Service) createCheckoutSession(ctx context.Context, payment storage.Pay
 	req.Header.Set("Authorization", "Bearer "+s.options.Stripe.SecretKey)
 	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 	req.Header.Set("Idempotency-Key", payment.ID)
+	req.Header.Set("Stripe-Version", stripeAPIVersion)
 	resp, err := s.http.Do(req)
 	if err != nil {
 		return "", "", errors.New("payment provider unreachable")
@@ -88,7 +92,7 @@ func (s *Service) createCheckoutSession(ctx context.Context, payment storage.Pay
 	defer resp.Body.Close()
 	body, _ := io.ReadAll(io.LimitReader(resp.Body, 256*1024))
 	if resp.StatusCode != http.StatusOK {
-		return "", "", fmt.Errorf("payment provider answered %d", resp.StatusCode)
+		return "", "", fmt.Errorf("payment provider answered %d%s", resp.StatusCode, stripeErrorText(body))
 	}
 	var session struct {
 		ID  string `json:"id"`
@@ -218,4 +222,31 @@ func stripeLocale(lang string) string {
 	default:
 		return "th"
 	}
+}
+
+func stripeErrorText(body []byte) string {
+	var answer struct {
+		Error struct {
+			Code    string `json:"code"`
+			Param   string `json:"param"`
+			Message string `json:"message"`
+		} `json:"error"`
+	}
+	if json.Unmarshal(body, &answer) != nil {
+		return ""
+	}
+	var parts []string
+	for _, part := range []string{answer.Error.Code, answer.Error.Param, answer.Error.Message} {
+		if part = strings.TrimSpace(part); part != "" {
+			parts = append(parts, part)
+		}
+	}
+	text := strings.Join(parts, ": ")
+	if runes := []rune(text); len(runes) > 300 {
+		text = string(runes[:300])
+	}
+	if text == "" {
+		return ""
+	}
+	return " (" + text + ")"
 }

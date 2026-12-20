@@ -9,6 +9,7 @@ import (
 	"net/http/httptest"
 	"net/url"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -63,20 +64,26 @@ type fakeStripe struct {
 	server   *httptest.Server
 	mu       sync.Mutex
 	sessions map[string]url.Values
+	versions map[string]string
 	fail     bool
 }
 
 func newFakeStripe(t *testing.T) *fakeStripe {
-	f := &fakeStripe{sessions: map[string]url.Values{}}
+	f := &fakeStripe{sessions: map[string]url.Values{}, versions: map[string]string{}}
 	f.server = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.Header.Get("Authorization") != "Bearer sk_test" || r.URL.Path != "/v1/checkout/sessions" || f.fail {
-			http.Error(w, `{"error":{}}`, http.StatusBadRequest)
+			http.Error(w, `{"error":{"type":"api_error","message":"Something went wrong on Stripe's end."}}`, http.StatusBadRequest)
 			return
 		}
 		r.ParseForm()
+		if r.PostForm.Has("payment_method_types[0]") {
+			http.Error(w, `{"error":{"type":"invalid_request_error","param":"payment_method_types","message":"The `+"`payment_method_types`"+` parameter is no longer supported when creating a Checkout Session."}}`, http.StatusBadRequest)
+			return
+		}
 		f.mu.Lock()
 		id := "cs_test_" + r.PostForm.Get("client_reference_id")
 		f.sessions[id] = r.PostForm
+		f.versions[id] = r.Header.Get("Stripe-Version")
 		f.mu.Unlock()
 		json.NewEncoder(w).Encode(map[string]string{"id": id, "url": "https://checkout.example/" + id})
 	}))
@@ -287,10 +294,15 @@ func TestPromptPayCheckoutAddsCreditsOnceWhenPaid(t *testing.T) {
 	sessionID := strings.TrimPrefix(checkoutURL, "https://checkout.example/")
 	sent := e.stripe.sessions[sessionID]
 	ref := sent.Get("client_reference_id")
-	if sent.Get("payment_method_types[0]") != "promptpay" || sent.Get("line_items[0][price_data][unit_amount]") != "39900" ||
+	if sent.Get("allowed_payment_method_types[0]") != "promptpay" || e.stripe.versions[sessionID] != stripeAPIVersion ||
+		sent.Get("line_items[0][price_data][unit_amount]") != "39900" ||
 		sent.Get("line_items[0][price_data][currency]") != "thb" || sent.Get("locale") != "en" ||
 		sent.Get("success_url") != "https://example.com/account?payment=done" {
 		t.Fatalf("checkout params = %v", sent)
+	}
+	if expires, err := strconv.ParseInt(sent.Get("expires_at"), 10, 64); err != nil || time.Unix(expires, 0).Sub(e.now) != checkoutLifetime ||
+		checkoutLifetime < 30*time.Minute || storage.PendingPaymentWindow <= checkoutLifetime {
+		t.Fatalf("checkout should expire after %s, well inside the pending window: expires_at %q", checkoutLifetime, sent.Get("expires_at"))
 	}
 
 	if err := webhook(e, sessionEvent("checkout.session.completed", sessionID, ref, "unpaid", 39900)); err != nil {
@@ -328,8 +340,8 @@ func TestCheckoutRefusesWhenOffSoldOutOrFailing(t *testing.T) {
 		t.Fatalf("unknown package should fail, got %v", err)
 	}
 	e.stripe.fail = true
-	if _, err := e.svc.StartCheckout(ctx, member, 500, "x", "th"); err == nil {
-		t.Fatal("provider failure should be reported")
+	if _, err := e.svc.StartCheckout(ctx, member, 500, "x", "th"); err == nil || !strings.Contains(err.Error(), "answered 400 (Something went wrong on Stripe's end.)") {
+		t.Fatalf("provider failure should be reported with Stripe's reason, got %v", err)
 	}
 	e.stripe.fail = false
 	if payment, _, _ := e.store.LatestPayment(ctx, member.ID); payment.Status != storage.PaymentFailed {

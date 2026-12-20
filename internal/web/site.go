@@ -66,7 +66,7 @@ type Site struct {
 	mux      *http.ServeMux
 }
 
-var pageNames = []string{"home", "guide", "privacy", "notfound", "appmissing", "account"}
+var pageNames = []string{"home", "guide", "privacy", "terms", "notfound", "appmissing", "account"}
 
 const xlsxMIME = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
 
@@ -118,6 +118,7 @@ func NewSite(options Options) (*Site, error) {
 	mux.HandleFunc("GET /{$}", site.page("home", http.StatusOK))
 	mux.HandleFunc("GET /guide", site.page("guide", http.StatusOK))
 	mux.HandleFunc("GET /privacy", site.page("privacy", http.StatusOK))
+	mux.HandleFunc("GET /terms", site.page("terms", http.StatusOK))
 	mux.HandleFunc("GET /ads.txt", site.serveAdsTxt)
 	mux.Handle("POST /consent", http.NewCrossOriginProtection().Handler(http.HandlerFunc(site.saveConsent)))
 	mux.Handle("GET /static/", cacheFor(time.Hour, http.StripPrefix("/static/", http.FileServerFS(staticRoot))))
@@ -186,6 +187,7 @@ type pageData struct {
 	CreditsOnly    bool
 	PaidOnly       bool
 	RecheckDays    int
+	ExpiryMonths   int
 	SignedIn       bool
 	Member         *headerMember
 	Support        *supportView
@@ -333,6 +335,7 @@ func (s *Site) decorate(r *http.Request, name string, data *pageData) {
 		}
 	}
 	settings := s.siteSettings(ctx)
+	data.ExpiryMonths = settings.CreditExpiryMonths
 	if settings.SupportPhone != "" || settings.SupportHours != "" {
 		data.Support = &supportView{
 			Phone:   settings.SupportPhone,

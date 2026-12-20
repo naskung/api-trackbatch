@@ -147,8 +147,11 @@
     });
   }
 
-  document.querySelectorAll("[data-custom-input]").forEach(function (input) {
-    var output = input.form && input.form.querySelector("[data-custom-price]");
+  var groupDigits = function (n) {
+    return String(n).replace(/\B(?=(\d{3})+(?!\d))/g, ",");
+  };
+
+  var customQuote = function (input) {
     var tiers = (input.dataset.tiers || "")
       .split(",")
       .map(function (part) {
@@ -158,36 +161,101 @@
       .filter(function (tier) {
         return tier.credits > 0 && tier.price > 0;
       });
-    if (!output || !tiers.length) {
+    var n = Number(input.value);
+    if (!tiers.length || !Number.isInteger(n) || n < Number(input.min) || n > Number(input.max)) {
+      return null;
+    }
+    var tier = tiers[0];
+    tiers.forEach(function (t) {
+      if (t.credits <= n) {
+        tier = t;
+      }
+    });
+    var price = Math.floor((n * tier.price + tier.credits - 1) / tier.credits);
+    tiers.forEach(function (t) {
+      if (t.credits >= n && t.price < price) {
+        price = t.price;
+      }
+    });
+    return { credits: groupDigits(n), price: groupDigits(price), per: (price / n).toFixed(2) };
+  };
+
+  document.querySelectorAll("[data-custom-input]").forEach(function (input) {
+    var output = input.form && input.form.querySelector("[data-custom-price]");
+    if (!output || !input.dataset.tiers) {
       return;
     }
-    var group = function (n) {
-      return String(n).replace(/\B(?=(\d{3})+(?!\d))/g, ",");
-    };
-    var update = function () {
-      var n = Number(input.value);
-      if (!Number.isInteger(n) || n < Number(input.min) || n > Number(input.max)) {
-        output.textContent = output.dataset.range;
-        return;
-      }
-      var tier = tiers[0];
-      tiers.forEach(function (t) {
-        if (t.credits <= n) {
-          tier = t;
-        }
-      });
-      var price = Math.floor((n * tier.price + tier.credits - 1) / tier.credits);
-      tiers.forEach(function (t) {
-        if (t.credits >= n && t.price < price) {
-          price = t.price;
-        }
-      });
-      output.textContent = output.dataset.template
-        .replace("{price}", group(price))
-        .replace("{per}", (price / n).toFixed(2));
-    };
-    input.addEventListener("input", update);
+    input.addEventListener("input", function () {
+      var quote = customQuote(input);
+      output.textContent = quote
+        ? output.dataset.template.replace("{price}", quote.price).replace("{per}", quote.per)
+        : output.dataset.range;
+    });
   });
+
+  var buyDialog = document.querySelector("[data-buy-dialog]");
+  if (buyDialog && typeof buyDialog.showModal === "function") {
+    var buyForm = null;
+    var goButton = buyDialog.querySelector("[data-buy-go]");
+    var goLabel = buyDialog.querySelector("[data-buy-go-label]");
+    var goIdle = goLabel.textContent;
+    var cancelButtons = buyDialog.querySelectorAll("[data-buy-cancel]");
+    var setBusy = function (busy) {
+      goButton.disabled = busy;
+      goLabel.textContent = busy ? goButton.dataset.busy : goIdle;
+      cancelButtons.forEach(function (button) {
+        button.disabled = busy;
+      });
+    };
+    var put = function (name, value) {
+      buyDialog.querySelector("[data-buy-" + name + "]").textContent = buyDialog.dataset[name].replace("{n}", value);
+    };
+    document.querySelectorAll("form[data-buy-confirm]").forEach(function (form) {
+      form.addEventListener("submit", function (event) {
+        var custom = form.querySelector("[data-custom-input]");
+        var quote = custom ? customQuote(custom) : { credits: form.dataset.credits, price: form.dataset.price, per: form.dataset.per };
+        if (!quote) {
+          return;
+        }
+        event.preventDefault();
+        buyForm = form;
+        put("credits", quote.credits);
+        put("price", quote.price);
+        put("per", quote.per);
+        setBusy(false);
+        buyDialog.showModal();
+      });
+    });
+    goButton.addEventListener("click", function () {
+      if (buyForm) {
+        setBusy(true);
+        buyForm.submit();
+      }
+    });
+    cancelButtons.forEach(function (button) {
+      button.addEventListener("click", function () {
+        buyDialog.close();
+      });
+    });
+    buyDialog.addEventListener("click", function (event) {
+      if (event.target === buyDialog && !goButton.disabled) {
+        buyDialog.close();
+      }
+    });
+    buyDialog.addEventListener("cancel", function (event) {
+      if (goButton.disabled) {
+        event.preventDefault();
+      }
+    });
+    window.addEventListener("pageshow", function (event) {
+      if (event.persisted) {
+        setBusy(false);
+        if (buyDialog.open) {
+          buyDialog.close();
+        }
+      }
+    });
+  }
 
   if (navigator.clipboard) {
     document.querySelectorAll("[data-copy]").forEach(function (button) {

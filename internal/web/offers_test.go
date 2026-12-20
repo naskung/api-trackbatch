@@ -3,11 +3,13 @@ package web
 import (
 	"context"
 	"encoding/json"
+	"html/template"
 	"net/http"
 	"net/http/httptest"
 	"regexp"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/naskung/api-trackbatch/internal/members"
 	"github.com/naskung/api-trackbatch/internal/sitesettings"
@@ -247,5 +249,57 @@ func TestPaidOnlyTextsChargeEveryCarrier(t *testing.T) {
 	}
 	if !strings.Contains(string(raw), `"paidOnly":true`) || !strings.Contains(string(raw), `"freeRecheckDays":30`) {
 		t.Errorf("guests in the app should learn that every carrier costs credits: %s", raw)
+	}
+}
+
+func TestBuyConfirmationSummarisesThePackBeforePayment(t *testing.T) {
+	e := newMemberSite(t)
+	ctx := context.Background()
+	values, _ := e.settings.Get(ctx)
+	values.CreditExpiryMonths = 6
+	if err := e.settings.Save(ctx, values); err != nil {
+		t.Fatal(err)
+	}
+	session := e.signIn(t)
+	catalog, err := LoadCatalog()
+	if err != nil {
+		t.Fatal(err)
+	}
+	loc := time.FixedZone("ICT", 7*3600)
+	for _, lang := range SupportedLanguages {
+		page := e.do(http.MethodGet, "/account", "", session, &http.Cookie{Name: LanguageCookie, Value: lang}).Body.String()
+		text := func(key string, args ...any) string {
+			return template.HTMLEscapeString(catalog.Translate(lang, key, args...))
+		}
+		expires := FormatDate(lang, time.Now().In(loc).AddDate(0, 6, 0))
+		for _, want := range []string{
+			`<dialog class="buy-dialog" data-buy-dialog`,
+			`data-credits="` + text("account.credits", "n", "{n}") + `"`,
+			`data-price="` + text("price.baht", "n", "{n}") + `"`,
+			`data-per="` + text("account.per_number", "n", "{n}") + `"`,
+			text("account.confirm.title"), text("account.confirm.lead"), text("account.confirm.pack"), text("account.confirm.price"),
+			text("account.confirm.expiry"), `data-buy-expires>` + expires + `</dd>`, text("account.confirm.method_value"),
+			text("account.confirm.step_page"), text("account.confirm.step_scan"), text("account.confirm.step_done"),
+			text("account.terms_note") + " " + text("account.confirm.agree"), `href="/terms#refund" target="_blank" rel="noopener"`,
+			text("account.confirm.cancel"), `aria-label="` + text("account.confirm.close") + `"`,
+			`data-busy="` + text("account.confirm.busy") + `"`, text("account.confirm.go"),
+			`action="/account/buy" data-buy-confirm data-credits="500" data-price="399"`,
+		} {
+			if !strings.Contains(page, want) {
+				t.Errorf("%s account should confirm the purchase with %q", lang, want)
+			}
+		}
+		if n := strings.Count(page, "data-buy-confirm"); n != 3 {
+			t.Errorf("%s: both packs and the custom card should ask for confirmation, got %d forms", lang, n)
+		}
+	}
+
+	if guest := e.do(http.MethodGet, "/account", "").Body.String(); strings.Contains(guest, "data-buy-dialog") || strings.Contains(guest, "data-buy-confirm") {
+		t.Error("a visitor who is not signed in has nothing to confirm")
+	}
+	values.AutoTopUp = false
+	e.settings.Save(ctx, values)
+	if manual := e.do(http.MethodGet, "/account", "", session).Body.String(); strings.Contains(manual, "data-buy-dialog") || strings.Contains(manual, "data-buy-confirm") {
+		t.Error("without automatic top-up the transfer form needs no payment dialog")
 	}
 }

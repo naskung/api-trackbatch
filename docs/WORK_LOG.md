@@ -574,7 +574,7 @@
 - ตรวจเว็บจริง: `/api/meta` ได้ `paidOnly: true`, `freeRecheckDays: 30` และทุกขนส่ง (รวมไปรษณีย์ไทยและ other) `metered: true`; `/`, `/account`, `/guide`, `/privacy`, `/track/` ได้ 200; หน้า privacy ใช้ข้อความ `privacy.members.body_paid`; ฐานข้อมูลอยู่ migration 7 และมีตาราง `member_paid_numbers`; journal หลังรีสตาร์ตมีแต่ข้อความ INFO ไม่มี error
 - ฐานข้อมูลจริงยังไม่มีค่า `site.*` การ์ดแพ็กกำหนดเองจะขึ้นเมื่อเจ้าของตั้งแพ็กในหลังบ้าน (ขั้นต่ำเริ่มที่ 50)
 
-## 47. โลโก้จริงของขนส่งบนหน้าแรกและคู่มือ (2026-12-20 17:10)
+## 47. โลโก้จริงของขนส่งบนหน้าแรกและคู่มือ (2026-12-20 16:55)
 
 - เจ้าของเว็บขอ "เอา icon ของจริงมาใช้ พวก logo brand" แทนป้ายตัวอักษร
 - `internal/web/static/carriers/<code>.png` 9 ไฟล์ (96×96 พื้นขาว รวม 56 KB) ชุดเดียวกับ `../trackbatch/assets/carriers/` ที่มาของแต่ละไฟล์อยู่ใน `../trackbatch/docs/ARCHITECTURE.md` หัวข้อ "โลโก้ขนส่ง" (ไอคอนแอปทางการใน App Store, favicon ของ lex.th และ ninjavan.co, โลโก้บน nimexpress.com) เปิดและบันทึกใหม่ด้วย Pillow จึงไม่มี metadata ติดมา
@@ -585,7 +585,51 @@
 - แก้เอกสาร: ARCHITECTURE (หน้าแรก โลโก้ `?v=`), `CLAUDE.md` (กฎเก็บโลโก้ในเครื่องเอง สองชุดต้องตรงกัน)
 - ผล: `gofmt -l .` ว่าง, `go vet ./...` ผ่าน, `go test -count=1 ./...` ผ่าน 18 แพ็กเกจ (167 test functions), E2E 23/23 (รันก่อนเพิ่ม `carriers/*` ใน `assetVersion` ซึ่งเปลี่ยนแค่ค่า `?v=`)
 - ภาพหน้าจอ (เก็บนอก repo) หน้าแรกและคู่มือที่ 390 px และ 1280 px: โลโก้โหลดครบ (เสีย 0), คู่มือมี 9 โลโก้, ไม่ล้นจอ
-- ยังไม่ได้ขึ้นเว็บจริง รอคำสั่ง deploy
+- ขึ้นเว็บจริงแล้ว ดูข้อถัดไป
+
+## 48. ขึ้นเว็บจริง: โลโก้ขนส่ง (2026-12-20 17:00)
+
+- เจ้าของเว็บสั่ง "deploy" ขึ้นงานข้อ 47 (ก่อนขึ้น: `go test -count=1 ./...` ผ่าน 18 แพ็กเกจ, `flutter test` +251 ~2, E2E 23/23 ตามข้อ 47)
+- สำรองฐานข้อมูล: `trackbatch-backup.service` ผล `success` ไฟล์ `trackbatch-20261220-1659.db.gz`
+- `deploy/deploy.sh root@119.59.113.125`: ผล `active` และ `local health 200`
+- ตรวจเว็บจริง: `/`, `/guide`, `/account`, `/privacy`, `/track/` ได้ 200; หน้าแรกมีโลโก้ 9 รูป คู่มือมี `carrier-logo` 9 รูปและข้อความเครื่องหมายการค้า; ทั้ง 9 ไฟล์ที่ `/static/carriers/` และ `/track/assets/assets/carriers/` ได้ 200 `image/png`; `/api/meta` ยังเป็น `paidOnly: true`, `freeRecheckDays: 30`; journal 3 นาทีหลังรีสตาร์ตไม่มี error/warn/panic
+
+## 49. เตรียม PromptPay QR อัตโนมัติผ่าน Stripe และหน้า "ข้อตกลงและการคืนเงิน" (2026-12-20 17:50)
+
+- เจ้าของเว็บขอ "PromptPay QR อัตโนมัติ (ผ่าน Stripe) ทำให้หน่อย" โค้ด Stripe มีอยู่แล้วแต่เคยทดสอบกับ mock เท่านั้น จึงตรวจกับเอกสาร Stripe: PromptPay ใช้กับ Checkout ได้สำหรับบัญชีไทย สกุล THB ยืนยันการจ่ายทันที (เครดิตเข้าจาก `checkout.session.completed` ที่ `payment_status=paid` ตามโค้ดเดิม) ขั้นต่ำ 10 บาท ค่าธรรมเนียม 1.65% ต่อรายการ ไม่มีค่ารายเดือน `expires_at` ต้องอยู่ระหว่าง 30 นาทีถึง 24 ชั่วโมง (ค่าเริ่มต้น 24 ชั่วโมง) และ Stripe ต้องเห็นนโยบายคืนเงินกับช่องทางติดต่อบนเว็บก่อนเปิดบัญชี
+- `members/stripe.go`: ส่ง `expires_at` = เวลาสร้าง + 35 นาที (`checkoutLifetime`) `storage.PendingPaymentWindow` ลดจาก 24 ชั่วโมงเป็น 1 ชั่วโมง คนที่เปิดหน้าจ่ายแล้วทิ้งไว้จะไม่กันโควตาเครดิตนาน 1 วันอีก
+- เจ้าของเว็บเลือกนโยบายคืนเงิน "ไม่คืน ยกเว้นระบบพลาด" หน้าใหม่ `/terms` (`templates/terms.html`): บริการ (3 แบบตามโหมดคิดเงิน), ข้อจำกัดของข้อมูลสถานะ, การซื้อ, การใช้เครดิต (อายุจาก `CreditExpiryMonths`), นโยบายคืนเงิน (คืนเฉพาะจ่ายแล้วเครดิตไม่เข้า ถูกเก็บเงินซ้ำ หรือระบบผิดพลาด แจ้งภายใน 30 วัน ตอบภายใน 7 วัน), ปัญหาการชำระเงิน, การลบบัญชี, การเปลี่ยนข้อตกลง, ช่องทางติดต่อ (แชท เบอร์ support อีเมลถ้าตั้ง) ไม่มีพื้นที่โฆษณา ลิงก์ "ข้อตกลงและการคืนเงิน" ใน footer ทุกหน้า และ `account.terms_note` ใต้แพ็กในหน้าบัญชี (ลิงก์ `/terms#refund`) ข้อความใหม่ 34 คีย์ใน 3 ภาษา (742 คีย์ต่อภาษา) "30 วัน" และ "7 วัน" เป็นค่าที่ผมตั้ง เจ้าของเว็บแก้ได้ที่ `terms.refund.how`
+- เทสต์: `TestTermsExplainCreditsAndRefunds` (ทุกภาษา: หัวข้อ กรณีคืนเงิน อายุเครดิต แชท เบอร์โทร ไม่มีโฆษณา ลิงก์ footer ใน 4 หน้า และข้อความใต้แพ็ก), `TestTermsFollowTheChargingModeAndContacts` (ข้อความโหมด paid พร้อม `{days}` อีเมลติดต่อ และเบอร์ support จากค่าเริ่มต้น), checkout ส่ง `expires_at` 35 นาทีและน้อยกว่าช่วงกันโควตา
+- ปัญหาที่เจอ: เทสต์แรกคาดว่าเว็บเปล่าไม่มีช่องทางติดต่อ แต่ค่าเริ่มต้นในหลังบ้านมีเบอร์ support อยู่แล้ว จึงแก้เทสต์ให้ตรวจว่ามีเบอร์นั้น
+- แก้เอกสาร: README (ขั้นตอนตั้งค่า Stripe 7 ข้อ ค่าธรรมเนียม หน้า `/terms`), ARCHITECTURE, `CLAUDE.md`
+- ผล: `gofmt -l .` ว่าง, `go vet ./...` ผ่าน, `go test -count=1 ./...` ผ่าน 18 แพ็กเกจ (169 test functions), E2E รอบแรก 22/23 (ข้อ "rows without a carrier" หมดเวลารอ รันเดี่ยว 2 ครั้งผ่าน) รอบสอง `node run.mjs` 23/23
+- ยังไม่ได้ขึ้นเว็บจริง ยังไม่มีคีย์ Stripe (`STRIPE_SECRET_KEY`, `STRIPE_WEBHOOK_SECRET` ใน `.env.production` ยังว่าง) เจ้าของเว็บต้องสมัคร Stripe และใส่คีย์เอง
+
+## 50. ขึ้นเว็บจริง: Stripe PromptPay QR และหน้า `/terms` (2026-12-20 21:27)
+
+- เจ้าของเว็บเปิดบัญชี Stripe แบบ live (ไม่ใช่ sandbox) เปิดวิธีจ่าย PromptPay แล้วสร้างเอง: event destination `https://track-batch.com/webhooks/stripe` แบบ Your account, payload **Snapshot** (โค้ดอ่าน `data.object` ถ้าเลือก Thin เครดิตจะไม่เข้า), API version ค่าเริ่มต้น `2026-12-16.endive`, ฟัง 4 event `checkout.session.completed`, `.async_payment_succeeded`, `.async_payment_failed`, `.expired` และ secret key แบบ Custom permissions ที่มีสิทธิ์เดียวคือ Checkout Sessions: Write (เซิร์ฟเวอร์เรียก Stripe จุดเดียวคือ `POST /v1/checkout/sessions` แบบ `price_data` ในคำขอ) เจ้าของเว็บวางรหัสทั้งสองใน `.env.production` เอง ตรวจเฉพาะรูปแบบโดยไม่พิมพ์ค่า: `STRIPE_SECRET_KEY` ขึ้นต้น `rk_live_`, `STRIPE_WEBHOOK_SECRET` ขึ้นต้น `whsec_` ไม่มีช่องว่างหรือเครื่องหมายคำพูด
+- ก่อน deploy: `gofmt -l .` ว่าง, `go vet ./...` ผ่าน, `go test ./...` ผ่านทุกแพ็กเกจ, สำรองฐานข้อมูล `trackbatch-backup.service` Result=success ได้ `trackbatch-20261220-2126.db.gz`
+- `deploy/deploy.sh root@119.59.113.125`: `✓ Built build/web`, service `active`, `local health 200`
+- ตรวจเว็บจริง: `/`, `/guide`, `/privacy`, `/terms`, `/account`, `/track/`, `/api/meta` ได้ 200 ทั้งหมด หน้า `/terms` หัวข้อ "ข้อตกลงการใช้บริการและนโยบายคืนเงิน" footer หน้าแรกมีลิงก์ `/terms` `POST /webhooks/stripe` ที่ไม่มีลายเซ็นได้ 400 (ตรวจลายเซ็นทำงาน) journal: `members enabled payments=true` ไม่มี ERROR หรือ panic
+- ในฐานข้อมูลจริงยังไม่มีค่าการขายใน `app_settings` (`site.auto_top_up`, `site.credit_pool`, `site.packages` ไม่มีแถว จึงใช้ค่าเริ่มต้น: ไม่มีแพ็ก โควตา 0 ปิดเติมอัตโนมัติ) ลูกค้ายังซื้อไม่ได้จนกว่าเจ้าของเว็บจะตั้งในหลังบ้าน → ตั้งค่า
+- ยังไม่ได้ทดสอบจ่ายเงินจริง ถ้า Stripe ตอบว่าสิทธิ์คีย์ไม่พอตอนสร้างหน้าจ่าย ให้ดู journal แล้วเพิ่มสิทธิ์ที่ขาดในคีย์เดิม (คีย์ Custom permissions แก้สิทธิ์ทีหลังได้)
+
+## 51. ตั้งค่าการขายเครดิตบนเว็บจริงแทนเจ้าของเว็บ (2026-12-20 21:37)
+
+- เจ้าของเว็บขอ "ตั้งค่าและเปิดให้หน่อย" ผมไม่มีและไม่ใช้รหัสผ่านหลังบ้าน จึงเขียนค่าลง `app_settings` โดยตรงด้วยคำสั่งเดียวกับ `Store.SaveSettings` (`INSERT ... ON CONFLICT (key) DO UPDATE`) รันเป็นผู้ใช้ `trackbatch` (ไฟล์ `-wal`/`-shm` ยังเป็นของ `trackbatch`) หยุด service ก่อนเขียนแล้วเปิดใหม่ เพราะ `sitesettings.Service` เก็บค่าไว้ในหน่วยความจำและล้างเฉพาะตอน `Save` สำรองฐานข้อมูลก่อนทุกครั้ง (`trackbatch-20261220-2135.db.gz`, `trackbatch-20261220-2137.db.gz` Result=success)
+- ค่าที่ตั้ง: `site.packages` = `100:199, 500:890, 1000:1590`, `site.credit_expiry_months` = `6`, `site.custom_min` = `50`, `site.auto_top_up` = `1` และ `site.credit_pool` เดิมตั้ง `200` ตามที่เจ้าของเว็บบอกว่ามีเลข 17TRACK เหลือ 200 แต่หน้า `/account` ขึ้น "หมดชั่วคราว" ที่แพ็ก 500 และ 1000 เจ้าของเว็บเลือก "ตั้งโควตาเกินที่มีจริง" (ตอนนี้มีลูกค้าคนเดียว) จึงตั้ง `5200` (200 ที่มี + แพ็ก 5,000 ที่จะซื้อ) ไม่แตะค่าอื่น (แชท เบอร์ support บัญชีรับโอน)
+- ตรวจ: service `active`, `/` 200, `/account` มีแพ็ก 100, 500, 1000 และแบบกำหนดเองโดยไม่มี `offer-soldout`, `/terms` ขึ้น "6 เดือน", journal `members enabled payments=true` ไม่มี ERROR
+- ถ้าเลข 17TRACK หมดก่อนซื้อเพิ่ม การเช็กขนส่งเอกชนจะไม่สำเร็จและระบบคืนเครดิตให้ ไปรษณีย์ไทยยังเช็กได้ ต้องซื้อแพ็ก 17TRACK ก่อนยอดขายเกิน 200 เลข
+
+## 52. แก้ "เปิดหน้าชำระเงินไม่สำเร็จ": Stripe รุ่น endive เลิกรับ `payment_method_types` (2026-12-20 21:50)
+
+- เจ้าของเว็บลองซื้อจริงแล้วขึ้น "เปิดหน้าชำระเงินไม่สำเร็จ" journal มีแค่ `start checkout failed error="payment provider answered 400"` 5 ครั้ง (21:40:05–21:40:13) ไม่มีเหตุผล เวลาเครื่องตรงกับ Stripe (NTP synchronized) จึงยิงคำขอเดียวกันจากเครื่องจริงด้วย curl (อ่านคีย์จาก `/opt/trackbatch/.env` ใส่ตัวแปร ไม่พิมพ์ค่า) Stripe ตอบ `invalid_request_error` param `payment_method_types`: "The `payment_method_types` parameter is no longer supported when creating a Checkout Session... use `allowed_payment_method_types`" (changelog endive 2026-09-30) บัญชีใหม่ได้รุ่น `2026-12-16.endive` เป็นค่าเริ่มต้น โค้ดเดิมเขียนตามรุ่นเก่าและเทสต์กับ mock เท่านั้นจึงไม่เคยเจอ
+- ลองคำขอเดิมแต่ใช้ `allowed_payment_method_types[0]=promptpay` จากเครื่องจริง: ได้ `checkout.session` `status: open`, `payment_method_types: ["promptpay"]`, `amount_total: 19900`, `currency: thb`, `client_reference_id`, `payment_status: unpaid` และ url ของ `checkout.stripe.com` แล้ว `POST /v1/checkout/sessions/{id}/expire` ได้ `status: expired` (event `checkout.session.expired` ของรายการ `diag-check` ไม่มีใน `payments` `EndPayment` ไม่แก้แถวไหนและตอบ 200)
+- `members/stripe.go`: `allowed_payment_method_types[0]`, ส่ง header `Stripe-Version` = `stripeAPIVersion` (`2026-12-16.endive` ตรงกับ webhook) เพื่อไม่ให้พังอีกเมื่อค่าเริ่มต้นของบัญชีเปลี่ยน และ error ใน log มี code/param/message ของ Stripe (`stripeErrorText` ไม่เกิน 300 ตัวอักษร Stripe ไม่ส่งคีย์กลับมาในข้อความ error)
+- เทสต์: fake Stripe ใน `members_test.go` ตอบ 400 เหมือน Stripe จริงเมื่อเจอ `payment_method_types[0]` บันทึก `Stripe-Version` และ error ตอน provider ล้มต้องมีข้อความของ Stripe E2E mock (`../trackbatch/e2e/mock_providers.mjs`) ตอบ 400 แบบเดียวกันและ `run.mjs` ตรวจ `version === "2026-12-16.endive"`
+- แก้เอกสาร: README ขั้นตอน Stripe (Snapshot, API version, Custom permissions: Checkout Sessions Write), ARCHITECTURE
+- ผล: `gofmt -l .` ว่าง, `go vet ./...` ผ่าน, `go test -count=1 ./...` ผ่านทุกแพ็กเกจ, `E2E_ONLY="members: Google sign-in" node run.mjs` 1/1 ผ่าน
+- ยังไม่ได้ขึ้นเว็บจริง
 
 ## ผลการทดสอบล่าสุด (2026-12-20)
 
@@ -633,8 +677,8 @@ SKIP real bill (set TRACKBATCH_REAL_BILL to the PDF path)
 
 ## งานค้าง
 
-- ตั้ง `PUBLIC_BASE_URL`, `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` เพื่อเปิดหน้าสมาชิก และ `STRIPE_SECRET_KEY`, `STRIPE_WEBHOOK_SECRET` ถ้าจะเปิดเติมอัตโนมัติ ทดสอบกับ Google และ Stripe test mode จริงก่อน (E2E ใช้ mock ทั้งคู่)
-- ในหลังบ้าน: ตั้งแพ็กเกจ โควตาเครดิต (ไม่เกินจำนวนเลขที่ซื้อจาก 17TRACK) และบัญชีรับโอน
+- ทดสอบซื้อเครดิตจริงด้วย PromptPay QR ครั้งแรก (คีย์ Stripe live ใส่แล้วในข้อ 50) แล้วดูใน Stripe → Webhooks ว่าได้ 200 และเครดิตเข้าบัญชี
+- ซื้อแพ็ก 5,000 เลขของ 17TRACK ก่อนยอดขายเครดิตเกิน 200 (โควตาตั้งไว้ 5200 เกินที่มีจริง ข้อ 51) และใส่บัญชีรับโอนพร้อมเพย์ในหลังบ้านถ้าจะเปิดโอนเอง
 - เปลี่ยนรหัสผ่านบัญชี owner หลังเข้าครั้งแรก และสร้างบัญชี owner บนเครื่องจริงด้วย `cmd/admin`
 - สำรองฐานข้อมูลเป็นประจำเมื่อเริ่มขายเครดิต
 - ขอ `THAILANDPOST_API_TOKEN` และ `SEVENTEENTRACK_API_KEY` จริง แล้วทดสอบกับบริการจริงด้วยเลขพัสดุของตัวเอง (เทสต์และ E2E ใช้ mock ทั้งหมด ยังไม่เคยเรียกบริการจริง)

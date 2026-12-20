@@ -100,6 +100,7 @@
         <a href="/track/">{{.T "nav.start"}}</a>
         <a href="/guide">{{.T "nav.guide"}}</a>
         <a href="/privacy">{{.T "nav.privacy"}}</a>
+        <a href="/terms"{{if eq .Page "terms"}} aria-current="page"{{end}}>{{.T "nav.terms"}}</a>
         <a href="/privacy#cookies">{{.T "footer.cookies"}}</a>
       </nav>
     </div>

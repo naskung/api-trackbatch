@@ -14,7 +14,7 @@ var (
 	ErrPoolExhausted = errors.New("not enough credits left to sell")
 )
 
-const PendingPaymentWindow = 24 * time.Hour
+const PendingPaymentWindow = time.Hour
 
 const (
 	PaymentPending = "pending"

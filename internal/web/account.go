@@ -28,6 +28,7 @@ type accountView struct {
 	AutoTopUp       bool
 	PromptPay       *promptPayView
 	ExpiryMonths    int
+	ConfirmExpires  string
 	Notice          string
 	NoticeTone      string
 	Checkable       string
@@ -247,6 +248,9 @@ func (s *Site) accountView(lang string, member storage.Member, signedIn bool, o 
 		}
 	}
 	now := s.options.Members.Now()
+	if view.AutoTopUp {
+		view.ConfirmExpires = FormatDate(lang, now.In(loc).AddDate(0, o.Settings.CreditExpiryMonths, 0))
+	}
 	view.Code = members.FormatCode(member.Code)
 	view.Credits = groupDigits(int64(o.Balance.Credits))
 	view.Checkable = groupDigits(int64(o.Balance.Credits))

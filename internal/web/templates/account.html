@@ -55,7 +55,7 @@
     {{- else if not $.Account.SignedIn}}
       <a class="button {{if .Best}}button-primary{{else}}button-ghost{{end}}" href="/account/login">{{$.T "account.offer_signin"}}</a>
     {{- else if $.Account.AutoTopUp}}
-      <form method="post" action="/account/buy">
+      <form method="post" action="/account/buy" data-buy-confirm data-credits="{{.CreditsText}}" data-price="{{.Price}}" data-per="{{.PerCredit}}">
         <input type="hidden" name="package" value="{{.Credits}}">
         <button class="button {{if .Best}}button-primary{{else}}button-ghost{{end}}" type="submit">{{template "acc-icon" "qr"}}{{$.T "account.pay_qr"}}</button>
       </form>
@@ -79,7 +79,7 @@
     <p class="offer-per">{{$.T "account.custom_range" "min" .MinText "max" .MaxText}}</p>
     <div class="offer-action"><a class="button button-ghost" href="/account/login">{{$.T "account.offer_signin"}}</a></div>
     {{- else if or $.Account.AutoTopUp $.Account.PromptPay}}
-    <form class="custom-form" {{if $.Account.AutoTopUp}}method="post" action="/account/buy"{{else}}method="get" action="/account#pay"{{end}}>
+    <form class="custom-form" {{if $.Account.AutoTopUp}}method="post" action="/account/buy" data-buy-confirm{{else}}method="get" action="/account#pay"{{end}}>
       <label class="custom-amount"><span>{{$.T "account.custom_label"}}</span><input type="number" name="package" min="{{.Min}}" max="{{.Max}}" step="1" inputmode="numeric" required{{if .Value}} value="{{.Value}}"{{end}} data-custom-input data-tiers="{{.Tiers}}"></label>
       <p class="offer-per" data-custom-price data-range="{{$.T "account.custom_range" "min" .MinText "max" .MaxText}}" data-template="{{$.T "account.custom_price" "price" "{price}" "per" "{per}"}}">{{if .Value}}{{$.T "account.custom_price" "price" .Price "per" .PerCredit}}{{else}}{{$.T "account.custom_range" "min" .MinText "max" .MaxText}}{{end}}</p>
       <div class="offer-action">
@@ -99,8 +99,37 @@
   <li>{{template "acc-icon" "check"}}{{$.T "account.perk_expiry" "n" .ExpiryMonths}}</li>
   <li>{{template "acc-icon" "check"}}{{$.Priced "account.perk_retry"}}</li>
 </ul>
+<p class="acc-note acc-terms">{{$.T "account.terms_note"}} <a href="/terms#refund">{{$.T "account.terms_link"}}</a></p>
 {{- if and .SignedIn .AutoTopUp}}
 <p class="acc-note">{{$.T "account.pay_qr_note"}}</p>
+<dialog class="buy-dialog" data-buy-dialog aria-labelledby="buy-title" aria-describedby="buy-lead" data-credits="{{$.T "account.credits" "n" "{n}"}}" data-price="{{$.T "price.baht" "n" "{n}"}}" data-per="{{$.T "account.per_number" "n" "{n}"}}">
+  <div class="buy-box">
+    <div class="buy-head">
+      <span class="buy-icon">{{template "acc-icon" "qr"}}</span>
+      <div class="buy-heading">
+        <h2 id="buy-title">{{$.T "account.confirm.title"}}</h2>
+        <p id="buy-lead">{{$.T "account.confirm.lead"}}</p>
+      </div>
+      <button class="buy-close" type="button" data-buy-cancel aria-label="{{$.T "account.confirm.close"}}">{{template "acc-icon" "rejected"}}</button>
+    </div>
+    <dl class="buy-summary">
+      <div><dt>{{$.T "account.confirm.pack"}}</dt><dd data-buy-credits></dd></div>
+      <div><dt>{{$.T "account.confirm.price"}}</dt><dd><strong class="buy-price" data-buy-price></strong><span class="buy-per" data-buy-per></span></dd></div>
+      <div><dt>{{$.T "account.confirm.expiry"}}</dt><dd data-buy-expires>{{.ConfirmExpires}}</dd></div>
+      <div><dt>{{$.T "account.confirm.method"}}</dt><dd>{{$.T "account.confirm.method_value"}}</dd></div>
+    </dl>
+    <ol class="buy-steps">
+      <li>{{$.T "account.confirm.step_page"}}</li>
+      <li>{{$.T "account.confirm.step_scan"}}</li>
+      <li>{{$.T "account.confirm.step_done"}}</li>
+    </ol>
+    <p class="buy-terms">{{$.T "account.terms_note"}} {{$.T "account.confirm.agree"}} <a href="/terms#refund" target="_blank" rel="noopener">{{$.T "account.terms_link"}}</a></p>
+    <div class="buy-actions">
+      <button class="button button-ghost" type="button" data-buy-cancel>{{$.T "account.confirm.cancel"}}</button>
+      <button class="button button-primary" type="button" data-buy-go data-busy="{{$.T "account.confirm.busy"}}">{{template "acc-icon" "qr"}}<span data-buy-go-label>{{$.T "account.confirm.go"}}</span></button>
+    </div>
+  </div>
+</dialog>
 {{- end}}
 {{- else}}
 <p class="acc-empty">{{$.T "account.no_packages"}}</p>
