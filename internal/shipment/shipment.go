@@ -30,6 +30,7 @@ const (
 	ErrUnsupportedCarrier  ErrorCode = "unsupported_carrier"
 	ErrNotConfigured       ErrorCode = "not_configured"
 	ErrQuotaExceeded       ErrorCode = "quota_exceeded"
+	ErrCreditsRequired     ErrorCode = "credits_required"
 	ErrProviderUnavailable ErrorCode = "provider_unavailable"
 	ErrProviderRejected    ErrorCode = "provider_rejected"
 	ErrProviderRateLimited ErrorCode = "provider_rate_limited"

@@ -293,6 +293,16 @@ func flashItems(numbers ...string) []Item {
 	return items
 }
 
+func countErrors(results []Result, code shipment.ErrorCode) int {
+	n := 0
+	for _, r := range results {
+		if r.Error == code {
+			n++
+		}
+	}
+	return n
+}
+
 func countOutcomes(results []Result) (ok, exceeded int) {
 	for _, r := range results {
 		switch {
@@ -477,8 +487,8 @@ func TestMembersWithCreditsUseThemInsteadOfTheFreeQuota(t *testing.T) {
 	if err != nil {
 		t.Fatalf("check: %v", err)
 	}
-	if ok, exceeded := countOutcomes(results); ok != 3 || exceeded != 1 {
-		t.Fatalf("ok=%d exceeded=%d, want 3 checked with credits and 1 refused", ok, exceeded)
+	if ok, _ := countOutcomes(results); ok != 3 || countErrors(results, shipment.ErrCreditsRequired) != 1 {
+		t.Fatalf("results = %+v, want 3 checked with credits and 1 refused for want of credits", results)
 	}
 	if left, _ := credits.Available(ctx, 7); left != 1 {
 		t.Fatalf("credits left = %d, want 1 (the uncharged number is given back)", left)
@@ -490,7 +500,7 @@ func TestMembersWithCreditsUseThemInsteadOfTheFreeQuota(t *testing.T) {
 	}
 
 	results, _ = svc.Check(ctx, Caller{ClientID: "b"}, flashItems("TH0000000005AA"))
-	if results[0].Error != shipment.ErrQuotaExceeded {
+	if results[0].Error != shipment.ErrCreditsRequired {
 		t.Fatalf("guests get no free private-carrier checks without a monthly budget, got %+v", results[0])
 	}
 }
@@ -568,7 +578,7 @@ func TestChargingEveryCarrierCostsACreditPerLookup(t *testing.T) {
 	}
 
 	results, _ := svc.Check(ctx, Caller{ClientID: "a"}, []Item{{Carrier: carrier.ThailandPost, Number: "EF000000001TH"}})
-	if results[0].Error != shipment.ErrQuotaExceeded || len(post.calls) != 0 {
+	if results[0].Error != shipment.ErrCreditsRequired || len(post.calls) != 0 {
 		t.Fatalf("guests must not check a charged carrier for free, got %+v", results[0])
 	}
 
@@ -664,7 +674,7 @@ func TestFreeRechecksChargeEachMemberOncePerNumber(t *testing.T) {
 	post2 := Item{Carrier: carrier.ThailandPost, Number: "EF000000002TH"}
 	post3 := Item{Carrier: carrier.ThailandPost, Number: "EF000000003TH"}
 	results, _ = svc.Check(ctx, alice, []Item{post1, post2, post3})
-	if results[0].Error != "" || results[1].Error != "" || results[2].Error != shipment.ErrQuotaExceeded || left(7) != 0 {
+	if results[0].Error != "" || results[1].Error != "" || results[2].Error != shipment.ErrCreditsRequired || left(7) != 0 {
 		t.Fatalf("paid number free, one new number for the last credit, the rest refused: %+v, credits %d", results, left(7))
 	}
 
@@ -695,7 +705,7 @@ func TestFreeRechecksChargeEachMemberOncePerNumber(t *testing.T) {
 
 	now = start.Add(window + time.Hour)
 	results, _ = svc.Check(ctx, alice, []Item{post1})
-	if results[0].Error != shipment.ErrQuotaExceeded {
+	if results[0].Error != shipment.ErrCreditsRequired {
 		t.Fatalf("after the window a number costs a credit again: %+v", results[0])
 	}
 }

@@ -393,6 +393,12 @@ func (s *Service) reserveMetered(ctx context.Context, caller Caller, now time.Ti
 			return g
 		}
 	}
+	if s.settings.MeteredMonthlyLimit <= 0 {
+		for _, p := range lookups {
+			s.finish(p, Result{Carrier: p.key.Carrier, Number: p.key.Number, Error: shipment.ErrCreditsRequired})
+		}
+		return grant{}
+	}
 
 	meteredOnly, err := s.meteredOnlyScopes(ctx, caller.ClientID, now)
 	if err != nil {
@@ -431,7 +437,7 @@ func (s *Service) reserveCredits(ctx context.Context, memberID int64, now time.T
 		return grant{}, false
 	}
 	for _, p := range due[granted:] {
-		s.finish(p, Result{Carrier: p.key.Carrier, Number: p.key.Number, Error: shipment.ErrQuotaExceeded})
+		s.finish(p, Result{Carrier: p.key.Carrier, Number: p.key.Number, Error: shipment.ErrCreditsRequired})
 	}
 	charged := due[:granted:granted]
 	return grant{
