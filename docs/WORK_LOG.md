@@ -565,6 +565,28 @@
 - ผล: `gofmt -l .` ว่าง, `go vet ./...` ผ่าน, `go test -count=1 ./...` ผ่านทุกแพ็กเกจ (167 test functions), E2E 23/23
 - ยังไม่ได้ขึ้นเว็บจริง ฐานข้อมูลจริงยังไม่มีค่า `site.*` จึงใช้ค่าเริ่มต้น 50 ทันทีหลัง deploy การ์ดจะขึ้นเมื่อเจ้าของตั้งแพ็กในหลังบ้านแล้ว
 
+## 46. ขึ้นเว็บจริง: ทุกขนส่งใช้เครดิต, เช็กซ้ำฟรี 30 วัน, แพ็กกำหนดเอง (2026-12-20 16:42)
+
+- เจ้าของเว็บสั่ง "deploy" ขึ้นงานข้อ 43–45 (โค้ดใน repo ไม่มีส่วนที่ยังไม่ commit)
+- ก่อนขึ้น: `gofmt -l .` ว่าง, `go vet ./...` ผ่าน, `go test ./...` ผ่านทุกแพ็กเกจ, `flutter analyze` ไม่มีปัญหา, `flutter test` +248 ~2
+- สำรองฐานข้อมูล: `trackbatch-backup.service` ผล `success` ไฟล์ `trackbatch-20261220-1641.db.gz`
+- `deploy/deploy.sh root@119.59.113.125`: build เว็บแอปและเซิร์ฟเวอร์ ส่ง `.env.production` (มี `CHARGE_ALL_CARRIERS=true`, `FREE_RECHECK_DAYS=30`, `RECHECK_HASH_KEY`) ผล `active` และ `local health 200`
+- ตรวจเว็บจริง: `/api/meta` ได้ `paidOnly: true`, `freeRecheckDays: 30` และทุกขนส่ง (รวมไปรษณีย์ไทยและ other) `metered: true`; `/`, `/account`, `/guide`, `/privacy`, `/track/` ได้ 200; หน้า privacy ใช้ข้อความ `privacy.members.body_paid`; ฐานข้อมูลอยู่ migration 7 และมีตาราง `member_paid_numbers`; journal หลังรีสตาร์ตมีแต่ข้อความ INFO ไม่มี error
+- ฐานข้อมูลจริงยังไม่มีค่า `site.*` การ์ดแพ็กกำหนดเองจะขึ้นเมื่อเจ้าของตั้งแพ็กในหลังบ้าน (ขั้นต่ำเริ่มที่ 50)
+
+## 47. โลโก้จริงของขนส่งบนหน้าแรกและคู่มือ (2026-12-20 17:10)
+
+- เจ้าของเว็บขอ "เอา icon ของจริงมาใช้ พวก logo brand" แทนป้ายตัวอักษร
+- `internal/web/static/carriers/<code>.png` 9 ไฟล์ (96×96 พื้นขาว รวม 56 KB) ชุดเดียวกับ `../trackbatch/assets/carriers/` ที่มาของแต่ละไฟล์อยู่ใน `../trackbatch/docs/ARCHITECTURE.md` หัวข้อ "โลโก้ขนส่ง" (ไอคอนแอปทางการใน App Store, favicon ของ lex.th และ ninjavan.co, โลโก้บน nimexpress.com) เปิดและบันทึกใหม่ด้วย Pillow จึงไม่มี metadata ติดมา
+- `home.html`: ป้ายขนส่งเป็น `chip chip-carrier` มีโลโก้ 22 px (`alt=""` เพราะชื่ออยู่ข้างกัน, `loading="lazy"`) `guide.html`: การ์ดขนส่งมี `carrier-card-title` โลโก้ 40 px ข้างชื่อ (`other` ไม่มี) และข้อความใหม่ `guide.carriers.logo_note` ใต้รายการว่าโลโก้เป็นเครื่องหมายการค้าของขนส่ง ใช้บอกว่าเป็นขนส่งไหนเท่านั้น เว็บไม่ได้เป็นของหรือเป็นพาร์ตเนอร์กับขนส่ง (3 ภาษา ตอนนี้ 708 คีย์ต่อภาษา)
+- `site.css`: `.chip-carrier`, `.carrier-card-title`, `.carrier-logo` (มุมโค้ง พื้นขาว เส้นขอบบาง)
+- `assetVersion` นับไฟล์ `carriers/*` ด้วย เปลี่ยนโลโก้แล้ว `?v=` เปลี่ยนตาม ไม่ค้างแคช 1 ชั่วโมง
+- เทสต์: `TestHomeListsEveryCarrier` ตรวจโลโก้และชื่อของทุกขนส่งทุกภาษา, `TestGuideListsEveryCarrier` ตรวจโลโก้ทุกขนส่ง (ไม่มีของ `other`), ไฟล์ส่งเป็น `image/png` ขึ้นต้นด้วย PNG signature และข้อความเครื่องหมายการค้า, เทสต์ `assetVersion` ตรวจว่าเปลี่ยนโลโก้แล้วเวอร์ชันเปลี่ยน
+- แก้เอกสาร: ARCHITECTURE (หน้าแรก โลโก้ `?v=`), `CLAUDE.md` (กฎเก็บโลโก้ในเครื่องเอง สองชุดต้องตรงกัน)
+- ผล: `gofmt -l .` ว่าง, `go vet ./...` ผ่าน, `go test -count=1 ./...` ผ่าน 18 แพ็กเกจ (167 test functions), E2E 23/23 (รันก่อนเพิ่ม `carriers/*` ใน `assetVersion` ซึ่งเปลี่ยนแค่ค่า `?v=`)
+- ภาพหน้าจอ (เก็บนอก repo) หน้าแรกและคู่มือที่ 390 px และ 1280 px: โลโก้โหลดครบ (เสีย 0), คู่มือมี 9 โลโก้, ไม่ล้นจอ
+- ยังไม่ได้ขึ้นเว็บจริง รอคำสั่ง deploy
+
 ## ผลการทดสอบล่าสุด (2026-12-20)
 
 ```text

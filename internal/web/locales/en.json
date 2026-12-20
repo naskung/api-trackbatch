@@ -159,6 +159,7 @@
   "guide.carriers.service_note_credits": "Thailand Post is checked for free through Thailand Post's own system with “Check all statuses”. For private carriers, use “Open carrier website” to see the status on the carrier's site (it opens with the number filled in), or “Check here” for one item or all of them. In-site checks go through 17TRACK, which charges per number, so they use member credits: 1 credit per number.",
   "guide.carriers.service_note_paid": "Every carrier, Thailand Post included, is checked on this site with member credits: 1 credit per number, and re-checking the same number is free for {days} days. Use “Check here” for one item or all of them, or “Open carrier website” to see the status on the carrier’s site for free (it opens with the number filled in).",
   "guide.carriers.link_note": "The “Open carrier website” button in the details opens the carrier's official website with the tracking number already filled in, so nothing needs to be typed. Most sites show the result right away; on KEX click “Track” once more, and some sites may ask you to prove you are not a robot first (such as J&T).",
+  "guide.carriers.logo_note": "Logos are trademarks of their carriers and are shown only to tell the carriers apart. This site is not owned by or affiliated with these carriers.",
   "carrier.thailandpost": "Thailand Post",
   "carrier.flash": "Flash Express",
   "carrier.kex": "KEX Express (Kerry)",

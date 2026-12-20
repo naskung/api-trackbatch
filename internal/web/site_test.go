@@ -245,7 +245,23 @@ func TestGuideListsEveryCarrier(t *testing.T) {
 			t.Errorf("guide example for %s needs a confirmed number shape", code)
 		}
 	}
-	for _, want := range []string{"KEX Express (Kerry)", "Shopee Express (SPX)", "ให้ระบบหาขนส่ง", `href="#carriers"`} {
+	for _, c := range carrier.All() {
+		logo := `src="/static/carriers/` + string(c.Code) + `.png?v=`
+		if c.Code == carrier.Other {
+			if strings.Contains(body, logo) {
+				t.Error("guide should not show a logo for the other carrier")
+			}
+			continue
+		}
+		if !strings.Contains(body, logo) {
+			t.Errorf("guide has no logo for %s", c.Code)
+		}
+		rec := get(site, "/static/carriers/"+string(c.Code)+".png")
+		if rec.Code != http.StatusOK || rec.Header().Get("Content-Type") != "image/png" || !strings.HasPrefix(rec.Body.String(), "\x89PNG\r\n\x1a\n") {
+			t.Errorf("logo for %s: status %d type %q", c.Code, rec.Code, rec.Header().Get("Content-Type"))
+		}
+	}
+	for _, want := range []string{"KEX Express (Kerry)", "Shopee Express (SPX)", "ให้ระบบหาขนส่ง", `href="#carriers"`, "เครื่องหมายการค้า"} {
 		if !strings.Contains(body, want) {
 			t.Errorf("guide should mention %q", want)
 		}
@@ -269,8 +285,9 @@ func TestHomeListsEveryCarrier(t *testing.T) {
 				continue
 			}
 			name := catalog[lang]["carrier."+string(c.Code)]
-			if !strings.Contains(body, chip+`>`+template.HTMLEscapeString(name)+`<`) {
-				t.Errorf("%s home is missing carrier %s (%q)", lang, c.Code, name)
+			logo := `<img src="/static/carriers/` + string(c.Code) + `.png?v=`
+			if !strings.Contains(body, chip+`>`+logo) || !strings.Contains(body, `decoding="async">`+template.HTMLEscapeString(name)+`</span>`) {
+				t.Errorf("%s home is missing carrier %s (%q) with its logo", lang, c.Code, name)
 			}
 		}
 		if !strings.Contains(body, `href="/guide#carriers"`) {
@@ -437,8 +454,9 @@ func TestStaticAssetsCarryContentVersion(t *testing.T) {
 	}
 	changedImage, _ := assetVersion(fstest.MapFS{"site.css": {Data: []byte("a{}")}, "logo.svg": {Data: []byte("<svg></svg>")}})
 	changedStyle, _ := assetVersion(fstest.MapFS{"site.css": {Data: []byte("b{}")}, "logo.svg": {Data: []byte("<svg/>")}})
-	if before != changedImage || before == changedStyle {
-		t.Errorf("version should follow css and js only: %s %s %s", before, changedImage, changedStyle)
+	changedLogo, _ := assetVersion(fstest.MapFS{"site.css": {Data: []byte("a{}")}, "logo.svg": {Data: []byte("<svg/>")}, "carriers/flash.png": {Data: []byte("png")}})
+	if before != changedImage || before == changedStyle || before == changedLogo {
+		t.Errorf("version should follow css, js and carrier logos only: %s %s %s %s", before, changedImage, changedStyle, changedLogo)
 	}
 }
 

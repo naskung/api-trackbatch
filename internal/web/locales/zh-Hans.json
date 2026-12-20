@@ -159,6 +159,7 @@
   "guide.carriers.service_note_credits": "泰国邮政通过泰国邮政自己的系统免费查询，点击“查询全部状态”即可。民营快递可点击“打开快递官网”在官网查看（已自动填好单号），也可以对单个或全部项目点击“在本站查询”。本站查询通过按单号收费的 17TRACK 完成，因此使用会员点数，每个单号 1 点。",
   "guide.carriers.service_note_paid": "所有快递（包括泰国邮政）在本站查询都使用会员点数，每个单号 1 点，同一单号 {days} 天内重复查询免费。可对单个或全部项目点击“在本站查询”，或点击“打开快递官网”免费在官网查看（已自动填好单号）。",
   "guide.carriers.link_note": "详情中的“打开快递官网”按钮会打开快递公司官网并自动填好单号，无需手动输入。多数网站会直接显示结果；KEX 需要再点一次“追踪”，部分网站可能会先要求完成人机验证（例如 J&T）。",
+  "guide.carriers.logo_note": "各快递标志是其所属公司的商标，仅用于区分快递公司。本网站不属于这些快递公司，也与其没有合作关系。",
   "carrier.thailandpost": "泰国邮政",
   "carrier.flash": "Flash Express",
   "carrier.kex": "KEX Express（Kerry）",

@@ -75,7 +75,7 @@
       <p>{{.T "home.carriers.body"}}</p>
       <div class="carrier-chips">
         {{- range .Carriers}}{{if ne .Code "other"}}
-        <span class="chip" data-carrier="{{.Code}}">{{$.T (printf "carrier.%s" .Code)}}</span>
+        <span class="chip chip-carrier" data-carrier="{{.Code}}"><img src="/static/carriers/{{.Code}}.png?v={{$.Assets}}" alt="" width="22" height="22" loading="lazy" decoding="async">{{$.T (printf "carrier.%s" .Code)}}</span>
         {{- end}}{{end}}
         <a class="chip chip-link" href="/guide#carriers">{{.T "home.carriers.more"}}</a>
       </div>

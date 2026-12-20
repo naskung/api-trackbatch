@@ -41,7 +41,10 @@
       {{- range .Carriers}}
       <li class="carrier-card{{if eq .Code "other"}} carrier-card-other{{end}}" data-carrier="{{.Code}}">
         <div class="carrier-card-head">
-          <h3>{{$.T (printf "carrier.%s" .Code)}}</h3>
+          <div class="carrier-card-title">
+            {{- if ne .Code "other"}}<img class="carrier-logo" src="/static/carriers/{{.Code}}.png?v={{$.Assets}}" alt="" width="40" height="40" loading="lazy" decoding="async">{{end}}
+            <h3>{{$.T (printf "carrier.%s" .Code)}}</h3>
+          </div>
           {{- if .Direct}}
           <span class="link-badge link-direct">{{$.T "guide.carriers.link_direct"}}</span>
           {{- else if .Search}}
@@ -67,6 +70,7 @@
     <p class="hint">{{.T "guide.carriers.shape_note"}}</p>
     <p class="hint">{{.Priced "guide.carriers.service_note"}}</p>
     <p class="hint">{{.T "guide.carriers.link_note"}}</p>
+    <p class="hint">{{.T "guide.carriers.logo_note"}}</p>
   </div>
 </section>
 
