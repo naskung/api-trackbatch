@@ -250,6 +250,7 @@ func TestBatchesRespectProviderLimit(t *testing.T) {
 type meteredProvider struct {
 	*fakeProvider
 	uncharged map[string]bool
+	failed    map[string]shipment.ErrorCode
 }
 
 func (m *meteredProvider) Metered() bool { return true }
@@ -257,6 +258,9 @@ func (m *meteredProvider) Metered() bool { return true }
 func (m *meteredProvider) Track(ctx context.Context, code carrier.Code, numbers []string) (map[string]shipment.Outcome, error) {
 	out, err := m.fakeProvider.Track(ctx, code, numbers)
 	for number, outcome := range out {
+		if code, ok := m.failed[number]; ok {
+			outcome = shipment.Failed(code)
+		}
 		outcome.Uncharged = m.uncharged[number]
 		out[number] = outcome
 	}
@@ -614,6 +618,66 @@ func TestChargingEveryCarrierCostsACreditPerLookup(t *testing.T) {
 	}
 	if left, _ := credits.Available(ctx, 7); left != 6 {
 		t.Fatalf("credits left = %d, want 6: a failed lookup gives its credit back", left)
+	}
+}
+
+func TestNumbersTheProviderRejectsGiveTheCreditBack(t *testing.T) {
+	ctx := context.Background()
+	for _, everyLookup := range []bool{false, true} {
+		flash := &meteredProvider{
+			fakeProvider: &fakeProvider{},
+			uncharged:    map[string]bool{"TH0000000002AA": true, "TH0000000003AA": true},
+			failed: map[string]shipment.ErrorCode{
+				"TH0000000002AA": shipment.ErrQuotaExceeded,
+				"TH0000000003AA": shipment.ErrProviderRejected,
+				"TH0000000004AA": shipment.ErrProviderPending,
+			},
+		}
+		store, err := storage.Open(ctx, filepath.Join(t.TempDir(), "rejected.db"))
+		if err != nil {
+			t.Fatalf("open store: %v", err)
+		}
+		t.Cleanup(func() { store.Close() })
+		router := provider.NewRouter()
+		router.Assign(carrier.Flash, provider.Charged(flash))
+		svc := NewService(store, router, Settings{
+			DailyLookupLimit:  100,
+			CacheTTL:          time.Hour,
+			CacheTTLDelivered: time.Hour,
+			CacheTTLNotFound:  time.Hour,
+			ChargeEveryLookup: everyLookup,
+			FreeRecheck:       30 * 24 * time.Hour,
+			RecheckKey:        []byte("test-key-test-key-test-key-test-key"),
+			QuotaLocation:     bangkokTest,
+		}, nil)
+		now := time.Date(2026, 12, 8, 10, 0, 0, 0, bangkokTest)
+		svc.SetClock(func() time.Time { return now })
+		store.SetClock(func() time.Time { return now })
+		credits := &fakeCredits{balance: map[int64]int{7: 10}}
+		svc.UseCredits(credits)
+		member := Caller{ClientID: "a", MemberID: 7}
+
+		results, _ := svc.Check(ctx, member, flashItems("TH0000000001AA", "TH0000000002AA", "TH0000000003AA", "TH0000000004AA"))
+		if results[0].Report == nil || results[1].Error != shipment.ErrQuotaExceeded || results[2].Error != shipment.ErrProviderRejected || results[3].Error != shipment.ErrProviderPending {
+			t.Fatalf("every lookup %v: results = %+v", everyLookup, results)
+		}
+		if left, _ := credits.Available(ctx, 7); left != 9 {
+			t.Fatalf("every lookup %v: credits left = %d, want 9: only the number with a result costs a credit", everyLookup, left)
+		}
+
+		flash.failed = nil
+		now = now.Add(2 * time.Hour)
+		results, _ = svc.Check(ctx, member, flashItems("TH0000000002AA", "TH0000000004AA"))
+		if ok, _ := countOutcomes(results); ok != 2 {
+			t.Fatalf("every lookup %v: retry results = %+v", everyLookup, results)
+		}
+		want := 7
+		if !everyLookup {
+			want = 8
+		}
+		if left, _ := credits.Available(ctx, 7); left != want {
+			t.Fatalf("every lookup %v: credits left = %d, want %d: a refunded number is not remembered as paid", everyLookup, left, want)
+		}
 	}
 }
 

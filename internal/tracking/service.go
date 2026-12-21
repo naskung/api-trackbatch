@@ -446,7 +446,7 @@ func (s *Service) reserveCredits(ctx context.Context, memberID int64, now time.T
 			refund := 0
 			var paid []string
 			for _, p := range charged {
-				if p.unused || (p.uncharged && !s.settings.ChargeEveryLookup) {
+				if p.unused || p.result.Report == nil || (p.uncharged && !s.settings.ChargeEveryLookup) {
 					refund++
 				} else if hashes != nil {
 					paid = append(paid, hashes[p])
