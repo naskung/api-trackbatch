@@ -32,8 +32,9 @@ type checkResponse struct {
 }
 
 type accountBody struct {
-	SignedIn bool `json:"signedIn"`
-	Credits  int  `json:"credits"`
+	SignedIn     bool `json:"signedIn"`
+	Credits      int  `json:"credits"`
+	FreeRechecks int  `json:"freeRechecks"`
 }
 
 type resultBody struct {
@@ -156,7 +157,7 @@ func (s *Server) accountBody(quota tracking.QuotaInfo) *accountBody {
 	if s.options.Accounts == nil {
 		return nil
 	}
-	return &accountBody{SignedIn: quota.SignedIn, Credits: quota.Credits}
+	return &accountBody{SignedIn: quota.SignedIn, Credits: quota.Credits, FreeRechecks: quota.FreeRechecks}
 }
 
 func toResultBody(result tracking.Result) resultBody {

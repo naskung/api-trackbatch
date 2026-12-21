@@ -664,6 +664,13 @@ func TestNumbersTheProviderRejectsGiveTheCreditBack(t *testing.T) {
 		if left, _ := credits.Available(ctx, 7); left != 9 {
 			t.Fatalf("every lookup %v: credits left = %d, want 9: only the number with a result costs a credit", everyLookup, left)
 		}
+		rechecks := 0
+		if everyLookup {
+			rechecks = 1
+		}
+		if quota, _ := svc.Quota(ctx, member); quota.FreeRechecks != rechecks {
+			t.Fatalf("every lookup %v: free re-checks = %d, want %d: refunded numbers are not counted", everyLookup, quota.FreeRechecks, rechecks)
+		}
 
 		flash.failed = nil
 		now = now.Add(2 * time.Hour)
@@ -721,10 +728,23 @@ func TestFreeRechecksChargeEachMemberOncePerNumber(t *testing.T) {
 	flash1 := Item{Carrier: carrier.Flash, Number: "TH0000000001AA"}
 	alice := Caller{ClientID: "a", MemberID: 7}
 	bob := Caller{ClientID: "b", MemberID: 8}
+	rechecks := func(caller Caller) int {
+		quota, err := svc.Quota(ctx, caller)
+		if err != nil {
+			t.Fatalf("quota: %v", err)
+		}
+		return quota.FreeRechecks
+	}
+	if rechecks(alice) != 0 {
+		t.Fatalf("a member who never checked has %d free re-checks, want 0", rechecks(alice))
+	}
 
 	results, _ := svc.Check(ctx, alice, []Item{post1, flash1})
 	if ok, _ := countOutcomes(results); ok != 2 || left(7) != 1 {
 		t.Fatalf("first check costs a credit each, results %+v, credits %d", results, left(7))
+	}
+	if rechecks(alice) != 2 || rechecks(bob) != 0 {
+		t.Fatalf("free re-checks alice %d bob %d, want 2 and 0", rechecks(alice), rechecks(bob))
 	}
 
 	now = now.Add(2 * time.Hour)
@@ -768,6 +788,9 @@ func TestFreeRechecksChargeEachMemberOncePerNumber(t *testing.T) {
 	}
 
 	now = start.Add(window + time.Hour)
+	if rechecks(alice) != 2 {
+		t.Fatalf("free re-checks after the first window = %d, want 2 (the numbers paid for later)", rechecks(alice))
+	}
 	results, _ = svc.Check(ctx, alice, []Item{post1})
 	if results[0].Error != shipment.ErrCreditsRequired {
 		t.Fatalf("after the window a number costs a credit again: %+v", results[0])

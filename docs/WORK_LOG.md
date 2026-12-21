@@ -705,6 +705,16 @@
 - ยังไม่ได้ commit ทั้งสอง repo (เจ้าของเว็บสั่ง deploy อย่างเดียว)
 - ยังต้องทำ (เจ้าของเว็บ): แก้โควตาเครดิตเป็นจำนวนที่ซื้อจาก 17TRACK จริง, ใส่ข้อมูลผู้ขายบนใบเสร็จในหน้าตั้งค่า, แล้วลองซื้อจริงหนึ่งครั้งเพื่อดูว่าเครดิตเข้าและใบเสร็จ RC-000001 เปิดและพิมพ์ได้
 
+## 60. `account.freeRechecks`: จำนวนเลขที่สมาชิกเช็กซ้ำฟรีได้ (2026-12-21)
+
+- เจ้าของเว็บเห็นปุ่ม "เช็กเลย 27 เลข · ไม่หักเครดิต" ในแอปทั้งที่เครดิต 0 และยังไม่เคยเช็ก แอปไม่รู้ว่าสมาชิกมีเลขที่จ่ายแล้วหรือไม่ จึงต้องให้เซิร์ฟเวอร์บอกจำนวน (ไม่ใช่ตัวเลขพัสดุ) แอปจะได้ซ่อนปุ่มเมื่อไม่มี (ข้อ 61 ของ `../trackbatch/docs/WORK_LOG.md`)
+- `internal/storage/paid_numbers.go`: `CountPaidNumbers(ctx, memberID, now)` นับแถวของสมาชิกที่ `expires_at > now` (ใช้ PRIMARY KEY `(member_id, number_hash)`)
+- `internal/tracking`: `Store` มี `CountPaidNumbers` `QuotaInfo.FreeRechecks` ใส่ใน `Quota` เมื่อสมาชิกเข้าสู่ระบบและ `FreeRecheckOn()` `internal/httpapi`: `accountBody.FreeRechecks` (`"freeRechecks"`) ทั้งใน `/api/meta` และผลของ `/api/tracking/check`
+- เทสต์: storage `TestPaidNumbersLastUntilTheirWindowEnds` (นับ 2, สมาชิกอื่น 0, หมดช่วงแล้ว 0) tracking `TestFreeRechecksChargeEachMemberOncePerNumber` (ยังไม่เคยเช็ก 0, เช็ก 2 เลขแล้ว 2 อีกคน 0, พ้นช่วงแรกเหลือ 2 จากเลขที่จ่ายทีหลัง) `TestNumbersTheProviderRejectsGiveTheCreditBack` (เลขที่ได้เครดิตคืนไม่นับ) httpapi `TestSignedInMembersSeeAndSpendTheirCredits` (เปิดเช็กซ้ำฟรี `/api/meta` ได้ 0 หลังเช็กได้ `"freeRechecks":1`)
+- แก้เอกสาร: README (บล็อก `account`), ARCHITECTURE (`Quota`, `CountPaidNumbers`)
+- ผล: `gofmt -l .` ว่าง, `go vet ./...` ผ่าน, `go test -count=1 ./...` ผ่าน 18 แพ็กเกจ, E2E `node run.mjs` ครบ 23/23 scenarios passed (ข้อ real bill ข้ามเพราะไม่ได้ตั้ง TRACKBATCH_REAL_BILL)
+- ยังไม่ได้ขึ้นเว็บจริง
+
 ## ผลการทดสอบล่าสุด (2026-12-20)
 
 ```text

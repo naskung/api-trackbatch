@@ -55,6 +55,7 @@ type Store interface {
 	QuotaUsedBetween(ctx context.Context, scope, fromDay, beforeDay string) (int, error)
 	PaidNumbers(ctx context.Context, memberID int64, hashes []string, now time.Time) (map[string]bool, error)
 	RememberPaidNumbers(ctx context.Context, memberID int64, hashes []string, now, expiresAt time.Time) error
+	CountPaidNumbers(ctx context.Context, memberID int64, now time.Time) (int, error)
 }
 
 type Caller struct {
@@ -75,6 +76,7 @@ type QuotaInfo struct {
 	Metered         *MeteredQuota
 	SignedIn        bool
 	Credits         int
+	FreeRechecks    int
 }
 
 const (
@@ -176,6 +178,11 @@ func (s *Service) Quota(ctx context.Context, caller Caller) (QuotaInfo, error) {
 	info.SignedIn = true
 	if info.Credits, err = s.credits.Available(ctx, caller.MemberID); err != nil {
 		return info, err
+	}
+	if s.FreeRecheckOn() {
+		if info.FreeRechecks, err = s.store.CountPaidNumbers(ctx, caller.MemberID, s.now()); err != nil {
+			return info, err
+		}
 	}
 	if info.Metered != nil && info.Credits > 0 {
 		info.Metered.Available = info.Credits

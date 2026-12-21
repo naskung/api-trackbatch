@@ -446,6 +446,7 @@ func TestSignedInMembersSeeAndSpendTheirCredits(t *testing.T) {
 	service := tracking.NewService(store, router, tracking.Settings{
 		CacheTTL: time.Hour, CacheTTLDelivered: time.Hour, CacheTTLNotFound: time.Hour,
 		DailyLookupLimit: 100, ClientDailyLookupLimit: 100, ProviderTimeout: time.Second,
+		ChargeEveryLookup: true, FreeRecheck: 30 * 24 * time.Hour, RecheckKey: []byte("test-key-test-key-test-key-test-key"),
 	}, nil)
 	service.UseCredits(&stubCredits{balance: 4})
 	handler := NewServer(service, ratelimit.NewPerMinute(600, 100), Options{
@@ -468,7 +469,7 @@ func TestSignedInMembersSeeAndSpendTheirCredits(t *testing.T) {
 		t.Fatalf("guest meta = %+v %+v", guest.Account, guest.Quota.Metered)
 	}
 	member := meta(&http.Cookie{Name: "member", Value: "7"})
-	if !member.Account.SignedIn || member.Account.Credits != 4 || member.Quota.Metered.Source != "credits" || member.Quota.Metered.Available != 4 {
+	if !member.Account.SignedIn || member.Account.Credits != 4 || member.Account.FreeRechecks != 0 || member.Quota.Metered.Source != "credits" || member.Quota.Metered.Available != 4 {
 		t.Fatalf("member meta = %+v %+v", member.Account, member.Quota.Metered)
 	}
 
@@ -479,7 +480,7 @@ func TestSignedInMembersSeeAndSpendTheirCredits(t *testing.T) {
 	handler.ServeHTTP(rec, req)
 	var body checkResponse
 	json.Unmarshal(rec.Body.Bytes(), &body)
-	if !body.Results[0].OK || body.Account == nil || body.Account.Credits != 3 {
+	if !body.Results[0].OK || body.Account == nil || body.Account.Credits != 3 || body.Account.FreeRechecks != 1 || !strings.Contains(rec.Body.String(), `"freeRechecks":1`) {
 		t.Fatalf("check = %s", rec.Body)
 	}
 

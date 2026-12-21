@@ -216,6 +216,15 @@ func TestPaidNumbersLastUntilTheirWindowEnds(t *testing.T) {
 	if other, _ := store.PaidNumbers(ctx, 2, []string{"a"}, now); len(other) != 0 {
 		t.Fatalf("another member must not share paid numbers: %+v", other)
 	}
+	if n, err := store.CountPaidNumbers(ctx, 1, now.Add(time.Hour)); err != nil || n != 2 {
+		t.Fatalf("count = %d, %v, want 2", n, err)
+	}
+	if n, _ := store.CountPaidNumbers(ctx, 2, now); n != 0 {
+		t.Fatalf("another member counts %d paid numbers, want 0", n)
+	}
+	if n, _ := store.CountPaidNumbers(ctx, 1, now.Add(window)); n != 0 {
+		t.Fatalf("count at the end of the window = %d, want 0", n)
+	}
 
 	later := now.Add(10 * 24 * time.Hour)
 	store.RememberPaidNumbers(ctx, 1, []string{"a"}, later, later.Add(window))

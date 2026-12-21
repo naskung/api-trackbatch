@@ -27,6 +27,17 @@ func (s *Store) PaidNumbers(ctx context.Context, memberID int64, hashes []string
 	return paid, nil
 }
 
+func (s *Store) CountPaidNumbers(ctx context.Context, memberID int64, now time.Time) (int, error) {
+	var n int
+	if err := s.db.QueryRowContext(ctx,
+		`SELECT COUNT(*) FROM member_paid_numbers WHERE member_id = ? AND expires_at > ?`,
+		memberID, now.Unix(),
+	).Scan(&n); err != nil {
+		return 0, fmt.Errorf("count paid numbers: %w", err)
+	}
+	return n, nil
+}
+
 func (s *Store) RememberPaidNumbers(ctx context.Context, memberID int64, hashes []string, now, expiresAt time.Time) error {
 	if len(hashes) == 0 {
 		return nil
