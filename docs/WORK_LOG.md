@@ -696,6 +696,15 @@
 - ผล: `gofmt -l .` ว่าง, `go vet ./...` ผ่าน, `go test -count=1 ./...` ผ่าน 18 แพ็กเกจ, E2E: `E2E_ONLY="every carrier costs credits"` 1/1, `E2E_ONLY="members: Google sign-in"` 1/1, แล้ว `node run.mjs` ครบ 23/23 scenarios passed (ข้อ real bill ข้ามเพราะไม่ได้ตั้ง TRACKBATCH_REAL_BILL)
 - ยังไม่ได้ขึ้นเว็บจริง
 
+## 59. ขึ้นเว็บจริง: โควตาไม่บล็อกการขาย, ประวัติการซื้อและใบเสร็จ, คืนเครดิตเลขที่เช็กไม่สำเร็จ (2026-12-21 09:36)
+
+- เจ้าของเว็บพิมพ์ "deploy" หลังเทสต์ครบ (ข้อ 56–58: Go 18 แพ็กเกจ, E2E 23/23)
+- สำรองก่อน: `systemctl start trackbatch-backup.service` → `Result=success`, ไฟล์ใหม่ `trackbatch-20261221-0936.db.gz` (เวลาเซิร์ฟเวอร์ 09:36)
+- `deploy/deploy.sh root@119.59.113.125` → build Flutter (`✓ Built build/web`) + Go, rsync, restart → `active`, `local health 200`
+- ตรวจหลังขึ้น: `/`, `/guide`, `/privacy`, `/terms`, `/account`, `/track/`, `/api/meta`, `/trackbatch-admin/login` ตอบ 200, `/trackbatch-admin/sales` และ `/trackbatch-admin/sales/1` แบบไม่ได้เข้าสู่ระบบได้ 303 ไปหน้า login (ถูกต้อง) journal หลัง restart มี `members enabled payments=true` และ `listening` ไม่มี `level=ERROR` (0 บรรทัด) ฐานข้อมูล: `MAX(version)` ของ `schema_migrations` = 8, `credit_lots` มีดัชนี `idx_credit_lots_receipt` และ `idx_credit_lots_created` ยังไม่มีก้อนที่มียอดเงิน (0 แถว) ใบเสร็จใบแรกจึงเป็น RC-000001
+- ยังไม่ได้ commit ทั้งสอง repo (เจ้าของเว็บสั่ง deploy อย่างเดียว)
+- ยังต้องทำ (เจ้าของเว็บ): แก้โควตาเครดิตเป็นจำนวนที่ซื้อจาก 17TRACK จริง, ใส่ข้อมูลผู้ขายบนใบเสร็จในหน้าตั้งค่า, แล้วลองซื้อจริงหนึ่งครั้งเพื่อดูว่าเครดิตเข้าและใบเสร็จ RC-000001 เปิดและพิมพ์ได้
+
 ## ผลการทดสอบล่าสุด (2026-12-20)
 
 ```text
