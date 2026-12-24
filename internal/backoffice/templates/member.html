@@ -1,0 +1,93 @@
+{{define "content"}}
+{{- with .Data}}
+{{- $c := .Page.Credits}}
+<div class="page-head">
+  <div>
+    <h1>{{$.T "admin.members.title" "code" .Code}}</h1>
+    <p>{{$.T "admin.credits.since" "date" ($.Date $c.CreatedAt)}}{{with $c.LastUsedDay}} · {{$.T "admin.members.last_used" "date" ($.Day .)}}{{end}}</p>
+  </div>
+  <a class="btn btn-small" href="{{$.Base}}/members">{{template "icon" "back"}}<span>{{$.T "admin.members.back"}}</span></a>
+</div>
+{{- if .Stuck}}
+<p class="flash flash-warn" data-stuck-alert>{{$.T "admin.members.stuck_alert" "n" ($.Num .Stuck)}}</p>
+{{- end}}
+<div class="stats">
+  <div class="stat" data-stat="balance"><span>{{$.T "admin.members.stat_balance"}}</span><strong>{{$.Num $c.Balance}}</strong>{{if not .Page.Balance.NextExpiry.IsZero}}<small>{{$.T "admin.credits.next_expiry" "date" ($.Date .Page.Balance.NextExpiry)}}</small>{{end}}</div>
+  <div class="stat" data-stat="used"><span>{{$.T "admin.members.stat_used"}}</span><strong>{{$.Num $c.Used}}</strong><small>{{$.T "admin.members.refunded_auto" "n" ($.Num $c.Refunded)}}</small></div>
+  <div class="stat" data-stat="received"><span>{{$.T "admin.members.stat_received"}}</span><strong>{{$.Num $c.Received}}</strong>{{if $c.Compensated}}<small>{{$.T "admin.members.compensated" "n" ($.Num $c.Compensated)}}</small>{{end}}</div>
+  <div class="stat" data-stat="lost"><span>{{$.T "admin.members.stat_lost"}}</span><strong>{{$.Num $c.Lost}}</strong><small>{{$.T "admin.members.lost_detail" "expired" ($.Num $c.Expired) "revoked" ($.Num $c.Revoked)}}</small></div>
+  <div class="stat" data-stat="paid"><span>{{$.T "admin.members.stat_paid"}}</span><strong>{{$.Baht $c.PaidSatang}}</strong></div>
+</div>
+<p class="muted member-sum" data-member-sum>{{$.T "admin.members.equation" "received" ($.Num $c.Received) "used" ($.Num $c.Used) "balance" ($.Num $c.Balance) "lost" ($.Num $c.Lost)}}</p>
+
+<section class="card" id="compensate">
+  <h2>{{$.T "admin.members.give_title"}}</h2>
+  <p class="muted">{{$.T "admin.members.give_hint"}}</p>
+  {{- with .Check}}
+  <p class="flash flash-warn" data-give-check="{{.ID}}">{{$.T "admin.members.give_for_check" "id" .ID "time" ($.DateTime .CreatedAt) "n" ($.Num .Charged)}}</p>
+  {{- end}}
+  <form method="post" action="{{$.Base}}/members/{{.Raw}}/compensate" class="grid-form give-form" data-confirm="{{$.T "admin.members.give_confirm" "code" .Code}}">
+    {{- with .Check}}
+    <input type="hidden" name="check" value="{{.ID}}">
+    {{- end}}
+    <label>{{$.T "admin.field.credits"}}<input name="credits" type="number" min="1" max="100000" inputmode="numeric" required{{if .Prefill}} value="{{.Prefill}}"{{end}}></label>
+    <label>{{$.T "admin.members.give_reason"}}
+      <select name="reason" required>
+        {{- range .Reasons}}
+        <option value="{{.}}">{{$.T (printf "admin.members.reason.%s" .)}}</option>
+        {{- end}}
+      </select>
+    </label>
+    <label class="wide">{{$.T "admin.members.give_note"}}<input name="note" maxlength="{{.MaxNote}}" autocomplete="off"><small class="muted field-hint">{{$.T "admin.members.give_note_hint"}}</small></label>
+    <button class="btn btn-primary" type="submit">{{$.T "admin.members.give_button"}}</button>
+  </form>
+  <p class="muted member-sell"><a href="{{$.Base}}/credits?code={{.Code}}">{{$.T "admin.members.sell_link"}}</a></p>
+</section>
+
+<section class="card" id="log">
+  <h2>{{$.T "admin.members.log_title"}}</h2>
+  <p class="muted">{{$.T "admin.members.log_hint"}}</p>
+  {{- if .Events}}
+  {{template "credit-events" ($.EventTable .Events false)}}
+  {{- else}}
+  <p class="muted">{{$.T "admin.log.none"}}</p>
+  {{- end}}
+  {{- if or .Older .MoreHref}}
+  <div class="sales-head log-pager">
+    {{- if .Older}}
+    <a class="btn btn-small" href="{{$.Base}}/members/{{.Raw}}#log">{{$.T "admin.log.latest"}}</a>
+    {{- end}}
+    {{- with .MoreHref}}
+    <a class="btn btn-small" href="{{.}}" data-log-more>{{$.T "admin.log.older"}}</a>
+    {{- end}}
+  </div>
+  {{- end}}
+</section>
+
+<section class="card" id="lots">
+  <h2>{{$.T "admin.credits.member_lots"}}</h2>
+  {{- if .Page.Lots}}
+  <div class="table-wrap">
+    <table class="wide-table">
+      <thead><tr><th>{{$.T "account.col_date"}}</th><th>{{$.T "account.col_credits"}}</th><th>{{$.T "account.col_left"}}</th><th>{{$.T "account.col_source"}}</th><th>{{$.T "admin.field.amount"}}</th><th>{{$.T "account.col_expires"}}</th><th></th></tr></thead>
+      <tbody>
+        {{- range .Page.Lots}}
+        <tr data-lot="{{.ID}}">
+          <td>{{$.DateTime .CreatedAt}}</td>
+          <td>{{$.Num .Credits}}</td>
+          <td>{{$.Num .Remaining}}{{if .Revoked}} <span class="muted">({{$.T "admin.credits.revoked" "n" ($.Num .Revoked)}})</span>{{end}}</td>
+          <td>{{$.T (printf "account.source.%s" .Source)}}{{if .AdminName}} · {{.AdminName}}{{end}}</td>
+          <td>{{if .ReceiptNo}}<a href="{{$.Base}}/sales/{{.ID}}">{{$.Baht .AmountSatang}}</a>{{end}}</td>
+          <td>{{$.Date .ExpiresAt}}</td>
+          <td>{{if .Remaining}}<form method="post" action="{{$.Base}}/credits/revoke" data-confirm="{{$.T "admin.credits.revoke_confirm"}}"><input type="hidden" name="lot" value="{{.ID}}"><input type="hidden" name="code" value="{{$.Data.Raw}}"><input type="hidden" name="back" value="member"><button class="btn btn-small btn-danger" type="submit">{{$.T "admin.credits.revoke"}}</button></form>{{end}}</td>
+        </tr>
+        {{- end}}
+      </tbody>
+    </table>
+  </div>
+  {{- else}}
+  <p class="muted">{{$.T "account.no_lots"}}</p>
+  {{- end}}
+</section>
+{{- end}}
+{{end}}

@@ -219,6 +219,35 @@ var migrations = []migration{
 			`CREATE INDEX IF NOT EXISTS idx_credit_lots_created ON credit_lots (created_at)`,
 		},
 	},
+	{
+		version: 9,
+		name:    "credit event log",
+		statements: []string{
+			`CREATE TABLE IF NOT EXISTS credit_events (
+				id INTEGER PRIMARY KEY,
+				member_id INTEGER NOT NULL,
+				kind TEXT NOT NULL,
+				credits INTEGER NOT NULL DEFAULT 0,
+				refunded INTEGER NOT NULL DEFAULT 0,
+				numbers INTEGER NOT NULL DEFAULT 0,
+				free INTEGER NOT NULL DEFAULT 0,
+				reason TEXT NOT NULL DEFAULT '',
+				note TEXT NOT NULL DEFAULT '',
+				lot_id INTEGER,
+				admin_id INTEGER,
+				ref_id INTEGER,
+				open INTEGER NOT NULL DEFAULT 0,
+				created_at INTEGER NOT NULL,
+				settled_at INTEGER
+			)`,
+			`CREATE INDEX IF NOT EXISTS idx_credit_events_member ON credit_events (member_id, id)`,
+			`CREATE INDEX IF NOT EXISTS idx_credit_events_created ON credit_events (created_at)`,
+			`CREATE INDEX IF NOT EXISTS idx_credit_events_open ON credit_events (open, created_at)`,
+			`INSERT INTO credit_events (member_id, kind, credits, lot_id, admin_id, created_at)
+			 SELECT l.member_id, 'add', l.credits, l.id, l.admin_id, l.created_at FROM credit_lots l
+			 WHERE l.member_id IN (SELECT id FROM members) ORDER BY l.created_at, l.id`,
+		},
+	},
 }
 
 func (s *Store) Migrate(ctx context.Context) error {

@@ -150,14 +150,16 @@ func TestSignedOutVisitorsOnlySeeTheLoginPage(t *testing.T) {
 	if rec.Code != http.StatusMovedPermanently || location(rec) != base+"/" {
 		t.Fatalf("bare base path = %d %q", rec.Code, location(rec))
 	}
-	for _, path := range []string{"/", "/credits", "/sales", "/sales/1", "/chat", "/ads", "/server", "/settings", "/users", "/password"} {
+	for _, path := range []string{"/", "/credits", "/members", "/members/ABCD2345", "/log", "/sales", "/sales/1", "/chat", "/ads", "/server", "/settings", "/users", "/password"} {
 		rec := env.do(http.MethodGet, base+path, nil, nil)
 		if rec.Code != http.StatusSeeOther || location(rec) != base+"/login" {
 			t.Fatalf("GET %s signed out = %d %q", path, rec.Code, location(rec))
 		}
 	}
-	if rec := env.do(http.MethodPost, base+"/credits/grant", url.Values{"code": {"X"}}, nil); rec.Code != http.StatusUnauthorized {
-		t.Fatalf("signed-out POST = %d", rec.Code)
+	for _, path := range []string{"/credits/grant", "/members/ABCD2345/compensate"} {
+		if rec := env.do(http.MethodPost, base+path, url.Values{"code": {"X"}}, nil); rec.Code != http.StatusUnauthorized {
+			t.Fatalf("signed-out POST %s = %d", path, rec.Code)
+		}
 	}
 
 	rec = env.do(http.MethodGet, base+"/login", nil, nil)

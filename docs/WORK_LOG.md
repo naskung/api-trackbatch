@@ -715,6 +715,60 @@
 - ผล: `gofmt -l .` ว่าง, `go vet ./...` ผ่าน, `go test -count=1 ./...` ผ่าน 18 แพ็กเกจ, E2E `node run.mjs` ครบ 23/23 scenarios passed (ข้อ real bill ข้ามเพราะไม่ได้ตั้ง TRACKBATCH_REAL_BILL)
 - ยังไม่ได้ขึ้นเว็บจริง
 
+## 61. ขึ้นเว็บจริง: `account.freeRechecks` และปุ่ม "เช็กซ้ำเลขเดิมฟรี" (2026-12-21 11:14)
+
+- เจ้าของเว็บพิมพ์ "deploy" หลังเทสต์ครบ (ข้อ 60 และข้อ 61 ของ `../trackbatch/docs/WORK_LOG.md`: Go 18 แพ็กเกจ, Flutter +254 ~2, E2E 23/23)
+- สำรองก่อน: `systemctl start trackbatch-backup.service` → `Result=success`, ไฟล์ใหม่ `trackbatch-20261221-1114.db.gz` (เวลาเซิร์ฟเวอร์ 11:14)
+- `deploy/deploy.sh root@119.59.113.125` → build Flutter (`✓ Built build/web`) + Go, rsync, restart → `active`, `local health 200`
+- ตรวจหลังขึ้น: `/`, `/guide`, `/privacy`, `/terms`, `/account`, `/track/`, `/trackbatch-admin/login` ตอบ 200, `/api/meta` แบบไม่ได้เข้าสู่ระบบได้ `account` = `{"signedIn": false, "credits": 0, "freeRechecks": 0}`, `/track/main.dart.js` มี `freeRechecks`, journal หลัง restart มี `members enabled payments=true` และ `listening` ไม่มี `level=ERROR` (0 บรรทัด)
+- ยังไม่ได้ commit ทั้งสอง repo (เจ้าของเว็บสั่ง deploy อย่างเดียว)
+- ให้เจ้าของเว็บเปิด `/track/` ด้วยบัญชีที่เครดิต 0 แล้วดูว่าไม่มีปุ่มเช็ก มีแค่ "เติมเครดิต"
+
+## 62. หลังบ้าน: ยอดเครดิตรายสมาชิก ปุ่มคืนเครดิต และบันทึกเครดิต (2026-12-24)
+
+- เจ้าของเว็บขอ: ดูยอดเครดิตของแต่ละคนว่ามีเท่าไร ใช้ไปเท่าไร กดเพิ่มเครดิตคืนให้ลูกค้าได้เมื่อระบบผิดพลาด และมีบันทึกไว้ดูเผื่อมีอะไรพัง
+- พบระหว่างทำ: ระบบหักเครดิตตอนเริ่มเช็กแล้วคืนตอนจบ ถ้าเซิร์ฟเวอร์ล่มหรือรีสตาร์ตกลางทาง เครดิตที่หักไว้จะหายโดยไม่มีใครเห็น บันทึกใหม่จึงเก็บสถานะ "ยังไม่จบ" ของแต่ละการเช็ก และให้ทีมงานคืนได้ครั้งเดียว
+- migration 9 `credit_events`: ไม่มีเลขพัสดุหรือขนส่ง มีแค่ชนิดรายการ เครดิตที่เปลี่ยน จำนวนเลข เลขที่เช็กซ้ำฟรี รหัสสาเหตุที่คืน (`code:n,...`) บันทึกของทีมงาน ก้อนเครดิต แอดมิน และเวลา ใส่รายการ `add` ให้ก้อนเครดิตเก่าของสมาชิกที่ยังอยู่ เก็บ 400 วัน และลบพร้อมบัญชี
+- `internal/storage/members.go`:
+  - `ReserveCredits(member, want, free, now, day)` คืน `Reservation{Takes, EventID}` และเขียนรายการ `check` ในทรานแซกชันเดียวกัน ถ้าไม่ได้หักเลยและไม่มีเลขฟรีจะไม่เขียน
+  - `ReleaseCredits(member, res, amount, reason, now, day)` ปิดรายการ (`open = 0`, `refunded`, `reason`) ก่อนคืนเข้าก้อน ถ้ารายการปิดไปแล้วตอบ `ErrCheckSettled` และไม่คืนซ้ำ
+  - `insertLot` เขียน `add` ทุกทางที่เติมเครดิต (Stripe, แจ้งโอน, ทีมงาน) ถ้ามี `NewLot.Settles` จะปิดการเช็กที่ค้างของสมาชิกคนเดียวกัน
+  - `RevokeLot(lot, admin, now)` เขียน `revoke`
+  - `DeleteMember` และ `PurgeMembers` ลบ `credit_events` ด้วย
+- `internal/storage/credit_events.go`:
+  - `CreditEvents` (ตัวกรอง `checks|refunds|stuck|added|staff` แบ่งหน้าด้วย `BeforeID`), `CreditEvent`, `CountStuckChecks` (เปิดค้างเกิน `StuckCheckAfter` = 15 นาที)
+  - `MemberCredits` / `MemberCreditsByID`: ยอดต่อสมาชิก ได้รับ, ใช้ไป = credits − remaining − revoked, คงเหลือ, หมดอายุ, ยกเลิก, ยอดเงิน, ระบบคืน, ทีมงานคืน, วันใช้ล่าสุด ค้นรหัสบางส่วนและเรียงได้ 4 แบบ
+- `internal/tracking/service.go`: `Credits.Reserve(member, want, free)` เรียกเมื่อมีเลขต้องจ่ายหรือเลขเช็กซ้ำฟรี ฟังก์ชันคืนรับสาเหตุของแต่ละเลข (`refundReason`: รหัส error ของผล, `no_result`, `uncharged`) และ log ตอนคืนไม่สำเร็จมี `refund`
+- `internal/members/members.go`:
+  - `Compensate(code, credits, reason, note, admin, check)`: จำนวน 1–100,000 เหตุผล `system_error|double_charge|goodwill|other` บันทึกไม่เกิน 200 ตัวอักษร (`other` ต้องมีบันทึก) ปฏิเสธตัวเลขติดกัน 8 หลักขึ้นไปเพื่อกันเลขพัสดุและเบอร์โทร แล้วเพิ่มก้อน `source = compensation` ยอดเงิน 0 ไม่มีใบเสร็จ
+  - เพิ่ม `MemberPage`, `MemberCredits`, `CreditEvents`, `CountStuckChecks` และ `Revoke(lot, admin)`
+- `internal/backoffice` (owner และ admin):
+  - `GET /members`: รายชื่อสมาชิกพร้อมยอดเครดิต 50 คนต่อหน้า
+  - `GET /members/{code}`: การ์ดยอด พร้อมสมการ ได้รับ = ใช้ไป + คงเหลือ + หมดอายุหรือยกเลิก ฟอร์ม "คืนเครดิตให้ลูกค้า" บันทึกของคนนั้น และก้อนเครดิตพร้อมปุ่มยกเลิก
+  - `POST /members/{code}/compensate`
+  - `GET /log`: บันทึกทุกคน พร้อมตัวกรองและป้าย "ค้าง" ที่มีปุ่ม "คืนเครดิต" ตัวเลขบนเมนู "บันทึกเครดิต" คือจำนวนการเช็กที่ค้าง
+  - หน้าเครดิตลูกค้ามีลิงก์ไปหน้าสมาชิก โดนัทที่มาของเครดิตในหน้าภาพรวมมีช่อง "ทีมงานคืนให้" (สี `--series-4`) ตารางบันทึกกว้างอย่างน้อย 720 px และเลื่อนข้างบนมือถือ
+- ข้อความ: คีย์ใหม่ 103 คีย์ใน `th`, `en`, `zh-Hans` (`admin.members.*`, `admin.log.*`, `admin.refund.*`, `account.source.compensation`, flash 6 คีย์) แก้ `privacy.members.body` และ `body_paid` ทั้งสามภาษาให้บอกว่าเก็บบันทึกเครดิตอะไร 400 วัน และลบเมื่อลบบัญชี
+- เทสต์ใหม่:
+  - storage `TestCreditLogRecordsEveryChange`, `TestMigrationLogsTopUpsMadeBeforeTheLog`
+  - members `TestStaffReturnCreditsWithAReasonAndALogEntry`
+  - backoffice `TestStaffSeeEachMembersCreditsAndReturnThem`
+  - tracking `TestNumbersTheProviderRejectsGiveTheCreditBack` ตรวจสาเหตุที่คืน และ `TestFreeRechecksChargeEachMemberOncePerNumber` ตรวจจำนวนเลขฟรี
+  - เพิ่มหน้าใหม่ในเทสต์ผู้ที่ยังไม่เข้าสู่ระบบ
+- แก้เอกสาร: README (ตาราง `credit_events`, สิทธิ์ admin, หน้า "สมาชิก" และ "บันทึกเครดิต"), ARCHITECTURE (migration 9, Reserve/Release, `Compensate`, เส้นทางหลังบ้าน), CLAUDE.md (กฎของบันทึกเครดิต)
+- ปัญหาระหว่างทำ:
+  - ตอนแรกตั้งเลข migration เป็น 10 จึงแก้เป็น 9
+  - เทสต์ storage คาดยอดยกเลิกผิด (−6) แก้เป็น −7 ตามยอดที่เหลือจริง
+  - เทสต์หลังบ้านคาด "99.00 บาท" แต่หน้าเว็บแสดง "99 บาท" และ `+` ใน HTML เป็น `&#43;` จึงแก้ค่าที่คาดในเทสต์
+  - ภาพหน้าจอ E2E รอบแรก ช่องเหตุผลบนจอกว้างตัดข้อความ และตารางบันทึกบนมือถือบีบคอลัมน์จนคำขึ้นบรรทัดละคำ แก้ด้วย `.give-form` และ `.wide-table`
+- ผล:
+  - `gofmt -l .` ว่าง, `go vet ./...` ผ่าน
+  - `go test -count=1 ./...` ผ่าน 18 แพ็กเกจ
+  - `go test -race -count=1` ของ storage, members, tracking และ backoffice ผ่าน
+  - E2E `node run.mjs` ผ่าน 23/23 (ข้อ real bill ข้ามเพราะไม่ได้ตั้ง TRACKBATCH_REAL_BILL)
+- ยังไม่ได้ขึ้นเว็บจริงและยังไม่ได้ commit
+- หลังขึ้นเว็บ: migration 9 จะสร้างตารางและใส่รายการเติมเครดิตเก่าให้เอง การเช็กก่อนขึ้นเว็บไม่มีในบันทึก ส่วนตัวเลข "ใช้ไป" กับ "คงเหลือ" คำนวณจากก้อนเครดิตจึงถูกตั้งแต่ต้น
+
 ## ผลการทดสอบล่าสุด (2026-12-20)
 
 ```text

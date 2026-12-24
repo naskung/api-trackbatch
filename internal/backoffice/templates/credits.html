@@ -53,7 +53,7 @@
   <p class="flash flash-error">{{$.T "admin.err.unknown_member"}}</p>
   {{- end}}
   {{- with .Detail}}
-  <p class="member-line"><code>{{$.Data.Query}}</code> · {{$.T "admin.credits.balance" "n" ($.Num .Balance.Credits)}}{{if not .Balance.NextExpiry.IsZero}} · {{$.T "admin.credits.next_expiry" "date" ($.Date .Balance.NextExpiry)}}{{end}} · {{$.T "admin.credits.since" "date" ($.Date .Member.CreatedAt)}}</p>
+  <p class="member-line"><code>{{$.Data.Query}}</code> · {{$.T "admin.credits.balance" "n" ($.Num .Balance.Credits)}}{{if not .Balance.NextExpiry.IsZero}} · {{$.T "admin.credits.next_expiry" "date" ($.Date .Balance.NextExpiry)}}{{end}} · {{$.T "admin.credits.since" "date" ($.Date .Member.CreatedAt)}} · <a href="{{$.Base}}/members/{{.Member.Code}}" data-member-link>{{$.T "admin.members.open"}}</a></p>
   {{- end}}
 </section>
 

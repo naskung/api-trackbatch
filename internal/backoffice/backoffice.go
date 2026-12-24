@@ -77,6 +77,8 @@ type section struct {
 var sections = []section{
 	{key: "dashboard", path: "/", roles: Roles},
 	{key: "credits", path: "/credits", roles: staffRoles},
+	{key: "members", path: "/members", roles: staffRoles},
+	{key: "log", path: "/log", roles: staffRoles},
 	{key: "sales", path: "/sales", roles: staffRoles},
 	{key: "chat", path: "/chat", roles: Roles},
 	{key: "ads", path: "/ads", roles: []string{RoleOwner, RoleAdmin}},
@@ -88,7 +90,7 @@ var sections = []section{
 
 var staffRoles = []string{RoleOwner, RoleAdmin}
 
-var pageNames = []string{"login", "dashboard", "credits", "sales", "receipt", "chat", "thread", "ads", "server", "settings", "users", "password"}
+var pageNames = []string{"login", "dashboard", "credits", "members", "member", "log", "sales", "receipt", "chat", "thread", "ads", "server", "settings", "users", "password"}
 
 func New(options Options) (*Office, error) {
 	if options.Location == nil {
@@ -177,6 +179,10 @@ func (o *Office) routes(staticRoot fs.FS) {
 	post("/credits/revoke", staff, o.revokeCredits)
 	post("/credits/transfers/approve", staff, o.resolveTransfer(true))
 	post("/credits/transfers/reject", staff, o.resolveTransfer(false))
+	o.mux.Handle("GET "+b+"/members", o.require(staff, o.membersList))
+	o.mux.Handle("GET "+b+"/members/{code}", o.require(staff, o.member))
+	post("/members/{code}/compensate", staff, o.compensate)
+	o.mux.Handle("GET "+b+"/log", o.require(staff, o.creditLog))
 	o.mux.Handle("GET "+b+"/sales", o.require(staff, o.sales))
 	o.mux.Handle("GET "+b+"/sales/{id}", o.require(staff, o.receipt))
 	o.mux.Handle("GET "+b+"/chat", o.require(all, o.chatList))
@@ -275,6 +281,7 @@ type view struct {
 	Data      any
 	catalog   web.Catalog
 	location  *time.Location
+	now       time.Time
 }
 
 func (v view) T(key string, args ...any) string {
@@ -332,7 +339,7 @@ func (o *Office) render(w http.ResponseWriter, r *http.Request, page string, sta
 	lang := web.LanguageFromRequest(r)
 	v := view{
 		Lang: lang, HTMLLang: web.HTMLLang(lang), Base: o.base, Assets: o.assets, Path: r.URL.Path, Page: page,
-		User: userFrom(r.Context()), Data: data, catalog: o.options.Catalog, location: o.options.Location,
+		User: userFrom(r.Context()), Data: data, catalog: o.options.Catalog, location: o.options.Location, now: o.now(),
 	}
 	if titled, ok := data.(interface{ PageTitle() string }); ok {
 		v.Title = titled.PageTitle()
@@ -346,12 +353,15 @@ func (o *Office) render(w http.ResponseWriter, r *http.Request, page string, sta
 			if !slices.Contains(s.roles, v.User.Role) {
 				continue
 			}
-			item := navItem{Key: s.key, Href: o.base + s.path, Active: s.key == page || (s.key == "chat" && page == "thread") || (s.key == "sales" && page == "receipt")}
+			item := navItem{Key: s.key, Href: o.base + s.path, Active: s.key == page || (s.key == "chat" && page == "thread") || (s.key == "sales" && page == "receipt") || (s.key == "members" && page == "member")}
 			if s.key == "chat" {
 				item.Badge = unread
 			}
 			if s.key == "credits" {
 				item.Badge, _ = o.options.Members.CountPendingTransfers(r.Context())
+			}
+			if s.key == "log" {
+				item.Badge, _ = o.options.Members.CountStuckChecks(r.Context())
 			}
 			v.Nav = append(v.Nav, item)
 		}
@@ -383,6 +393,7 @@ var flashKeys = map[string]bool{
 	"bad_username": true, "bad_role": true, "weak_password": true, "duplicate": true, "last_owner": true, "self": true,
 	"wrong_password": true, "mismatch": true, "bad_ad": true, "bad_image": true, "empty": true, "too_long": true,
 	"unavailable": true, "transfer_approved": true, "transfer_rejected": true, "transfer_resolved": true, "unknown_transfer": true,
+	"compensated": true, "bad_reason": true, "note_required": true, "note_too_long": true, "note_numbers": true, "check_settled": true,
 }
 
 func (o *Office) redirect(w http.ResponseWriter, r *http.Request, path, kind, key string) {

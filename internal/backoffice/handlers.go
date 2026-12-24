@@ -13,6 +13,7 @@ import (
 
 	"github.com/naskung/api-trackbatch/internal/adzones"
 	"github.com/naskung/api-trackbatch/internal/chat"
+	"github.com/naskung/api-trackbatch/internal/config"
 	"github.com/naskung/api-trackbatch/internal/members"
 	"github.com/naskung/api-trackbatch/internal/sitesettings"
 	"github.com/naskung/api-trackbatch/internal/storage"
@@ -159,11 +160,15 @@ func (o *Office) revokeCredits(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	back := "/credits"
-	if code := r.PostForm.Get("code"); code != "" {
+	code := r.PostForm.Get("code")
+	if code != "" {
 		back += "?code=" + url.QueryEscape(code)
 	}
+	if r.PostForm.Get("back") == "member" && code != "" {
+		back = "/members/" + config.NormalizeMemberCode(code) + "#lots"
+	}
 	id, _ := strconv.ParseInt(r.PostForm.Get("lot"), 10, 64)
-	if _, err := o.options.Members.Revoke(r.Context(), id); err != nil {
+	if _, err := o.options.Members.Revoke(r.Context(), id, userFrom(r.Context()).ID); err != nil {
 		o.redirect(w, r, back, "err", "unavailable")
 		return
 	}

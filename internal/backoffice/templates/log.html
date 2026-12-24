@@ -1,0 +1,36 @@
+{{define "content"}}
+{{- with .Data}}
+<div class="page-head">
+  <div>
+    <h1>{{$.T "admin.nav.log"}}</h1>
+    <p>{{$.T "admin.log.lead"}}</p>
+  </div>
+</div>
+{{- if .Stuck}}
+<p class="flash flash-warn" data-stuck-alert>{{$.T "admin.log.stuck_alert" "n" ($.Num .Stuck)}}{{if ne .Filter "stuck"}} <a href="{{$.Base}}/log?show=stuck">{{$.T "admin.log.stuck_link"}}</a>{{end}}</p>
+{{- end}}
+<section class="card">
+  <nav class="segmented log-filters" aria-label="{{$.T "admin.log.filter"}}">
+    <a href="{{$.Base}}/log"{{if not .Filter}} aria-current="page"{{end}}>{{$.T "admin.log.show.all"}}</a>
+    {{- range .Filters}}
+    <a href="{{$.Base}}/log?show={{.}}" data-filter="{{.}}"{{if eq . $.Data.Filter}} aria-current="page"{{end}}>{{$.T (printf "admin.log.show.%s" .)}}</a>
+    {{- end}}
+  </nav>
+  {{- if .Events}}
+  {{template "credit-events" ($.EventTable .Events true)}}
+  {{- else}}
+  <p class="muted">{{$.T "admin.log.none"}}</p>
+  {{- end}}
+  {{- if or .Older .MoreHref}}
+  <div class="sales-head log-pager">
+    {{- if .Older}}
+    <a class="btn btn-small" href="{{$.Base}}/log{{with .Filter}}?show={{.}}{{end}}">{{$.T "admin.log.latest"}}</a>
+    {{- end}}
+    {{- with .MoreHref}}
+    <a class="btn btn-small" href="{{.}}" data-log-more>{{$.T "admin.log.older"}}</a>
+    {{- end}}
+  </div>
+  {{- end}}
+</section>
+{{- end}}
+{{end}}

@@ -32,6 +32,9 @@ type NewLot struct {
 	Source       string
 	AmountSatang int64
 	AdminID      int64
+	Reason       string
+	Note         string
+	Settles      int64
 	CreatedAt    time.Time
 	ExpiresAt    time.Time
 }
@@ -126,6 +129,7 @@ func (s *Store) DeleteMember(ctx context.Context, memberID int64, now time.Time)
 	}{
 		{`DELETE FROM member_sessions WHERE member_id = ?`, []any{memberID}},
 		{`DELETE FROM credit_usage WHERE member_id = ?`, []any{memberID}},
+		{`DELETE FROM credit_events WHERE member_id = ?`, []any{memberID}},
 		{`DELETE FROM member_paid_numbers WHERE member_id = ?`, []any{memberID}},
 		{`DELETE FROM chat_threads WHERE member_id = ?`, []any{memberID}},
 		{`DELETE FROM transfer_reports WHERE member_id = ?`, []any{memberID}},
@@ -165,12 +169,15 @@ func (s *Store) DeleteSession(ctx context.Context, tokenHash string) error {
 	return nil
 }
 
-func (s *Store) PurgeMembers(ctx context.Context, now time.Time, keepUsageFromDay string) error {
+func (s *Store) PurgeMembers(ctx context.Context, now time.Time, keepUsageFromDay string, keepEventsFrom time.Time) error {
 	if _, err := s.db.ExecContext(ctx, `DELETE FROM member_sessions WHERE expires_at <= ?`, now.Unix()); err != nil {
 		return fmt.Errorf("purge sessions: %w", err)
 	}
 	if _, err := s.db.ExecContext(ctx, `DELETE FROM credit_usage WHERE day < ?`, keepUsageFromDay); err != nil {
 		return fmt.Errorf("purge credit usage: %w", err)
+	}
+	if _, err := s.db.ExecContext(ctx, `DELETE FROM credit_events WHERE created_at < ?`, keepEventsFrom.Unix()); err != nil {
+		return fmt.Errorf("purge credit events: %w", err)
 	}
 	if _, err := s.db.ExecContext(ctx, `DELETE FROM member_paid_numbers WHERE expires_at <= ?`, now.Unix()); err != nil {
 		return fmt.Errorf("purge paid numbers: %w", err)
@@ -224,7 +231,27 @@ func insertLot(ctx context.Context, tx *sql.Tx, lot NewLot, paymentID any) (int6
 	if err != nil {
 		return 0, fmt.Errorf("insert credit lot: %w", err)
 	}
-	return res.LastInsertId()
+	id, err := res.LastInsertId()
+	if err != nil {
+		return 0, fmt.Errorf("insert credit lot: %w", err)
+	}
+	if lot.Settles != 0 {
+		res, err := tx.ExecContext(ctx,
+			`UPDATE credit_events SET open = 0, settled_at = ? WHERE id = ? AND member_id = ? AND kind = 'check' AND open = 1`,
+			lot.CreatedAt.Unix(), lot.Settles, lot.MemberID,
+		)
+		if err != nil {
+			return 0, fmt.Errorf("settle credit check: %w", err)
+		}
+		if n, _ := res.RowsAffected(); n == 0 {
+			return 0, ErrCheckSettled
+		}
+	}
+	event := CreditEvent{MemberID: lot.MemberID, Kind: EventAdd, Credits: lot.Credits, Reason: lot.Reason, Note: lot.Note, LotID: id, RefID: lot.Settles}
+	if _, err := insertEvent(ctx, tx, event, lot.AdminID, false, lot.CreatedAt); err != nil {
+		return 0, err
+	}
+	return id, nil
 }
 
 func (s *Store) Lot(ctx context.Context, id int64) (CreditLot, error) {
@@ -267,88 +294,113 @@ func (s *Store) CreditBalance(ctx context.Context, memberID int64, now time.Time
 	return balance, nil
 }
 
-func (s *Store) ReserveCredits(ctx context.Context, memberID int64, want int, now time.Time, day string) ([]CreditTake, error) {
-	if want <= 0 {
-		return nil, nil
+func (s *Store) ReserveCredits(ctx context.Context, memberID int64, want, free int, now time.Time, day string) (Reservation, error) {
+	want, free = max(want, 0), max(free, 0)
+	if want == 0 && free == 0 {
+		return Reservation{}, nil
 	}
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
-		return nil, fmt.Errorf("begin credit reservation: %w", err)
+		return Reservation{}, fmt.Errorf("begin credit reservation: %w", err)
 	}
 	defer tx.Rollback()
-	rows, err := tx.QueryContext(ctx,
-		`SELECT id, remaining FROM credit_lots WHERE member_id = ? AND remaining > 0 AND expires_at > ?
-		 ORDER BY expires_at, id`,
-		memberID, now.Unix(),
-	)
-	if err != nil {
-		return nil, fmt.Errorf("read credit lots: %w", err)
-	}
-	var takes []CreditTake
-	left := want
-	for rows.Next() && left > 0 {
-		var take CreditTake
-		var remaining int
-		if err := rows.Scan(&take.LotID, &remaining); err != nil {
-			rows.Close()
-			return nil, fmt.Errorf("read credit lot: %w", err)
+	var res Reservation
+	if want > 0 {
+		rows, err := tx.QueryContext(ctx,
+			`SELECT id, remaining FROM credit_lots WHERE member_id = ? AND remaining > 0 AND expires_at > ?
+			 ORDER BY expires_at, id`,
+			memberID, now.Unix(),
+		)
+		if err != nil {
+			return Reservation{}, fmt.Errorf("read credit lots: %w", err)
 		}
-		take.Amount = min(remaining, left)
-		left -= take.Amount
-		takes = append(takes, take)
+		left := want
+		for rows.Next() && left > 0 {
+			var take CreditTake
+			var remaining int
+			if err := rows.Scan(&take.LotID, &remaining); err != nil {
+				rows.Close()
+				return Reservation{}, fmt.Errorf("read credit lot: %w", err)
+			}
+			take.Amount = min(remaining, left)
+			left -= take.Amount
+			res.Takes = append(res.Takes, take)
+		}
+		if err := errors.Join(rows.Err(), rows.Close()); err != nil {
+			return Reservation{}, fmt.Errorf("read credit lots: %w", err)
+		}
 	}
-	if err := errors.Join(rows.Err(), rows.Close()); err != nil {
-		return nil, fmt.Errorf("read credit lots: %w", err)
-	}
-	granted := 0
-	for _, take := range takes {
+	for _, take := range res.Takes {
 		if _, err := tx.ExecContext(ctx, `UPDATE credit_lots SET remaining = remaining - ? WHERE id = ?`, take.Amount, take.LotID); err != nil {
-			return nil, fmt.Errorf("reserve credits: %w", err)
+			return Reservation{}, fmt.Errorf("reserve credits: %w", err)
 		}
-		granted += take.Amount
 	}
+	granted := res.Granted()
 	if granted > 0 {
 		if _, err := tx.ExecContext(ctx,
 			`INSERT INTO credit_usage (member_id, day, used) VALUES (?, ?, ?)
 			 ON CONFLICT (member_id, day) DO UPDATE SET used = used + excluded.used`,
 			memberID, day, granted,
 		); err != nil {
-			return nil, fmt.Errorf("record credit usage: %w", err)
+			return Reservation{}, fmt.Errorf("record credit usage: %w", err)
+		}
+	}
+	if granted > 0 || free > 0 {
+		event := CreditEvent{MemberID: memberID, Kind: EventCheck, Credits: -granted, Numbers: want + free, Free: free}
+		if res.EventID, err = insertEvent(ctx, tx, event, 0, granted > 0, now); err != nil {
+			return Reservation{}, err
 		}
 	}
 	if err := tx.Commit(); err != nil {
-		return nil, fmt.Errorf("commit credit reservation: %w", err)
+		return Reservation{}, fmt.Errorf("commit credit reservation: %w", err)
 	}
-	return takes, nil
+	return res, nil
 }
 
-func (s *Store) ReleaseCredits(ctx context.Context, memberID int64, takes []CreditTake, amount int, day string) error {
-	if amount <= 0 {
+func (s *Store) ReleaseCredits(ctx context.Context, memberID int64, res Reservation, amount int, reason string, now time.Time, day string) error {
+	granted := res.Granted()
+	if granted == 0 {
 		return nil
+	}
+	released := max(min(amount, granted), 0)
+	if released == 0 {
+		reason = ""
 	}
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
 		return fmt.Errorf("begin credit release: %w", err)
 	}
 	defer tx.Rollback()
-	left := amount
-	released := 0
-	for i := len(takes) - 1; i >= 0 && left > 0; i-- {
-		back := min(takes[i].Amount, left)
+	if res.EventID != 0 {
+		result, err := tx.ExecContext(ctx,
+			`UPDATE credit_events SET open = 0, refunded = ?, reason = ?, settled_at = ? WHERE id = ? AND member_id = ? AND open = 1`,
+			released, reason, now.Unix(), res.EventID, memberID,
+		)
+		if err != nil {
+			return fmt.Errorf("settle credit check: %w", err)
+		}
+		if n, _ := result.RowsAffected(); n == 0 {
+			return ErrCheckSettled
+		}
+	}
+	left := released
+	for i := len(res.Takes) - 1; i >= 0 && left > 0; i-- {
+		back := min(res.Takes[i].Amount, left)
 		if _, err := tx.ExecContext(ctx,
 			`UPDATE credit_lots SET remaining = remaining + ? WHERE id = ? AND member_id = ?`,
-			back, takes[i].LotID, memberID,
+			back, res.Takes[i].LotID, memberID,
 		); err != nil {
 			return fmt.Errorf("release credits: %w", err)
 		}
 		left -= back
-		released += back
 	}
-	if _, err := tx.ExecContext(ctx,
-		`UPDATE credit_usage SET used = MAX(used - ?, 0) WHERE member_id = ? AND day = ?`,
-		released, memberID, day,
-	); err != nil {
-		return fmt.Errorf("release credit usage: %w", err)
+	if released > 0 {
+		if _, err := tx.ExecContext(ctx,
+			`UPDATE credit_usage SET used = MAX(used - ?, 0) WHERE member_id = ? AND day = ?`,
+			released, memberID, day,
+		); err != nil {
+			return fmt.Errorf("release credit usage: %w", err)
+		}
 	}
 	return tx.Commit()
 }
@@ -369,14 +421,31 @@ func (s *Store) RecentLots(ctx context.Context, limit int) ([]CreditLot, error) 
 	return scanLots(rows)
 }
 
-func (s *Store) RevokeLot(ctx context.Context, lotID int64) (CreditLot, error) {
-	res, err := s.db.ExecContext(ctx,
-		`UPDATE credit_lots SET revoked = revoked + remaining, remaining = 0 WHERE id = ? AND remaining > 0`, lotID)
+func (s *Store) RevokeLot(ctx context.Context, lotID, adminID int64, now time.Time) (CreditLot, error) {
+	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
+		return CreditLot{}, fmt.Errorf("begin revoke: %w", err)
+	}
+	defer tx.Rollback()
+	var memberID int64
+	var remaining int
+	err = tx.QueryRowContext(ctx, `SELECT member_id, remaining FROM credit_lots WHERE id = ? AND remaining > 0`, lotID).Scan(&memberID, &remaining)
+	if errors.Is(err, sql.ErrNoRows) {
+		return CreditLot{}, sql.ErrNoRows
+	}
+	if err != nil {
+		return CreditLot{}, fmt.Errorf("read credit lot: %w", err)
+	}
+	if _, err := tx.ExecContext(ctx,
+		`UPDATE credit_lots SET revoked = revoked + remaining, remaining = 0 WHERE id = ?`, lotID); err != nil {
 		return CreditLot{}, fmt.Errorf("revoke credit lot: %w", err)
 	}
-	if n, _ := res.RowsAffected(); n == 0 {
-		return CreditLot{}, sql.ErrNoRows
+	event := CreditEvent{MemberID: memberID, Kind: EventRevoke, Credits: -remaining, LotID: lotID}
+	if _, err := insertEvent(ctx, tx, event, adminID, false, now); err != nil {
+		return CreditLot{}, err
+	}
+	if err := tx.Commit(); err != nil {
+		return CreditLot{}, fmt.Errorf("commit revoke: %w", err)
 	}
 	return s.Lot(ctx, lotID)
 }

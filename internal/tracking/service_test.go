@@ -3,6 +3,7 @@ package tracking
 import (
 	"context"
 	"errors"
+	"maps"
 	"path/filepath"
 	"sync"
 	"sync/atomic"
@@ -443,6 +444,8 @@ type fakeCredits struct {
 	mu      sync.Mutex
 	balance map[int64]int
 	fail    bool
+	free    int
+	reasons map[string]int
 }
 
 func (f *fakeCredits) Available(ctx context.Context, memberID int64) (int, error) {
@@ -451,18 +454,25 @@ func (f *fakeCredits) Available(ctx context.Context, memberID int64) (int, error
 	return f.balance[memberID], nil
 }
 
-func (f *fakeCredits) Reserve(ctx context.Context, memberID int64, want int) (int, func(context.Context, int) error, error) {
+func (f *fakeCredits) Reserve(ctx context.Context, memberID int64, want, free int) (int, func(context.Context, int, map[string]int) error, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	if f.fail {
 		return 0, nil, errors.New("database is down")
 	}
+	f.free += free
 	granted := min(want, f.balance[memberID])
 	f.balance[memberID] -= granted
-	return granted, func(ctx context.Context, amount int) error {
+	return granted, func(ctx context.Context, amount int, reasons map[string]int) error {
 		f.mu.Lock()
 		defer f.mu.Unlock()
 		f.balance[memberID] += min(amount, granted)
+		if f.reasons == nil {
+			f.reasons = map[string]int{}
+		}
+		for code, n := range reasons {
+			f.reasons[code] += n
+		}
 		return nil
 	}, nil
 }
@@ -664,6 +674,10 @@ func TestNumbersTheProviderRejectsGiveTheCreditBack(t *testing.T) {
 		if left, _ := credits.Available(ctx, 7); left != 9 {
 			t.Fatalf("every lookup %v: credits left = %d, want 9: only the number with a result costs a credit", everyLookup, left)
 		}
+		wantReasons := map[string]int{"quota_exceeded": 1, "provider_rejected": 1, "provider_pending": 1}
+		if !maps.Equal(credits.reasons, wantReasons) {
+			t.Fatalf("every lookup %v: refund reasons = %v, want %v", everyLookup, credits.reasons, wantReasons)
+		}
 		rechecks := 0
 		if everyLookup {
 			rechecks = 1
@@ -752,6 +766,9 @@ func TestFreeRechecksChargeEachMemberOncePerNumber(t *testing.T) {
 	results, _ = svc.Check(ctx, alice, []Item{post1, flash1})
 	if ok, _ := countOutcomes(results); ok != 2 || left(7) != 1 || len(post.calls) != calls+1 {
 		t.Fatalf("re-checking paid numbers asks the carrier again for free, results %+v, credits %d", results, left(7))
+	}
+	if credits.free != 2 {
+		t.Fatalf("the credit log should count 2 free re-checks, got %d", credits.free)
 	}
 
 	now = now.Add(2 * time.Hour)

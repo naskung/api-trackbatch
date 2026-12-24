@@ -65,7 +65,7 @@ type Caller struct {
 
 type Credits interface {
 	Available(ctx context.Context, memberID int64) (int, error)
-	Reserve(ctx context.Context, memberID int64, want int) (int, func(context.Context, int) error, error)
+	Reserve(ctx context.Context, memberID int64, want, free int) (int, func(context.Context, int, map[string]int) error, error)
 }
 
 type QuotaInfo struct {
@@ -82,6 +82,9 @@ type QuotaInfo struct {
 const (
 	SourceFree    = "free"
 	SourceCredits = "credits"
+
+	RefundNoResult  = "no_result"
+	RefundUncharged = "uncharged"
 )
 
 type MeteredQuota struct {
@@ -434,9 +437,9 @@ func (s *Service) reserveCredits(ctx context.Context, memberID int64, now time.T
 		return refuse(err, "read paid numbers failed")
 	}
 	granted := 0
-	giveBack := func(context.Context, int) error { return nil }
-	if len(due) > 0 {
-		if granted, giveBack, err = s.credits.Reserve(ctx, memberID, len(due)); err != nil {
+	giveBack := func(context.Context, int, map[string]int) error { return nil }
+	if len(due) > 0 || len(prepaid) > 0 {
+		if granted, giveBack, err = s.credits.Reserve(ctx, memberID, len(due), len(prepaid)); err != nil {
 			return refuse(err, "reserve credits failed")
 		}
 	}
@@ -451,23 +454,36 @@ func (s *Service) reserveCredits(ctx context.Context, memberID int64, now time.T
 		lookups: append(slices.Clone(prepaid), charged...),
 		giveBack: func(int, int) {
 			refund := 0
+			reasons := map[string]int{}
 			var paid []string
 			for _, p := range charged {
 				if p.unused || p.result.Report == nil || (p.uncharged && !s.settings.ChargeEveryLookup) {
 					refund++
+					reasons[refundReason(p)]++
 				} else if hashes != nil {
 					paid = append(paid, hashes[p])
 				}
 			}
 			keep := context.WithoutCancel(ctx)
-			if err := giveBack(keep, refund); err != nil {
-				s.logger.Error("release credits failed", "error", err)
+			if err := giveBack(keep, refund, reasons); err != nil {
+				s.logger.Error("release credits failed", "error", err, "refund", refund)
 			}
 			if err := s.store.RememberPaidNumbers(keep, memberID, paid, now, now.Add(s.settings.FreeRecheck)); err != nil {
 				s.logger.Error("remember paid numbers failed", "error", err)
 			}
 		},
 	}, true
+}
+
+func refundReason(p *pendingLookup) string {
+	switch {
+	case p.result.Error != "":
+		return string(p.result.Error)
+	case p.result.Report == nil:
+		return RefundNoResult
+	default:
+		return RefundUncharged
+	}
 }
 
 func (s *Service) FreeRecheckOn() bool {

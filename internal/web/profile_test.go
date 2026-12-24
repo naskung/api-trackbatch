@@ -176,11 +176,11 @@ func TestUsageChartDrawsTheLastThirtyDays(t *testing.T) {
 	if _, err := e.members.Grant(ctx, member.Code, 100, 0, 0); err != nil {
 		t.Fatal(err)
 	}
-	granted, release, err := e.members.Reserve(ctx, member.ID, 4)
+	granted, release, err := e.members.Reserve(ctx, member.ID, 4, 0)
 	if err != nil || granted != 4 {
 		t.Fatalf("reserve = %d, %v", granted, err)
 	}
-	release(ctx, 1)
+	release(ctx, 1, map[string]int{"provider_pending": 1})
 	page = e.do(http.MethodGet, "/account", "", session).Body.String()
 	if n := strings.Count(page, "data-usage-day="); n != 30 {
 		t.Fatalf("chart should have 30 days, got %d", n)

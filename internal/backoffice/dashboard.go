@@ -139,7 +139,7 @@ func (o *Office) staffCharts(r *http.Request, v view, data *dashboardData, span 
 
 	var added int64
 	var parts []donutInput
-	for _, source := range []string{"stripe", "transfer", "manual"} {
+	for _, source := range []string{"stripe", "transfer", "manual", members.SourceCompensation} {
 		added += sources[source]
 		parts = append(parts, donutInput{name: v.T("account.source." + source), value: sources[source], label: credits(sources[source])})
 	}

@@ -1,0 +1,65 @@
+{{define "content"}}
+{{- with .Data}}
+<div class="page-head">
+  <div>
+    <h1>{{$.T "admin.nav.members"}}</h1>
+    <p>{{$.T "admin.members.lead"}}</p>
+  </div>
+</div>
+{{- if .Stuck}}
+<p class="flash flash-warn" data-stuck-alert>{{$.T "admin.log.stuck_alert" "n" ($.Num .Stuck)}} <a href="{{$.Base}}/log?show=stuck">{{$.T "admin.log.stuck_link"}}</a></p>
+{{- end}}
+<div class="stats">
+  <div class="stat"><span>{{$.T "admin.dash.outstanding"}}</span><strong>{{$.Num .Totals.Outstanding}}</strong></div>
+  <div class="stat"><span>{{$.T "admin.dash.used_month"}}</span><strong>{{$.Num .Totals.UsedInPeriod}}</strong></div>
+  <div class="stat"><span>{{$.T "admin.members.given_total"}}</span><strong>{{$.Num .Totals.Sold}}</strong></div>
+</div>
+
+<section class="card">
+  <form method="get" action="{{$.Base}}/members" class="row sales-filter">
+    <label class="grow">{{$.T "admin.field.code"}}<input name="code" value="{{.Query}}" placeholder="ABCD-EFGH" autocomplete="off"></label>
+    <label>{{$.T "admin.members.sort"}}
+      <select name="sort">
+        {{- range .Sorts}}
+        <option value="{{.}}"{{if eq . $.Data.Sort}} selected{{end}}>{{$.T (printf "admin.members.sort.%s" .)}}</option>
+        {{- end}}
+      </select>
+    </label>
+    <button class="btn" type="submit">{{$.T "admin.credits.find"}}</button>
+  </form>
+  {{- if .Rows}}
+  <div class="sales-head">
+    {{- with .PrevHref}}
+    <a class="btn btn-small" href="{{.}}" data-members-prev>{{$.T "admin.members.prev"}}</a>
+    {{- end}}
+    <p class="sales-summary" data-members-summary>{{$.T "admin.members.range" "from" ($.Num .From) "to" ($.Num .To) "total" ($.Num .Total)}}</p>
+    {{- with .NextHref}}
+    <a class="btn btn-small" href="{{.}}" data-members-next>{{$.T "admin.members.next"}}</a>
+    {{- end}}
+  </div>
+  <div class="table-wrap">
+    <table>
+      <thead><tr><th>{{$.T "admin.field.code"}}</th><th>{{$.T "admin.members.col_joined"}}</th><th class="num">{{$.T "admin.members.col_received"}}</th><th class="num">{{$.T "admin.members.col_used"}}</th><th class="num">{{$.T "admin.members.col_balance"}}</th><th class="num">{{$.T "admin.members.col_lost"}}</th><th class="num">{{$.T "admin.members.col_paid"}}</th><th>{{$.T "admin.members.col_last"}}</th><th></th></tr></thead>
+      <tbody>
+        {{- range .Rows}}
+        <tr data-member="{{.Code}}">
+          <td><a href="{{$.Base}}/members/{{.Code}}"><code>{{$.Code .Code}}</code></a></td>
+          <td>{{$.Date .CreatedAt}}</td>
+          <td class="num" data-col="received">{{$.Num .Received}}</td>
+          <td class="num" data-col="used">{{$.Num .Used}}</td>
+          <td class="num" data-col="balance"><strong>{{$.Num .Balance}}</strong></td>
+          <td class="num" data-col="lost">{{$.Num .Lost}}</td>
+          <td class="num">{{if .PaidSatang}}{{$.Baht .PaidSatang}}{{else}}<span class="muted">-</span>{{end}}</td>
+          <td>{{with .LastUsedDay}}{{$.Day .}}{{else}}<span class="muted">{{$.T "admin.members.never"}}</span>{{end}}</td>
+          <td><a class="btn btn-small" href="{{$.Base}}/members/{{.Code}}">{{$.T "admin.members.view"}}</a></td>
+        </tr>
+        {{- end}}
+      </tbody>
+    </table>
+  </div>
+  {{- else}}
+  <p class="muted">{{if .Query}}{{$.T "admin.members.none_found"}}{{else}}{{$.T "admin.members.none"}}{{end}}</p>
+  {{- end}}
+</section>
+{{- end}}
+{{end}}

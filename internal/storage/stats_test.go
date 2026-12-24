@@ -60,7 +60,7 @@ func TestDashboardReadsDailyCountsLotsAndMembers(t *testing.T) {
 	grant(old, 50, "manual", 0, now.AddDate(0, 0, -20))
 	grant(fresh, 100, "transfer", 9900, now.AddDate(0, 0, -1))
 	revoked := grant(fresh, 30, "manual", 0, now)
-	if _, err := store.RevokeLot(ctx, revoked.ID); err != nil {
+	if _, err := store.RevokeLot(ctx, revoked.ID, 0, now); err != nil {
 		t.Fatal(err)
 	}
 	lots, err := store.LotsSince(ctx, since)

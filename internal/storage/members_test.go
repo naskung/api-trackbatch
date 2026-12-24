@@ -36,7 +36,7 @@ func TestMembersAndSessions(t *testing.T) {
 	if _, ok, _ := store.SessionMember(ctx, "hash-1", now.Add(2*time.Hour)); ok {
 		t.Fatal("expired session must not sign in")
 	}
-	if err := store.PurgeMembers(ctx, now.Add(2*time.Hour), "2026-01-01"); err != nil {
+	if err := store.PurgeMembers(ctx, now.Add(2*time.Hour), "2026-01-01", now.AddDate(-1, 0, 0)); err != nil {
 		t.Fatalf("purge: %v", err)
 	}
 	if _, ok, _ := store.SessionMember(ctx, "hash-1", now); ok {
@@ -65,15 +65,19 @@ func TestCreditsAreSpentOldestExpiryFirstAndGivenBack(t *testing.T) {
 		t.Fatalf("balance = %+v", balance)
 	}
 
-	takes, err := store.ReserveCredits(ctx, member.ID, 5, now, "2026-12-08")
+	res, err := store.ReserveCredits(ctx, member.ID, 5, 0, now, "2026-12-08")
 	if err != nil {
 		t.Fatalf("reserve: %v", err)
 	}
-	if len(takes) != 2 || takes[0] != (CreditTake{LotID: early.ID, Amount: 3}) || takes[1] != (CreditTake{LotID: late.ID, Amount: 2}) {
-		t.Fatalf("takes = %+v", takes)
+	takes := res.Takes
+	if len(takes) != 2 || takes[0] != (CreditTake{LotID: early.ID, Amount: 3}) || takes[1] != (CreditTake{LotID: late.ID, Amount: 2}) || res.EventID == 0 {
+		t.Fatalf("reservation = %+v", res)
 	}
-	if err := store.ReleaseCredits(ctx, member.ID, takes, 3, "2026-12-08"); err != nil {
+	if err := store.ReleaseCredits(ctx, member.ID, res, 3, "provider_rejected:2,timeout:1", now, "2026-12-08"); err != nil {
 		t.Fatalf("release: %v", err)
+	}
+	if err := store.ReleaseCredits(ctx, member.ID, res, 3, "", now, "2026-12-08"); !errors.Is(err, ErrCheckSettled) {
+		t.Fatalf("a second release must not refund twice, got %v", err)
 	}
 	balance, _ = store.CreditBalance(ctx, member.ID, now)
 	if balance.Credits != 11 || balance.ExpiringCredits != 1 {
@@ -84,13 +88,9 @@ func TestCreditsAreSpentOldestExpiryFirstAndGivenBack(t *testing.T) {
 		t.Fatalf("usage = %+v", usage)
 	}
 
-	takes, _ = store.ReserveCredits(ctx, member.ID, 50, now, "2026-12-08")
-	granted := 0
-	for _, take := range takes {
-		granted += take.Amount
-	}
-	if granted != 11 {
-		t.Fatalf("reserve more than the balance granted %d, want 11", granted)
+	res, _ = store.ReserveCredits(ctx, member.ID, 50, 0, now, "2026-12-08")
+	if granted := res.Granted(); granted != 11 {
+		t.Fatalf("reserve more than the balance granted %d, want 11", res.Granted())
 	}
 	afterExpiry := now.AddDate(2, 0, 0)
 	if balance, _ := store.CreditBalance(ctx, member.ID, afterExpiry); balance.Credits != 0 {
@@ -147,7 +147,7 @@ func TestCreditsForSaleCountsGrantsAndPendingPayments(t *testing.T) {
 	if len(lots) != 2 || lots[0].PaymentID != "pay-1" || lots[0].MemberCode != "CODE0001" {
 		t.Fatalf("lots = %+v", lots)
 	}
-	if _, err := store.RevokeLot(ctx, lots[1].ID); err != nil {
+	if _, err := store.RevokeLot(ctx, lots[1].ID, 0, now); err != nil {
 		t.Fatalf("revoke: %v", err)
 	}
 	totals, _ := store.CreditTotals(ctx, now, "2026-12-01", "2027-01-01")
@@ -169,7 +169,7 @@ func TestDeletingAMemberKeepsSalesButDropsEverythingPersonal(t *testing.T) {
 	member, _ := store.CreateMember(ctx, "key", "CODE0001", now)
 	store.CreateSession(ctx, "hash", member.ID, now.Add(time.Hour))
 	store.GrantCredits(ctx, NewLot{MemberID: member.ID, Credits: 5, Source: "manual", AmountSatang: 500, CreatedAt: now, ExpiresAt: now.AddDate(1, 0, 0)})
-	store.ReserveCredits(ctx, member.ID, 2, now, "2026-12-08")
+	store.ReserveCredits(ctx, member.ID, 2, 1, now, "2026-12-08")
 	store.CreatePayment(ctx, Payment{ID: "pay", MemberID: member.ID, Provider: "stripe", Credits: 10, CreatedAt: now})
 	store.RememberPaidNumbers(ctx, member.ID, []string{"h1"}, now, now.Add(time.Hour))
 
@@ -184,6 +184,9 @@ func TestDeletingAMemberKeepsSalesButDropsEverythingPersonal(t *testing.T) {
 	}
 	if usage, _ := store.MemberUsage(ctx, member.ID, "2026-01-01"); len(usage) != 0 {
 		t.Fatalf("usage should be gone: %+v", usage)
+	}
+	if events, _ := store.CreditEvents(ctx, EventQuery{MemberID: member.ID}); len(events) != 0 {
+		t.Fatalf("the credit log should be gone: %+v", events)
 	}
 	if paid, _ := store.PaidNumbers(ctx, member.ID, []string{"h1"}, now); len(paid) != 0 {
 		t.Fatalf("paid numbers should be gone: %+v", paid)
@@ -237,7 +240,7 @@ func TestPaidNumbersLastUntilTheirWindowEnds(t *testing.T) {
 		t.Fatal("paying after the window ends must start a new one")
 	}
 
-	if err := store.PurgeMembers(ctx, now.Add(window), "2026-01-01"); err != nil {
+	if err := store.PurgeMembers(ctx, now.Add(window), "2026-01-01", now.AddDate(-1, 0, 0)); err != nil {
 		t.Fatalf("purge: %v", err)
 	}
 	var left int
