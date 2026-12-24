@@ -1,0 +1,148 @@
+{{define "content"}}
+{{- with .Data}}
+<div class="page-head"{{if .Refresh}} data-refresh="60"{{end}}>
+  <div>
+    <h1>{{$.T "admin.nav.system"}}</h1>
+    <p>{{$.T "admin.sys.lead"}}</p>
+  </div>
+</div>
+
+<section class="card sys-filters">
+  <nav class="segmented log-filters" aria-label="{{$.T "admin.sys.range"}}">
+    {{- range .Ranges}}
+    <a href="{{.Href}}" data-range="{{.Key}}"{{if .Active}} aria-current="page"{{end}}>{{$.T (printf "admin.sys.range_%s" .Key)}}</a>
+    {{- end}}
+  </nav>
+  <form class="grid-form" method="get" action="{{$.Base}}/system" data-system-filter>
+    <label>{{$.T "admin.sys.from"}}<input type="datetime-local" name="from" value="{{.FromValue}}" min="{{.MinValue}}" max="{{.MaxValue}}" required></label>
+    <label>{{$.T "admin.sys.to"}}<input type="datetime-local" name="to" value="{{.ToValue}}" min="{{.MinValue}}" max="{{.MaxValue}}" required></label>
+    <label>{{$.T "admin.sys.show"}}
+      <select name="show">
+        <option value="">{{$.T "admin.sys.show_all"}}</option>
+        {{- range .Shows}}
+        <option value="{{.}}"{{if eq . $.Data.Show}} selected{{end}}>{{$.T (printf "admin.sys.show_%s" .)}}</option>
+        {{- end}}
+      </select>
+    </label>
+    <label>{{$.T "admin.sys.area"}}
+      <select name="area">
+        <option value="">{{$.T "admin.sys.area_all"}}</option>
+        {{- range .Areas}}
+        <option value="{{.}}"{{if eq . $.Data.Area}} selected{{end}}>{{$.AreaName .}}</option>
+        {{- end}}
+      </select>
+    </label>
+    <button class="btn" type="submit">{{$.T "admin.sys.apply"}}</button>
+  </form>
+  <p class="muted note">{{$.T "admin.sys.window" "span" ($.Span .From .To)}}</p>
+</section>
+
+{{- with .Totals}}
+<div class="stats" data-system-totals>
+  <div class="stat">
+    <span>{{$.T "admin.sys.stat_requests"}}</span>
+    <strong data-total="requests">{{$.Num .Requests}}</strong>
+    <small>{{$.T "admin.sys.stat_requests_note" "slow" ($.Num .Slow) "errors" ($.Num .ServerErrors)}}</small>
+  </div>
+  <div class="stat">
+    <span>{{$.T "admin.sys.stat_numbers"}}</span>
+    <strong data-total="numbers">{{$.Num .Numbers}}</strong>
+    <small>{{$.T "admin.sys.stat_numbers_note" "results" ($.Num .Results) "pending" ($.Num .Pending) "failed" ($.Num .Failed)}}</small>
+  </div>
+  <div class="stat">
+    <span>{{$.T "admin.sys.stat_warnings"}}</span>
+    <strong data-total="warnings"{{if .Warnings}} class="sys-count-warn"{{end}}>{{$.Num .Warnings}}</strong>
+  </div>
+  <div class="stat">
+    <span>{{$.T "admin.sys.stat_errors"}}</span>
+    <strong data-total="errors"{{if .Errors}} class="sys-count-error"{{end}}>{{$.Num .Errors}}</strong>
+  </div>
+</div>
+{{- end}}
+
+{{- with .Chart}}
+<section class="card chart-card" data-chart="system">
+  <header class="chart-head">
+    <div class="chart-titles">
+      <h2>{{$.T "admin.sys.chart_title"}}</h2>
+      <p>{{$.T "admin.sys.chart_note" "bucket" ($.BucketSize .Bucket)}}</p>
+    </div>
+  </header>
+  {{- if .Empty}}
+  <p class="chart-empty">{{$.T "admin.sys.chart_empty"}}</p>
+  {{- else}}
+  <p class="chart-readout" data-chart-readout aria-live="polite" data-hint="{{$.T "admin.sys.chart_hint"}}">{{$.T "admin.sys.chart_hint"}}</p>
+  <div class="bar-plot">
+    <svg class="bar-axis" width="{{.AxisWidth}}" height="{{.Height}}" aria-hidden="true">
+      {{- range .Ticks}}
+      <text x="{{$.Data.Chart.AxisLabelX}}" y="{{.LabelY}}">{{.Label}}</text>
+      {{- end}}
+      <text x="{{.AxisLabelX}}" y="{{.ZeroY}}">0</text>
+    </svg>
+    <svg class="bar-svg sys-svg" width="100%" height="{{.Height}}" role="img" aria-label="{{$.T "admin.sys.chart_title"}}">
+      {{- range .Ticks}}
+      <line class="bar-grid" x1="0" x2="100%" y1="{{.Y}}" y2="{{.Y}}"/>
+      {{- end}}
+      {{- range .Bars}}
+      <a class="bar-day sys-bar{{with .Level}} sys-{{.}}{{end}}" href="{{.Href}}" data-point>
+        <title>{{$.Span .Start .End}}: {{$.T "admin.sys.bar_title" "requests" ($.Num .Traffic.Requests) "numbers" ($.Num .Traffic.Numbers) "results" ($.Num .Traffic.Results) "pending" ($.Num .Traffic.Pending) "failed" ($.Num .Traffic.Failed) "warnings" ($.Num .Warnings) "errors" ($.Num .Errors) "server_errors" ($.Num .Traffic.ServerErrors)}}</title>
+        <rect class="bar-hit" x="{{.SlotX}}" y="0" width="{{.SlotW}}" height="{{$.Data.Chart.Height}}"/>
+        {{- if .HasBar}}
+        <rect class="bar-mark" x="{{.BarX}}" y="{{.BarY}}" width="{{.BarW}}" height="{{.BarH}}" rx="2"/>
+        {{- end}}
+        {{- if .Level}}
+        <rect class="sys-mark" x="{{.SlotX}}" y="{{$.Data.Chart.MarkY}}" width="{{.SlotW}}" height="{{$.Data.Chart.MarkH}}" rx="2"/>
+        {{- end}}
+      </a>
+      {{- end}}
+      <line class="bar-base" x1="0" x2="100%" y1="{{.Baseline}}" y2="{{.Baseline}}"/>
+    </svg>
+  </div>
+  <div class="bar-dates"><span>{{$.BarLabel .First .Bucket .MultiDay}}</span><span>{{$.BarLabel .Last .Bucket .MultiDay}}</span></div>
+  <p class="sys-legend">
+    <span><span class="sys-key sys-key-bar"></span>{{$.T "admin.sys.legend_requests"}}</span>
+    <span><span class="sys-key sys-key-warn"></span>{{$.T "admin.sys.legend_warn"}}</span>
+    <span><span class="sys-key sys-key-error"></span>{{$.T "admin.sys.legend_error"}}</span>
+  </p>
+  {{- end}}
+</section>
+{{- end}}
+
+<section class="card" id="events">
+  <h2>{{$.T "admin.sys.events"}}</h2>
+  {{- if .Rows}}
+  <div class="table-wrap">
+    <table class="sys-table">
+      <thead><tr><th>{{$.T "admin.sys.col_time"}}</th><th>{{$.T "admin.sys.col_level"}}</th><th>{{$.T "admin.sys.col_area"}}</th><th>{{$.T "admin.sys.col_event"}}</th></tr></thead>
+      <tbody>
+        {{- range .Rows}}
+        <tr data-level="{{.E.Level}}" data-area="{{.E.Area}}"{{if .E.Problem}} class="row-alert"{{end}}>
+          <td class="nowrap">{{$.LogTime .E.At}}</td>
+          <td><span class="tag sys-tag-{{.E.Level}}">{{$.T (printf "admin.sys.level.%s" .E.Level)}}</span></td>
+          <td class="nowrap">{{$.AreaName .E.Area}}</td>
+          <td>
+            <div class="sys-text">{{if .Text}}{{.Text}}{{else}}{{$.T (printf "admin.sys.generic_%s" .E.Level)}}{{end}}</div>
+            <div class="sys-detail">{{.Detail}}</div>
+          </td>
+        </tr>
+        {{- end}}
+      </tbody>
+    </table>
+  </div>
+  {{- else}}
+  <p class="muted">{{$.T "admin.sys.none"}}</p>
+  {{- end}}
+  {{- if or .LatestHref .MoreHref}}
+  <div class="sales-head log-pager">
+    {{- with .LatestHref}}
+    <a class="btn btn-small" href="{{.}}#events">{{$.T "admin.log.latest"}}</a>
+    {{- end}}
+    {{- with .MoreHref}}
+    <a class="btn btn-small" href="{{.}}#events" data-system-more>{{$.T "admin.log.older"}}</a>
+    {{- end}}
+  </div>
+  {{- end}}
+  <p class="muted note">{{$.T "admin.sys.privacy_note"}}</p>
+</section>
+{{- end}}
+{{end}}

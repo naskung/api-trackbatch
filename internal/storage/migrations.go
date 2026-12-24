@@ -248,6 +248,34 @@ var migrations = []migration{
 			 WHERE l.member_id IN (SELECT id FROM members) ORDER BY l.created_at, l.id`,
 		},
 	},
+	{
+		version: 10,
+		name:    "system log",
+		statements: []string{
+			`CREATE TABLE IF NOT EXISTS system_log (
+				id INTEGER PRIMARY KEY,
+				at INTEGER NOT NULL,
+				level TEXT NOT NULL,
+				area TEXT NOT NULL,
+				message TEXT NOT NULL,
+				attrs TEXT NOT NULL DEFAULT '[]'
+			)`,
+			`CREATE INDEX IF NOT EXISTS idx_system_log_at ON system_log (at)`,
+			`CREATE INDEX IF NOT EXISTS idx_system_log_level ON system_log (level, at)`,
+			`CREATE TABLE IF NOT EXISTS system_traffic (
+				minute INTEGER PRIMARY KEY,
+				requests INTEGER NOT NULL DEFAULT 0,
+				client_errors INTEGER NOT NULL DEFAULT 0,
+				server_errors INTEGER NOT NULL DEFAULT 0,
+				slow INTEGER NOT NULL DEFAULT 0,
+				max_ms INTEGER NOT NULL DEFAULT 0,
+				numbers INTEGER NOT NULL DEFAULT 0,
+				results INTEGER NOT NULL DEFAULT 0,
+				pending INTEGER NOT NULL DEFAULT 0,
+				failed INTEGER NOT NULL DEFAULT 0
+			)`,
+		},
+	},
 }
 
 func (s *Store) Migrate(ctx context.Context) error {

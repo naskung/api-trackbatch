@@ -150,7 +150,7 @@ func TestSignedOutVisitorsOnlySeeTheLoginPage(t *testing.T) {
 	if rec.Code != http.StatusMovedPermanently || location(rec) != base+"/" {
 		t.Fatalf("bare base path = %d %q", rec.Code, location(rec))
 	}
-	for _, path := range []string{"/", "/credits", "/members", "/members/ABCD2345", "/log", "/sales", "/sales/1", "/chat", "/ads", "/server", "/settings", "/users", "/password"} {
+	for _, path := range []string{"/", "/credits", "/members", "/members/ABCD2345", "/log", "/sales", "/sales/1", "/chat", "/ads", "/server", "/system", "/settings", "/users", "/password"} {
 		rec := env.do(http.MethodGet, base+path, nil, nil)
 		if rec.Code != http.StatusSeeOther || location(rec) != base+"/login" {
 			t.Fatalf("GET %s signed out = %d %q", path, rec.Code, location(rec))
@@ -237,6 +237,8 @@ func TestRolesLimitWhatStaffCanOpen(t *testing.T) {
 		{admin, "/ads", http.StatusOK},
 		{admin, "/server", http.StatusOK},
 		{support, "/server", http.StatusForbidden},
+		{admin, "/system", http.StatusOK},
+		{support, "/system", http.StatusForbidden},
 		{admin, "/settings", http.StatusForbidden},
 		{admin, "/users", http.StatusForbidden},
 		{support, "/chat", http.StatusOK},

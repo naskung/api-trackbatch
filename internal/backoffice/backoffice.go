@@ -83,6 +83,7 @@ var sections = []section{
 	{key: "chat", path: "/chat", roles: Roles},
 	{key: "ads", path: "/ads", roles: []string{RoleOwner, RoleAdmin}},
 	{key: "server", path: "/server", roles: serverRoles},
+	{key: "system", path: "/system", roles: serverRoles},
 	{key: "settings", path: "/settings", roles: []string{RoleOwner}},
 	{key: "users", path: "/users", roles: []string{RoleOwner}},
 	{key: "password", path: "/password", roles: Roles},
@@ -90,7 +91,7 @@ var sections = []section{
 
 var staffRoles = []string{RoleOwner, RoleAdmin}
 
-var pageNames = []string{"login", "dashboard", "credits", "members", "member", "log", "sales", "receipt", "chat", "thread", "ads", "server", "settings", "users", "password"}
+var pageNames = []string{"login", "dashboard", "credits", "members", "member", "log", "sales", "receipt", "chat", "thread", "ads", "server", "system", "settings", "users", "password"}
 
 func New(options Options) (*Office, error) {
 	if options.Location == nil {
@@ -203,6 +204,7 @@ func (o *Office) routes(staticRoot fs.FS) {
 	post("/ads/google/{id}/toggle", staff, o.toggleGoogleAd)
 	post("/ads/google/{id}/delete", staff, o.deleteGoogleAd)
 	o.mux.Handle("GET "+b+"/server", o.require(serverRoles, o.server))
+	o.mux.Handle("GET "+b+"/system", o.require(serverRoles, o.systemLog))
 	o.mux.Handle("GET "+b+"/settings", o.require(owner, o.settings))
 	post("/settings", owner, o.saveSettings)
 	o.mux.Handle("GET "+b+"/users", o.require(owner, o.users))
@@ -362,6 +364,9 @@ func (o *Office) render(w http.ResponseWriter, r *http.Request, page string, sta
 			}
 			if s.key == "log" {
 				item.Badge, _ = o.options.Members.CountStuckChecks(r.Context())
+			}
+			if s.key == "system" {
+				item.Badge, _ = o.store.CountLogProblems(r.Context(), v.now.Add(-problemWindow))
 			}
 			v.Nav = append(v.Nav, item)
 		}

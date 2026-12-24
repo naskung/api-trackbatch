@@ -39,6 +39,7 @@ type Options struct {
 	TTLNotFound   time.Duration
 	Presence      PresenceStats
 	Logger        *slog.Logger
+	AccountLogger *slog.Logger
 	Members       *members.Service
 	Settings      *sitesettings.Service
 	Store         *storage.Store
@@ -56,14 +57,15 @@ type PresenceStats interface {
 }
 
 type Site struct {
-	adsTxt   []byte
-	assets   string
-	carriers []guideCarrier
-	catalog  Catalog
-	pages    map[string]*template.Template
-	options  Options
-	logger   *slog.Logger
-	mux      *http.ServeMux
+	adsTxt     []byte
+	assets     string
+	carriers   []guideCarrier
+	catalog    Catalog
+	pages      map[string]*template.Template
+	options    Options
+	logger     *slog.Logger
+	accountLog *slog.Logger
+	mux        *http.ServeMux
 }
 
 var pageNames = []string{"home", "guide", "privacy", "terms", "notfound", "appmissing", "account"}
@@ -96,7 +98,11 @@ func NewSite(options Options) (*Site, error) {
 	if options.ClientKey == nil {
 		options.ClientKey = func(r *http.Request) string { return r.RemoteAddr }
 	}
-	site := &Site{catalog: catalog, pages: pages, options: options, logger: logger, carriers: guideCarriers()}
+	accountLog := options.AccountLogger
+	if accountLog == nil {
+		accountLog = logger
+	}
+	site := &Site{catalog: catalog, pages: pages, options: options, logger: logger, accountLog: accountLog, carriers: guideCarriers()}
 	if options.Ads.TxtPath != "" {
 		content, err := os.ReadFile(options.Ads.TxtPath)
 		if err != nil {

@@ -168,7 +168,7 @@ func (s *Site) serveAccount(w http.ResponseWriter, r *http.Request) {
 	}
 	overview, err := m.Overview(r.Context(), current)
 	if err != nil {
-		s.logger.Error("read account failed", "error", err)
+		s.accountLog.Error("read account failed", "error", err)
 		http.Error(w, "internal error", http.StatusInternalServerError)
 		return
 	}
@@ -436,7 +436,7 @@ func (s *Site) reportTransfer(w http.ResponseWriter, r *http.Request) {
 	_, err = m.ReportTransfer(r.Context(), member, credits, at)
 	switch {
 	case err == nil:
-		s.logger.Info("member reported a transfer", "credits", credits)
+		s.accountLog.Info("member reported a transfer", "credits", credits)
 		back("transfer_sent")
 	case errors.Is(err, members.ErrTransferOff):
 		back("transfer_off")
@@ -447,7 +447,7 @@ func (s *Site) reportTransfer(w http.ResponseWriter, r *http.Request) {
 	case errors.Is(err, members.ErrTooManyTransfers):
 		back("transfer_many")
 	default:
-		s.logger.Error("report transfer failed", "error", err)
+		s.accountLog.Error("report transfer failed", "error", err)
 		back("transfer_error")
 	}
 }
@@ -468,7 +468,7 @@ func (s *Site) finishSignIn(w http.ResponseWriter, r *http.Request) {
 	case errors.Is(err, members.ErrSignInCancelled):
 		http.Redirect(w, r, "/account?notice=signin_cancelled", http.StatusSeeOther)
 	case err != nil:
-		s.logger.Warn("member sign-in failed", "error", err)
+		s.accountLog.Warn("member sign-in failed", "error", err)
 		http.Redirect(w, r, "/account?notice=signin_failed", http.StatusSeeOther)
 	default:
 		http.Redirect(w, r, "/account", http.StatusSeeOther)
@@ -496,7 +496,7 @@ func (s *Site) buyCredits(w http.ResponseWriter, r *http.Request) {
 	case errors.Is(err, members.ErrAutoTopUpOff), errors.Is(err, members.ErrUnknownPackage):
 		notice = "topup_off"
 	case err != nil:
-		s.logger.Error("start checkout failed", "error", err)
+		s.accountLog.Error("start checkout failed", "error", err)
 		notice = "payment_error"
 	}
 	if notice != "" {
@@ -518,7 +518,7 @@ func (s *Site) deleteAccount(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if err := m.DeleteAccount(w, r, member); err != nil {
-		s.logger.Error("delete account failed", "error", err)
+		s.accountLog.Error("delete account failed", "error", err)
 		http.Error(w, "internal error", http.StatusInternalServerError)
 		return
 	}
@@ -536,7 +536,7 @@ func (s *Site) stripeWebhook(w http.ResponseWriter, r *http.Request) {
 	case errors.Is(err, members.ErrBadSignature):
 		http.Error(w, "bad signature", http.StatusBadRequest)
 	case err != nil:
-		s.logger.Error("stripe webhook failed", "error", err)
+		s.accountLog.Error("stripe webhook failed", "error", err)
 		http.Error(w, "retry later", http.StatusInternalServerError)
 	default:
 		w.Header().Set("Content-Type", "application/json")
@@ -561,7 +561,7 @@ func (s *Site) headerMember(ctx context.Context, lang string, member storage.Mem
 	m := s.options.Members
 	summary, err := m.Summary(ctx, member.ID)
 	if err != nil {
-		s.logger.Error("read member summary failed", "error", err)
+		s.accountLog.Error("read member summary failed", "error", err)
 		return &headerMember{Credits: "–"}
 	}
 	out := &headerMember{Credits: groupDigits(int64(summary.Balance.Credits)), HasCredits: summary.Balance.Credits > 0, TransferOpen: summary.TransferOpen}

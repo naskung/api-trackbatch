@@ -1,10 +1,13 @@
 package tracking
 
 import (
+	"bytes"
 	"context"
 	"errors"
+	"log/slog"
 	"maps"
 	"path/filepath"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -811,5 +814,58 @@ func TestFreeRechecksChargeEachMemberOncePerNumber(t *testing.T) {
 	results, _ = svc.Check(ctx, alice, []Item{post1})
 	if results[0].Error != shipment.ErrCreditsRequired {
 		t.Fatalf("after the window a number costs a credit again: %+v", results[0])
+	}
+}
+
+func TestEachProviderCallIsLoggedWithCountsOnly(t *testing.T) {
+	ctx := context.Background()
+	var out bytes.Buffer
+	logger := slog.New(slog.NewTextHandler(&out, nil))
+	flash := &meteredProvider{
+		fakeProvider: &fakeProvider{statusOf: func(n string) shipment.Status {
+			if n == "TH0000000005AA" {
+				return shipment.StatusNotFound
+			}
+			return shipment.StatusInTransit
+		}},
+		failed: map[string]shipment.ErrorCode{
+			"TH0000000002AA": shipment.ErrQuotaExceeded,
+			"TH0000000003AA": shipment.ErrProviderRejected,
+			"TH0000000004AA": shipment.ErrProviderPending,
+		},
+	}
+	store, err := storage.Open(ctx, filepath.Join(t.TempDir(), "logged.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { store.Close() })
+	broken := &fakeProvider{err: provider.Fail(shipment.ErrTimeout, errors.New("fake timed out"))}
+	router := provider.NewRouter()
+	router.Assign(carrier.Flash, flash)
+	router.Assign(carrier.KEX, broken)
+	svc := NewService(store, router, Settings{
+		DailyLookupLimit: 100, MeteredMonthlyLimit: 3100, MeteredClientDailyLimit: 100, QuotaLocation: bangkokTest,
+		CacheTTL: time.Hour, CacheTTLDelivered: time.Hour, CacheTTLNotFound: time.Hour, ProviderTimeout: time.Second,
+	}, logger)
+	svc.SetClock(func() time.Time { return time.Date(2026, 12, 8, 10, 0, 0, 0, bangkokTest) })
+
+	items := flashItems("TH0000000001AA", "TH0000000002AA", "TH0000000003AA", "TH0000000004AA", "TH0000000005AA")
+	items = append(items, Item{Carrier: carrier.KEX, Number: "123456789012"}, Item{Carrier: carrier.KEX, Number: "123456789013"})
+	if _, err := svc.Check(ctx, Caller{ClientID: "client"}, items); err != nil {
+		t.Fatal(err)
+	}
+	text := out.String()
+	for _, want := range []string{
+		`msg="tracking batch" provider=fake carrier=flash count=2 results=1 not_found=0 pending=0 failed=1 errors=quota_exceeded:1 ms=`,
+		`msg="tracking batch" provider=fake carrier=flash count=2 results=0 not_found=0 pending=1 failed=1 errors=provider_pending:1,provider_rejected:1 ms=`,
+		`msg="tracking batch" provider=fake carrier=flash count=1 results=1 not_found=1 pending=0 failed=0 errors="" ms=`,
+		`msg="tracking provider failed" provider=fake carrier=kex count=2 code=timeout ms=`,
+	} {
+		if !strings.Contains(text, want) {
+			t.Fatalf("missing %q in:\n%s", want, text)
+		}
+	}
+	if strings.Contains(text, "TH00000000") || strings.Contains(text, "12345678901") {
+		t.Fatalf("a tracking number reached the log:\n%s", text)
 	}
 }

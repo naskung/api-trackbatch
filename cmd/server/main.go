@@ -17,6 +17,7 @@ import (
 	"github.com/naskung/api-trackbatch/internal/config"
 	"github.com/naskung/api-trackbatch/internal/httpapi"
 	"github.com/naskung/api-trackbatch/internal/members"
+	"github.com/naskung/api-trackbatch/internal/oplog"
 	"github.com/naskung/api-trackbatch/internal/provider"
 	"github.com/naskung/api-trackbatch/internal/provider/seventeentrack"
 	"github.com/naskung/api-trackbatch/internal/provider/thailandpost"
@@ -36,14 +37,15 @@ const (
 )
 
 func main() {
-	logger := slog.New(slog.NewTextHandler(os.Stdout, &slog.HandlerOptions{Level: slog.LevelInfo}))
-	if err := run(logger); err != nil {
+	base := slog.NewTextHandler(os.Stdout, &slog.HandlerOptions{Level: slog.LevelInfo})
+	logger := slog.New(base)
+	if err := run(base); err != nil {
 		logger.Error("server stopped", "error", err)
 		os.Exit(1)
 	}
 }
 
-func run(logger *slog.Logger) error {
+func run(base slog.Handler) error {
 	started := time.Now()
 	if err := config.LoadDotEnv(".env"); err != nil {
 		return fmt.Errorf("load .env: %w", err)
@@ -62,17 +64,24 @@ func run(logger *slog.Logger) error {
 	}
 	defer store.Close()
 
+	recorder := oplog.NewRecorder(store, base)
+	recorder.Start()
+	defer recorder.Close()
+	logger := slog.New(recorder.Handler(base))
+	area := func(name string) *slog.Logger { return logger.With(oplog.AreaKey, name) }
+	serverLog := area(oplog.AreaServer)
+
 	salt, err := store.ClientHashSalt(ctx)
 	if err != nil {
 		return err
 	}
 
-	counter, err := visitors.New(ctx, store, visitors.Options{Location: bangkok, Logger: logger})
+	counter, err := visitors.New(ctx, store, visitors.Options{Location: bangkok, Logger: area(oplog.AreaSite)})
 	if err != nil {
 		return err
 	}
 
-	router := buildRouter(cfg, logger)
+	router := buildRouter(cfg, area(oplog.AreaTracking))
 	service := tracking.NewService(store, router, tracking.Settings{
 		CacheTTL:                cfg.CacheTTL,
 		CacheTTLDelivered:       cfg.CacheTTLDelivered,
@@ -86,7 +95,7 @@ func run(logger *slog.Logger) error {
 		RecheckKey:              []byte(cfg.RecheckHashKey),
 		ProviderTimeout:         cfg.ProviderTimeout,
 		QuotaLocation:           bangkok,
-	}, logger)
+	}, area(oplog.AreaTracking))
 
 	settings := sitesettings.New(store)
 	m := cfg.Members
@@ -101,7 +110,7 @@ func run(logger *slog.Logger) error {
 		HTTPClient:    &http.Client{Timeout: 20 * time.Second},
 		SecureCookies: m.SecureCookies(),
 		Location:      bangkok,
-		Logger:        logger,
+		Logger:        area(oplog.AreaMembers),
 	})
 	support := chat.New(store, m.SecureCookies())
 
@@ -115,11 +124,11 @@ func run(logger *slog.Logger) error {
 	if accounts.Enabled() {
 		service.UseCredits(accounts)
 		apiOptions.Accounts = accounts
-		logger.Info("members enabled", "payments", accounts.StripeConfigured())
+		serverLog.Info("members enabled", "payments", accounts.StripeConfigured())
 	}
 	var site *web.Site
 	apiOptions.Site = func(r *http.Request) any { return site.AppInfo(r) }
-	api := httpapi.NewServer(service, ratelimit.NewPerMinute(cfg.RateLimitPerMinute, cfg.RateLimitBurst), apiOptions, logger)
+	api := httpapi.NewServer(service, ratelimit.NewPerMinute(cfg.RateLimitPerMinute, cfg.RateLimitBurst), apiOptions, area(oplog.AreaTracking))
 
 	site, err = web.NewSite(web.Options{
 		Ads:           cfg.Ads,
@@ -129,7 +138,8 @@ func run(logger *slog.Logger) error {
 		TTLDelivered:  cfg.CacheTTLDelivered,
 		TTLNotFound:   cfg.CacheTTLNotFound,
 		Presence:      counter,
-		Logger:        logger,
+		Logger:        area(oplog.AreaSite),
+		AccountLogger: area(oplog.AreaMembers),
 		Members:       accounts,
 		Settings:      settings,
 		Store:         store,
@@ -163,7 +173,7 @@ func run(logger *slog.Logger) error {
 		BackupDir:        cfg.BackupDir,
 		StartedAt:        started,
 		Location:         bangkok,
-		Logger:           logger,
+		Logger:           area(oplog.AreaOffice),
 	})
 	if err != nil {
 		return err
@@ -173,7 +183,7 @@ func run(logger *slog.Logger) error {
 	front.Handle(office.Base()+"/", office)
 	front.Handle("/", site)
 
-	go purgeLoop(ctx, store, logger, accounts, support)
+	go purgeLoop(ctx, store, serverLog, accounts, support)
 
 	server := &http.Server{
 		Addr:              cfg.Addr,
@@ -186,7 +196,7 @@ func run(logger *slog.Logger) error {
 
 	errs := make(chan error, 1)
 	go func() {
-		logger.Info("listening", "addr", cfg.Addr, "flutter_web_dir", cfg.FlutterWebDir, "database", cfg.DatabasePath, "back_office", cfg.AdminPath)
+		serverLog.Info("listening", "addr", cfg.Addr, "flutter_web_dir", cfg.FlutterWebDir, "database", cfg.DatabasePath, "back_office", cfg.AdminPath)
 		if err := server.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
 			errs <- err
 		}
@@ -198,6 +208,7 @@ func run(logger *slog.Logger) error {
 		return err
 	case <-ctx.Done():
 	}
+	serverLog.Info("shutting down")
 	shutdownCtx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
 	defer cancel()
 	return server.Shutdown(shutdownCtx)
@@ -271,6 +282,9 @@ func purgeLoop(ctx context.Context, store *storage.Store, logger *slog.Logger, a
 		}
 		if err := support.Purge(ctx); err != nil {
 			logger.Error("purge old chats failed", "error", err)
+		}
+		if _, err := store.PurgeSystemLog(ctx, time.Now().Add(-oplog.Retention)); err != nil {
+			logger.Error("purge system log failed", "error", err)
 		}
 	}
 	purge()

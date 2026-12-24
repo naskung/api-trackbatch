@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/naskung/api-trackbatch/internal/carrier"
+	"github.com/naskung/api-trackbatch/internal/oplog"
 	"github.com/naskung/api-trackbatch/internal/provider"
 	"github.com/naskung/api-trackbatch/internal/shipment"
 	"github.com/naskung/api-trackbatch/internal/storage"
@@ -605,11 +606,13 @@ func (s *Service) fetchBatch(b batch) {
 		numbers[i] = p.key.Number
 	}
 	checkedAt := s.now().UTC()
+	started := time.Now()
 	outcomes, err := b.provider.Track(ctx, b.carrier, numbers)
 	if err != nil {
 		code := provider.ErrorCodeOf(err)
-		s.logger.Warn("tracking provider failed",
-			"provider", b.provider.Name(), "carrier", b.carrier, "count", len(numbers), "code", code, "error", err)
+		s.logger.Warn(oplog.MsgProviderFailed,
+			"provider", b.provider.Name(), "carrier", b.carrier, "count", len(numbers), "code", code,
+			"ms", time.Since(started).Milliseconds(), "error", err)
 		for _, p := range b.lookups {
 			p.unused = true
 			s.finish(p, Result{Carrier: p.key.Carrier, Number: p.key.Number, Error: code})
@@ -617,10 +620,20 @@ func (s *Service) fetchBatch(b batch) {
 		return
 	}
 
+	took := time.Since(started).Milliseconds()
+	results, notFound := 0, 0
+	failed := make(map[string]int)
+	defer func() {
+		pending := failed[string(shipment.ErrProviderPending)]
+		s.logger.Info(oplog.MsgTrackingBatch,
+			"provider", b.provider.Name(), "carrier", b.carrier, "count", len(numbers), "results", results,
+			"not_found", notFound, "pending", pending, "failed", len(numbers)-results-pending, "errors", oplog.SortedCounts(failed), "ms", took)
+	}()
 	for _, p := range b.lookups {
 		outcome, ok := outcomes[p.key.Number]
 		if !ok {
 			p.unused = true
+			failed[string(shipment.ErrProviderUnavailable)]++
 			s.finish(p, Result{Carrier: p.key.Carrier, Number: p.key.Number, Error: shipment.ErrProviderUnavailable})
 			continue
 		}
@@ -630,8 +643,13 @@ func (s *Service) fetchBatch(b batch) {
 			if code == "" {
 				code = shipment.ErrProviderUnavailable
 			}
+			failed[string(code)]++
 			s.finish(p, Result{Carrier: p.key.Carrier, Number: p.key.Number, Error: code, CheckedAt: checkedAt})
 			continue
+		}
+		results++
+		if outcome.Report.Status == shipment.StatusNotFound {
+			notFound++
 		}
 		report := *outcome.Report
 		if report.Events == nil {
