@@ -41,6 +41,7 @@ func (o *Office) renderLogin(w http.ResponseWriter, r *http.Request, problem str
 
 type creditsData struct {
 	Totals    members.Totals
+	Quota     *providerQuotaTile
 	Packages  []sitesettings.Package
 	Query     string
 	Detail    *members.MemberDetail
@@ -53,6 +54,7 @@ func (o *Office) credits(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
 	data := creditsData{Query: strings.TrimSpace(r.URL.Query().Get("code"))}
 	data.Totals, _ = o.options.Members.Totals(ctx)
+	data.Quota = o.providerQuota(ctx, data.Totals.Outstanding)
 	settings, _ := o.options.Settings.Get(ctx)
 	data.Packages = settings.Packages
 	if data.Query != "" {

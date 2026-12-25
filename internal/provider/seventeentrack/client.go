@@ -155,7 +155,22 @@ type envelope struct {
 		Accepted []acceptedItem `json:"accepted"`
 		Rejected []rejectedItem `json:"rejected"`
 		Errors   []apiError     `json:"errors"`
+		Quota
 	} `json:"data"`
+}
+
+type Quota struct {
+	Total     int `json:"quota_total"`
+	Used      int `json:"quota_used"`
+	Remaining int `json:"quota_remain"`
+}
+
+func (c *Client) Quota(ctx context.Context) (Quota, error) {
+	var env envelope
+	if err := c.post(ctx, "/getquota", struct{}{}, &env); err != nil {
+		return Quota{}, err
+	}
+	return env.Data.Quota, nil
 }
 
 type apiError struct {
@@ -451,11 +466,10 @@ func withoutEvents(info trackInfo, status shipment.Status, settling bool) (shipm
 	case status == shipment.StatusUnknown:
 		return shipment.Report{}, AnswerNone, false
 	}
-	answer := AnswerEmpty
-	if info.LatestStatus.SubStatus == "NotFound_InvalidCode" {
-		answer = AnswerInvalid
+	if info.LatestStatus.SubStatus != "NotFound_InvalidCode" {
+		return shipment.Report{}, AnswerEmpty, false
 	}
-	return shipment.NotFoundReport(), answer, !settling
+	return shipment.NotFoundReport(), AnswerInvalid, !settling
 }
 
 func synced(info trackInfo) (answered, ok bool) {

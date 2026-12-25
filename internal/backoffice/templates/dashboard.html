@@ -38,6 +38,7 @@
     <strong>{{.Revenue}}</strong>
     <small>{{.RevenueAll}}</small>
   </div>
+  {{- template "provider-quota" ($.Part .ProviderQuota)}}
   {{- end}}
   <a class="stat stat-link{{if .Unread}} needs-action{{end}}" href="{{$.Base}}/chat" data-kpi="chat">
     <span class="stat-icon">{{template "icon" "chat"}}</span>

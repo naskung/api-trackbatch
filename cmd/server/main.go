@@ -83,7 +83,7 @@ func run(base slog.Handler) error {
 		return err
 	}
 
-	router := buildRouter(cfg, area(oplog.AreaTracking))
+	router, seventeen := buildRouter(cfg, area(oplog.AreaTracking))
 	service := tracking.NewService(store, router, tracking.Settings{
 		CacheTTL:                cfg.CacheTTL,
 		CacheTTLDelivered:       cfg.CacheTTLDelivered,
@@ -158,6 +158,13 @@ func run(base slog.Handler) error {
 		return err
 	}
 
+	var providerQuota func(context.Context) (backoffice.ProviderQuota, error)
+	if seventeen != nil {
+		providerQuota = func(ctx context.Context) (backoffice.ProviderQuota, error) {
+			quota, err := seventeen.Quota(ctx)
+			return backoffice.ProviderQuota(quota), err
+		}
+	}
 	office, err := backoffice.New(backoffice.Options{
 		Base:             cfg.AdminPath,
 		Store:            store,
@@ -175,6 +182,7 @@ func run(base slog.Handler) error {
 		WebDir:           cfg.FlutterWebDir,
 		BackupDir:        cfg.BackupDir,
 		StartedAt:        started,
+		ProviderQuota:    providerQuota,
 		Location:         bangkok,
 		Logger:           area(oplog.AreaOffice),
 	})
@@ -217,7 +225,7 @@ func run(base slog.Handler) error {
 	return server.Shutdown(shutdownCtx)
 }
 
-func buildRouter(cfg config.Config, logger *slog.Logger) *provider.Router {
+func buildRouter(cfg config.Config, logger *slog.Logger) (*provider.Router, *seventeentrack.Client) {
 	httpClient := &http.Client{Timeout: cfg.ProviderTimeout}
 	router := provider.NewRouter()
 
@@ -264,7 +272,7 @@ func buildRouter(cfg config.Config, logger *slog.Logger) *provider.Router {
 		}
 		assign(c.Code, choice)
 	}
-	return router
+	return router, seventeen
 }
 
 func purgeLoop(ctx context.Context, store *storage.Store, logger *slog.Logger, accounts *members.Service, support *chat.Service) {

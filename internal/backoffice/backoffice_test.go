@@ -40,6 +40,7 @@ type office struct {
 	now      time.Time
 	host     hoststats.Host
 	backups  string
+	quota    func() (ProviderQuota, error)
 }
 
 func newOffice(t *testing.T) *office {
@@ -81,6 +82,12 @@ func newOffice(t *testing.T) *office {
 		ClientKey: func(*http.Request) string { return "client" }, Location: location,
 		DatabasePath: dbPath, WebDir: webDir, BackupDir: env.backups, ProgramPath: program, StartedAt: env.now.Add(-3 * time.Hour),
 		Host: func() hoststats.Host { return env.host },
+		ProviderQuota: func(context.Context) (ProviderQuota, error) {
+			if env.quota == nil {
+				return ProviderQuota{Total: 1000, Remaining: 1000}, nil
+			}
+			return env.quota()
+		},
 	})
 	if err != nil {
 		t.Fatal(err)

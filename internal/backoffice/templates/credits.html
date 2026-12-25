@@ -12,6 +12,7 @@
   </div>
   <div class="stat"><span>{{$.T "admin.dash.outstanding"}}</span><strong>{{$.Num .Totals.Outstanding}}</strong></div>
   <div class="stat"><span>{{$.T "admin.dash.used_month"}}</span><strong>{{$.Num .Totals.UsedInPeriod}}</strong></div>
+  {{- template "provider-quota" ($.Part .Quota)}}
 </div>
 
 <section class="card" id="transfers">

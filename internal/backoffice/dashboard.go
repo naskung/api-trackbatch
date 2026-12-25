@@ -26,6 +26,7 @@ type dashboardData struct {
 	Revenue          string
 	RevenueAll       string
 	Totals           members.Totals
+	ProviderQuota    *providerQuotaTile
 	Unread           int
 	Settings         sitesettings.Values
 	GoogleConfigured bool
@@ -109,6 +110,7 @@ func (o *Office) staffCharts(r *http.Request, v view, data *dashboardData, span 
 	if data.Totals, err = o.options.Members.Totals(ctx); err != nil {
 		o.logger.Error("read credit totals failed", "error", err)
 	}
+	data.ProviderQuota = o.providerQuota(ctx, data.Totals.Outstanding)
 	data.ShowTransfers = true
 	if data.Transfers, err = o.options.Members.CountPendingTransfers(ctx); err != nil {
 		o.logger.Error("count transfer reports failed", "error", err)

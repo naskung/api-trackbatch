@@ -310,7 +310,7 @@ func TestAskingAgainForAWaitingNumberIsOneQuickCall(t *testing.T) {
 	}
 }
 
-func TestNotFoundIsOnlyFinalWhenTheCarrierAnswered(t *testing.T) {
+func TestNotFoundIsOnlyFinalForAnInvalidNumber(t *testing.T) {
 	for name, tc := range map[string]struct {
 		settle  time.Duration
 		known   bool
@@ -320,9 +320,10 @@ func TestNotFoundIsOnlyFinalWhenTheCarrierAnswered(t *testing.T) {
 	}{
 		"new number, carrier has nothing yet":  {settle: time.Hour, info: notFoundInfo("NotFound_Other", "Success"), pending: true, answer: AnswerEmpty},
 		"new number, sync failed":              {settle: time.Hour, info: notFoundInfo("NotFound_Other", "Failure"), pending: true, answer: AnswerSyncFailed},
-		"settled number, carrier has nothing":  {settle: time.Nanosecond, info: notFoundInfo("NotFound_Other", "Success"), answer: AnswerEmpty},
+		"new number, carrier says it is bad":   {settle: time.Hour, info: notFoundInfo("NotFound_InvalidCode", "Success"), pending: true, answer: AnswerInvalid},
+		"settled number, carrier has nothing":  {settle: time.Nanosecond, info: notFoundInfo("NotFound_Other", "Success"), pending: true, answer: AnswerEmpty},
 		"settled number, sync still failing":   {settle: time.Nanosecond, info: notFoundInfo("NotFound_Other", "Failure"), pending: true, answer: AnswerSyncFailed},
-		"older number, carrier has nothing":    {settle: time.Hour, known: true, info: notFoundInfo("NotFound_Other", "Success"), answer: AnswerEmpty},
+		"older number, carrier has nothing":    {settle: time.Hour, known: true, info: notFoundInfo("NotFound_Other", "Success"), pending: true, answer: AnswerEmpty},
 		"older number, carrier says it is bad": {settle: time.Hour, known: true, info: notFoundInfo("NotFound_InvalidCode", "Success"), answer: AnswerInvalid},
 		"older number, sync failed":            {settle: time.Hour, known: true, info: notFoundInfo("NotFound_Other", "Failure"), pending: true, answer: AnswerSyncFailed},
 	} {
@@ -352,6 +353,20 @@ func TestWaitingNumbersAreForgottenAfterAWhile(t *testing.T) {
 	client.startWaiting(numberRef{Number: "TH0000000004AA", Carrier: 100235})
 	if _, ok := client.waiting[old]; ok || len(client.waiting) != 1 {
 		t.Fatalf("waiting = %v", client.waiting)
+	}
+}
+
+func TestQuotaReadsTheRealBalance(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/getquota" || r.Method != http.MethodPost || r.Header.Get("17token") != "key" {
+			t.Errorf("unexpected call %s %s", r.Method, r.URL.Path)
+		}
+		w.Write([]byte(`{"code":0,"data":{"quota_total":200,"quota_used":88,"quota_remain":112,"today_used":44,"max_track_daily":0}}`))
+	}))
+	defer server.Close()
+	quota, err := New(Config{BaseURL: server.URL, APIKey: "key"}).Quota(context.Background())
+	if err != nil || quota != (Quota{Total: 200, Used: 88, Remaining: 112}) {
+		t.Fatalf("quota = %+v, %v", quota, err)
 	}
 }
 

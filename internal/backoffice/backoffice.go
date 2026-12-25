@@ -51,6 +51,7 @@ type Options struct {
 	ProgramPath      string
 	StartedAt        time.Time
 	Host             func() hoststats.Host
+	ProviderQuota    func(context.Context) (ProviderQuota, error)
 	Location         *time.Location
 	Logger           *slog.Logger
 }
@@ -66,6 +67,7 @@ type Office struct {
 	lockouts     *lockouts
 	loginLimiter *ratelimit.Limiter
 	now          func() time.Time
+	quotaReading quotaReading
 }
 
 type section struct {

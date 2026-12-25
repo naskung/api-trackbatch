@@ -83,6 +83,22 @@
 </section>
 {{end}}{{end}}
 
+{{define "provider-quota"}}{{$v := .V}}{{with .C}}
+  <div class="stat tone-blue{{if .Short}} needs-action{{end}}" data-provider-quota="{{if .Known}}{{.Remaining}}{{end}}">
+    <span class="stat-icon">{{template "icon" "checks"}}</span>
+    <span class="stat-label">{{$v.T "admin.dash.provider_quota"}}</span>
+    <strong>{{if .Known}}{{$v.Num .Remaining}}{{else}}—{{end}}</strong>
+    {{- if .Known}}
+    <small>{{$v.T "admin.dash.provider_quota_used" "used" ($v.Num .Used) "total" ($v.Num .Total)}}</small>
+    {{- else}}
+    <small>{{$v.T "admin.dash.provider_quota_unknown"}}</small>
+    {{- end}}
+    {{- if .Short}}
+    <small class="stat-alert">{{$v.T "admin.dash.provider_quota_short" "n" ($v.Num .Short)}}</small>
+    {{- end}}
+  </div>
+{{- end}}{{end}}
+
 {{define "donut-chart"}}{{$v := .V}}{{with .C}}
 <section class="card chart-card chart-donut" data-chart="{{.Key}}">
   <header class="chart-head">
