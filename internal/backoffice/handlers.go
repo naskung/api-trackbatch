@@ -417,6 +417,7 @@ type settingsData struct {
 	PackagesText     string
 	Days             []string
 	StripeConfigured bool
+	NumberCost       string
 }
 
 func (o *Office) settings(w http.ResponseWriter, r *http.Request) {
@@ -427,6 +428,7 @@ func (o *Office) settings(w http.ResponseWriter, r *http.Request) {
 	o.render(w, r, "settings", http.StatusOK, settingsData{
 		Values: values, PackagesText: sitesettings.FormatPackages(values.Packages),
 		Days: sitesettings.SupportDays, StripeConfigured: o.options.StripeConfigured,
+		NumberCost: sitesettings.FormatNumberCost(values.NumberCost),
 	})
 }
 
@@ -443,6 +445,9 @@ func (o *Office) saveSettings(w http.ResponseWriter, r *http.Request) {
 	}
 	pool, errPool := strconv.Atoi(strings.TrimSpace(orZero(f.Get("credit_pool"))))
 	customMin, errCustom := strconv.Atoi(strings.TrimSpace(orZero(f.Get("custom_min"))))
+	numberCost, errCost := sitesettings.ParseNumberCost(f.Get("number_cost"))
+	freeNumbers, errFree := strconv.Atoi(strings.TrimSpace(orZero(f.Get("free_numbers"))))
+	otherCosts, errOther := strconv.Atoi(strings.TrimSpace(orZero(f.Get("other_costs"))))
 	months, errMonths := strconv.Atoi(strings.TrimSpace(f.Get("credit_expiry_months")))
 	values := sitesettings.Values{
 		AutoTopUp:          f.Get("auto_top_up") == "1",
@@ -459,8 +464,11 @@ func (o *Office) saveSettings(w http.ResponseWriter, r *http.Request) {
 		ReceiptName:        f.Get("receipt_name"),
 		ReceiptAddress:     f.Get("receipt_address"),
 		ReceiptTaxID:       f.Get("receipt_tax_id"),
+		NumberCost:         numberCost,
+		FreeNumbers:        freeNumbers,
+		OtherCostsBaht:     otherCosts,
 	}
-	if errPool != nil || errCustom != nil || errMonths != nil || values.Validate() != nil {
+	if errPool != nil || errCost != nil || errFree != nil || errOther != nil || errCustom != nil || errMonths != nil || values.Validate() != nil {
 		o.redirect(w, r, "/settings", "err", "bad_settings")
 		return
 	}

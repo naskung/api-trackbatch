@@ -20,7 +20,8 @@ func TestSettingsStartWithDefaultsAndRoundTrip(t *testing.T) {
 
 	v, err := svc.Get(ctx)
 	if err != nil || v.CreditExpiryMonths != 12 || v.SupportDays != DaysMonSat || v.AutoTopUp || !v.ChatEnabled || len(v.Packages) != 0 ||
-		v.SupportPhone != "090-9966818" || v.SupportHours != "09.00–17.00" || v.CustomMinCredits != 50 || v.CustomOn() {
+		v.SupportPhone != "090-9966818" || v.SupportHours != "09.00–17.00" || v.CustomMinCredits != 50 || v.CustomOn() ||
+		v.NumberCost != 0 || v.FreeNumbers != DefaultFreeNumbers || v.OtherCostsBaht != 0 {
 		t.Fatalf("defaults = %+v, %v", v, err)
 	}
 	v.AutoTopUp = true
@@ -30,12 +31,18 @@ func TestSettingsStartWithDefaultsAndRoundTrip(t *testing.T) {
 	v.CustomMinCredits = 0
 	v.SupportHours = "09.00–17.00"
 	v.ChatEnabled = false
+	v.NumberCost = 7825
+	v.FreeNumbers = 0
+	v.OtherCostsBaht = 350
 	if err := svc.Save(ctx, v); err != nil {
 		t.Fatalf("save: %v", err)
 	}
 	got, _ := New(store).Get(ctx)
 	if !got.AutoTopUp || got.ChatEnabled || got.PromptPayAccount != "0812345678" || got.CreditPool != 1000 || FormatPackages(got.Packages) != "100:99, 500:399" {
 		t.Fatalf("reloaded = %+v", got)
+	}
+	if got.NumberCost != 7825 || got.FreeNumbers != 0 || got.OtherCostsBaht != 350 {
+		t.Fatalf("reloaded costs = %d %d %d", got.NumberCost, got.FreeNumbers, got.OtherCostsBaht)
 	}
 	if p, ok := got.Package(500); !ok || p.PriceBaht != 399 {
 		t.Fatalf("package 500 = %+v %v", p, ok)
@@ -67,12 +74,13 @@ func TestSettingsRejectBadValues(t *testing.T) {
 	}
 	bad := Defaults()
 	bad.CustomMinCredits = -1
+	bad.OtherCostsBaht = -1
 	bad.CreditExpiryMonths = 0
 	bad.SupportPhone = strings.Repeat("9", 81)
 	bad.SupportDays = "sundays"
 	bad.ReceiptAddress = strings.Repeat("ก", MaxReceiptAddress+1)
 	err := bad.Validate()
-	for _, want := range []string{"expiry", "80 characters", "support days", "custom pack", "receipt address"} {
+	for _, want := range []string{"expiry", "80 characters", "support days", "custom pack", "receipt address", "costs"} {
 		if err == nil || !strings.Contains(err.Error(), want) {
 			t.Errorf("want error about %q, got %v", want, err)
 		}
@@ -114,5 +122,24 @@ func TestCustomAmountsFollowThePackTiers(t *testing.T) {
 	none := Defaults()
 	if _, ok := none.Price(100); ok || none.CustomOn() {
 		t.Fatal("no custom amounts without packages to price them")
+	}
+}
+
+func TestNumberCostKeepsFourDecimals(t *testing.T) {
+	for text, want := range map[string]struct {
+		cost int
+		show string
+	}{
+		"": {0, "0"}, "0": {0, "0"}, "0.8": {8000, "0.80"}, " 0.80 ": {8000, "0.80"}, "0.7825": {7825, "0.7825"}, "1.": {10000, "1"}, "12.05": {120500, "12.05"},
+	} {
+		got, err := ParseNumberCost(text)
+		if err != nil || got != want.cost || FormatNumberCost(got) != want.show {
+			t.Errorf("ParseNumberCost(%q) = %d %v, shown as %q", text, got, err, FormatNumberCost(got))
+		}
+	}
+	for _, text := range []string{"-1", "+1", "0.80001", ".5", "1,5", "0.8.1", "abc", "1e3", "12345"} {
+		if got, err := ParseNumberCost(text); err == nil {
+			t.Errorf("ParseNumberCost(%q) = %d, want an error", text, got)
+		}
 	}
 }

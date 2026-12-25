@@ -64,6 +64,36 @@
   {{- end}}
 </div>
 
+{{- if .Staff}}
+{{- with .Profit}}
+<section class="card profit" data-profit="{{if .Known}}{{.Profit}}{{end}}">
+  <div class="profit-result">
+    <h2>{{$.T "admin.profit.title"}}</h2>
+    <p class="muted">{{$.T "admin.profit.note"}}</p>
+    {{- if .Known}}
+    <p class="profit-figure {{if lt .Profit 0}}is-loss{{else}}is-gain{{end}}"><span>{{if lt .Profit 0}}{{$.T "admin.profit.loss"}}{{else}}{{$.T "admin.profit.gain"}}{{end}}</span> <strong>{{$.Abs .Profit}}</strong></p>
+    {{- else}}
+    <p class="profit-figure"><strong>—</strong></p>
+    <p class="muted">{{$.T "admin.profit.unknown"}}</p>
+    {{- end}}
+  </div>
+  <div class="profit-detail">
+    <dl>
+      <div><dt>{{$.T "admin.profit.revenue"}}</dt><dd>{{$.Amount .Revenue}}</dd></div>
+      <div><dt>{{$.T "admin.profit.quota"}}{{if .Known}}<small>{{$.T "admin.profit.quota_note" "used" ($.Num .Used) "free" ($.Num .FreeUsed) "paid" ($.Num .PaidUsed)}}{{if .CostSet}} {{$.T "admin.profit.quota_price" "cost" .NumberCost}}{{end}}</small>{{end}}</dt><dd>{{if .Known}}− {{$.Baht .QuotaCost}}{{else}}—{{end}}</dd></div>
+      <div><dt>{{$.T "admin.profit.other"}}</dt><dd>− {{$.Baht .OtherCosts}}</dd></div>
+    </dl>
+    {{- if and .Known .CostSet .Outstanding}}
+    <p class="muted" data-profit-later="{{.Later}}">{{if lt .Later 0}}{{$.T "admin.profit.later_loss" "n" ($.Num .Outstanding) "amount" ($.Abs .Later)}}{{else}}{{$.T "admin.profit.later_gain" "n" ($.Num .Outstanding) "amount" ($.Abs .Later)}}{{end}}</p>
+    {{- end}}
+    {{- if not .CostSet}}
+    <p class="chart-alert" data-cost-missing>{{$.T "admin.profit.cost_missing"}}{{if eq $.User.Role "owner"}} <a href="{{$.Base}}/settings#costs">{{$.T "admin.profit.set_cost"}}</a>{{end}}</p>
+    {{- end}}
+  </div>
+</section>
+{{- end}}
+{{- end}}
+
 <div class="chart-grid">
   <div class="chart-wide">{{template "bar-chart" ($.Part .VisitorChart)}}</div>
   <div class="chart-side">{{template "donut-chart" ($.Part .SplitChart)}}</div>

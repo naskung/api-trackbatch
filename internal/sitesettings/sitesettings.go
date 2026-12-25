@@ -39,6 +39,9 @@ type Values struct {
 	ReceiptName        string
 	ReceiptAddress     string
 	ReceiptTaxID       string
+	NumberCost         int
+	FreeNumbers        int
+	OtherCostsBaht     int
 }
 
 const (
@@ -47,6 +50,10 @@ const (
 	DefaultCustomMin    = 50
 	MaxCustomCredits    = 1000000
 	MaxReceiptAddress   = 300
+	DefaultFreeNumbers  = 200
+	CostPerBaht         = 10000
+	maxNumberCost       = 1000 * CostPerBaht
+	maxAmount           = 1000000000
 )
 
 func Defaults() Values {
@@ -57,6 +64,7 @@ func Defaults() Values {
 		SupportHours:       DefaultSupportHours,
 		SupportDays:        DaysMonSat,
 		ChatEnabled:        true,
+		FreeNumbers:        DefaultFreeNumbers,
 	}
 }
 
@@ -99,6 +107,9 @@ func (v Values) Validate() error {
 	var errs []error
 	if v.CreditPool < 0 {
 		errs = append(errs, errors.New("credit pool must not be negative"))
+	}
+	if v.NumberCost < 0 || v.NumberCost > maxNumberCost || v.FreeNumbers < 0 || v.FreeNumbers > maxAmount || v.OtherCostsBaht < 0 || v.OtherCostsBaht > maxAmount {
+		errs = append(errs, errors.New("costs must not be negative or too large"))
 	}
 	if v.CustomMinCredits < 0 || v.CustomMinCredits > MaxCustomCredits {
 		errs = append(errs, errors.New("custom pack minimum must be 0 to 1000000 credits"))
@@ -149,6 +160,30 @@ func FormatPackages(packages []Package) string {
 		parts[i] = strconv.Itoa(p.Credits) + ":" + strconv.Itoa(p.PriceBaht)
 	}
 	return strings.Join(parts, ", ")
+}
+
+func ParseNumberCost(text string) (int, error) {
+	text = strings.TrimSpace(text)
+	if text == "" {
+		return 0, nil
+	}
+	whole, fraction, _ := strings.Cut(text, ".")
+	digits := whole + fraction
+	if whole == "" || len(whole) > 4 || len(fraction) > 4 || strings.Trim(digits, "0123456789") != "" {
+		return 0, fmt.Errorf("%q must be baht with at most 4 decimals", text)
+	}
+	return strconv.Atoi(digits + strings.Repeat("0", 4-len(fraction)))
+}
+
+func FormatNumberCost(cost int) string {
+	whole, fraction := cost/CostPerBaht, strings.TrimRight(fmt.Sprintf("%04d", cost%CostPerBaht), "0")
+	if fraction == "" {
+		return strconv.Itoa(whole)
+	}
+	if len(fraction) == 1 {
+		fraction += "0"
+	}
+	return strconv.Itoa(whole) + "." + fraction
 }
 
 type Store interface {
@@ -207,6 +242,11 @@ func (s *Service) Get(ctx context.Context) (Values, error) {
 	if n, err := strconv.Atoi(raw[prefix+"credit_expiry_months"]); err == nil && n >= 1 && n <= 60 {
 		v.CreditExpiryMonths = n
 	}
+	for key, target := range map[string]*int{"number_cost": &v.NumberCost, "free_numbers": &v.FreeNumbers, "other_costs": &v.OtherCostsBaht} {
+		if n, err := strconv.Atoi(raw[prefix+key]); err == nil && n >= 0 {
+			*target = n
+		}
+	}
 	s.cached = &v
 	return clone(v), nil
 }
@@ -230,6 +270,9 @@ func (s *Service) Save(ctx context.Context, v Values) error {
 		prefix + "receipt_name":         strings.TrimSpace(v.ReceiptName),
 		prefix + "receipt_address":      cleanLines(v.ReceiptAddress),
 		prefix + "receipt_tax_id":       strings.TrimSpace(v.ReceiptTaxID),
+		prefix + "number_cost":          strconv.Itoa(v.NumberCost),
+		prefix + "free_numbers":         strconv.Itoa(v.FreeNumbers),
+		prefix + "other_costs":          strconv.Itoa(v.OtherCostsBaht),
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()

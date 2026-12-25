@@ -695,6 +695,68 @@ summary:focus-visible {
   color: #c2410c;
 }
 
+.profit {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 2fr);
+  gap: 18px 32px;
+  margin-bottom: 18px;
+}
+
+.profit h2,
+.profit p {
+  margin: 0;
+}
+
+.profit .profit-figure {
+  margin-top: 14px;
+}
+
+.grid-form.is-top {
+  align-items: start;
+}
+
+.profit-figure span {
+  font-weight: 600;
+}
+
+.profit-figure strong {
+  display: block;
+  color: inherit;
+  font-size: 2rem;
+  line-height: 1.25;
+}
+
+.profit-figure.is-gain {
+  color: var(--level-ok);
+}
+
+.profit-figure.is-loss {
+  color: var(--danger);
+}
+
+.profit-detail dl {
+  margin: 0 0 10px;
+}
+
+.profit-detail dl > div {
+  display: flex;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 9px 0;
+  border-bottom: 1px solid var(--line-soft);
+}
+
+.profit-detail dt small {
+  display: block;
+  color: var(--muted);
+}
+
+.profit-detail dd {
+  margin: 0;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
 .chart-grid {
   display: grid;
   grid-template-columns: minmax(0, 2fr) minmax(0, 1fr);
@@ -1807,6 +1869,7 @@ li.inactive {
 }
 
 @media (max-width: 1180px) {
+  .profit,
   .chart-grid {
     grid-template-columns: minmax(0, 1fr);
   }

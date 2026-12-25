@@ -22,6 +22,15 @@
       <label>{{$.T "admin.settings.expiry"}}<input name="credit_expiry_months" type="number" min="1" max="60" value="{{.Values.CreditExpiryMonths}}" required></label>
     </div>
   </section>
+  <section class="card" id="costs">
+    <h2>{{$.T "admin.settings.costs"}}</h2>
+    <p class="muted">{{$.T "admin.settings.costs_hint"}}</p>
+    <div class="grid-form is-top">
+      <label>{{$.T "admin.settings.number_cost"}}<input name="number_cost" value="{{.NumberCost}}" inputmode="decimal" pattern="[0-9]{1,4}(\.[0-9]{1,4})?"><small class="muted">{{$.T "admin.settings.number_cost_hint"}}</small></label>
+      <label>{{$.T "admin.settings.free_numbers"}}<input name="free_numbers" type="number" min="0" value="{{.Values.FreeNumbers}}"><small class="muted">{{$.T "admin.settings.free_numbers_hint"}}</small></label>
+      <label>{{$.T "admin.settings.other_costs"}}<input name="other_costs" type="number" min="0" value="{{.Values.OtherCostsBaht}}"><small class="muted">{{$.T "admin.settings.other_costs_hint"}}</small></label>
+    </div>
+  </section>
   <section class="card">
     <h2>{{$.T "admin.settings.support"}}</h2>
     <div class="grid-form">

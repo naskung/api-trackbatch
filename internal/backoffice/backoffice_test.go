@@ -367,6 +367,7 @@ func TestOwnerChangesPaymentAndSupportSettings(t *testing.T) {
 		"packages": {"100:99, 500:399"}, "credit_pool": {"2000"}, "custom_min": {"80"}, "credit_expiry_months": {"6"},
 		"support_phone": {"090-000-0000"}, "support_hours": {"09.00–17.00"}, "support_days": {sitesettings.DaysMonSat},
 		"receipt_name": {" Test Shop Co. "}, "receipt_address": {" 1 Test Road \r\n\r\n Bangkok 10100 "}, "receipt_tax_id": {"0105500000000"},
+		"number_cost": {"0.7825"}, "free_numbers": {"200"}, "other_costs": {"350"},
 	}
 	rec := env.do(http.MethodPost, base+"/settings", form, session)
 	if !strings.Contains(location(rec), "ok=saved") {
@@ -375,7 +376,8 @@ func TestOwnerChangesPaymentAndSupportSettings(t *testing.T) {
 	values, _ := env.settings.Get(context.Background())
 	if !values.AutoTopUp || values.PromptPayAccount != "0812345678" || len(values.Packages) != 2 || values.CreditPool != 2000 ||
 		values.CreditExpiryMonths != 6 || values.SupportPhone != "090-000-0000" || !values.ChatEnabled || values.CustomMinCredits != 80 ||
-		values.ReceiptName != "Test Shop Co." || values.ReceiptAddress != "1 Test Road\nBangkok 10100" || values.ReceiptTaxID != "0105500000000" {
+		values.ReceiptName != "Test Shop Co." || values.ReceiptAddress != "1 Test Road\nBangkok 10100" || values.ReceiptTaxID != "0105500000000" ||
+		values.NumberCost != 7825 || values.FreeNumbers != 200 || values.OtherCostsBaht != 350 {
 		t.Fatalf("saved values = %+v", values)
 	}
 
@@ -395,6 +397,14 @@ func TestOwnerChangesPaymentAndSupportSettings(t *testing.T) {
 		t.Fatalf("a negative custom minimum = %q", location(rec))
 	}
 	bad.Set("custom_min", "80")
+	for field, value := range map[string]string{"number_cost": "0.78251", "free_numbers": "-1", "other_costs": "1.5"} {
+		kept := bad.Get(field)
+		bad.Set(field, value)
+		if rec := env.do(http.MethodPost, base+"/settings", bad, session); !strings.Contains(location(rec), "err=bad_settings") {
+			t.Fatalf("%s=%s was accepted: %q", field, value, location(rec))
+		}
+		bad.Set(field, kept)
+	}
 	bad.Set("packages", "lots")
 	if rec := env.do(http.MethodPost, base+"/settings", bad, session); !strings.Contains(location(rec), "err=bad_packages") {
 		t.Fatalf("bad packages = %q", location(rec))
@@ -411,7 +421,7 @@ func TestOwnerChangesPaymentAndSupportSettings(t *testing.T) {
 		t.Fatalf("bad expiry = %q", location(rec))
 	}
 	page := env.do(http.MethodGet, base+"/settings", nil, session).Body.String()
-	if !strings.Contains(page, `value="0812345678"`) || !strings.Contains(page, "100:99, 500:399") || !strings.Contains(page, ">1 Test Road\nBangkok 10100</textarea>") {
+	if !strings.Contains(page, `value="0812345678"`) || !strings.Contains(page, "100:99, 500:399") || !strings.Contains(page, ">1 Test Road\nBangkok 10100</textarea>") || !strings.Contains(page, `value="0.7825"`) {
 		t.Fatalf("settings page does not show saved values:\n%s", page)
 	}
 }
