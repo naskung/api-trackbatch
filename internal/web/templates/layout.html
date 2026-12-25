@@ -95,6 +95,9 @@
           <span data-presence-visitors data-template="{{$.T "footer.visitors"}}">{{$.T "footer.visitors" "n" .Visitors}}</span>
         </p>
         {{- end}}
+        {{- if .Version}}
+        <p class="footer-version">{{.T "footer.version" "version" .Version}}</p>
+        {{- end}}
       </div>
       <nav class="footer-nav" aria-label="{{.T "nav.menu"}}">
         <a href="/track/">{{.T "nav.start"}}</a>

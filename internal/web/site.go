@@ -50,6 +50,7 @@ type Options struct {
 	CreditsOnly   bool
 	PaidOnly      bool
 	RecheckDays   int
+	Version       string
 }
 
 type PresenceStats interface {
@@ -180,6 +181,7 @@ type pageData struct {
 	Path           string
 	ReturnPath     string
 	Assets         string
+	Version        string
 	Consent        string
 	AdsEnabled     bool
 	Languages      []languageOption
@@ -265,6 +267,7 @@ func (s *Site) renderWith(w http.ResponseWriter, r *http.Request, name string, s
 		Path:       r.URL.Path,
 		ReturnPath: consentReturnPath(r.URL.Path),
 		Assets:     s.assets,
+		Version:    s.options.Version,
 		Consent:    ConsentFromRequest(r),
 		AdsEnabled: s.options.Ads.Enabled,
 		catalog:    s.catalog,

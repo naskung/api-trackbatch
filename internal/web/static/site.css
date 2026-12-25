@@ -660,6 +660,7 @@ code, pre { font-family: var(--mono); }
 .footer-row p { margin: 4px 0 0; }
 .footer-stats { display: flex; flex-wrap: wrap; gap: 4px 16px; font-size: 0.92rem; }
 .footer-online::before { content: ""; display: inline-block; width: 8px; height: 8px; margin-right: 6px; border-radius: 50%; background: #16a34a; vertical-align: 1px; }
+.footer-row .footer-version { margin-top: 8px; font-size: 0.75rem; }
 .footer-nav { display: flex; gap: 18px; flex-wrap: wrap; align-items: center; }
 .footer-nav a { color: var(--muted); text-decoration: none; }
 .footer-nav a:hover { color: var(--brand); }

@@ -489,6 +489,24 @@ func TestFooterShowsVisitorStats(t *testing.T) {
 	}
 }
 
+func TestFooterShowsTheVersion(t *testing.T) {
+	site, err := NewSite(Options{Version: "2026.12.26-0930"})
+	if err != nil {
+		t.Fatalf("new site: %v", err)
+	}
+	for lang, want := range map[string]string{"th": "เวอร์ชัน 2026.12.26-0930", "en": "Version 2026.12.26-0930", "zh-Hans": "版本 2026.12.26-0930"} {
+		for _, path := range []string{"/", "/guide", "/privacy", "/terms", "/missing"} {
+			body := get(site, path, &http.Cookie{Name: LanguageCookie, Value: lang}).Body.String()
+			if !strings.Contains(body, `<p class="footer-version">`+want+`</p>`) {
+				t.Errorf("%s %s: footer should show %q", lang, path, want)
+			}
+		}
+	}
+	if strings.Contains(get(newTestSite(t, config.AdsConfig{}, t.TempDir()), "/").Body.String(), "footer-version") {
+		t.Error("footer should hide the version when there is none")
+	}
+}
+
 func TestGroupDigits(t *testing.T) {
 	for n, want := range map[int64]string{0: "0", 999: "999", 1000: "1,000", 1234567: "1,234,567"} {
 		if got := groupDigits(n); got != want {

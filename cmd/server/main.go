@@ -29,6 +29,8 @@ import (
 	"github.com/naskung/api-trackbatch/internal/web"
 )
 
+var version = "dev"
+
 var bangkok = time.FixedZone("Asia/Bangkok", 7*3600)
 
 const (
@@ -150,6 +152,7 @@ func run(base slog.Handler) error {
 		CreditsOnly:   cfg.MeteredMonthlyLimit == 0 && accounts.Enabled(),
 		PaidOnly:      cfg.ChargeAllCarriers && accounts.Enabled(),
 		RecheckDays:   cfg.FreeRecheckDays,
+		Version:       version,
 	})
 	if err != nil {
 		return err

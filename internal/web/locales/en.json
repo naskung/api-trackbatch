@@ -226,6 +226,7 @@
   "footer.cookies": "Cookie settings",
   "footer.online": "Online now: {n}",
   "footer.visitors": "Total visitors: {n}",
+  "footer.version": "Version {version}",
   "privacy.cookies.consent": "The tb_consent cookie remembers whether you accepted or declined. It is kept for 180 days, after which the site asks again.",
   "privacy.cookies.lang": "The tb_lang cookie remembers your language. If you accept, it is kept for 1 year. If you decline or have not chosen yet, it is a session cookie that disappears when you close the browser.",
   "privacy.cookies.storage": "localStorage (trackbatch.lang) keeps a backup of your language, only if you accept. If you decline, the site deletes it.",

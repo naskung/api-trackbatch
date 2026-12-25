@@ -8,10 +8,13 @@ envfile="$api/.env.production"
 [ -f "$envfile" ] || { echo "missing $envfile" >&2; exit 1; }
 
 if [ "$mode" != env ]; then
+	version="${SITE_VERSION:-$(TZ=Asia/Bangkok date +%Y.%m.%d-%H%M)}"
+	[[ "$version" =~ ^[0-9A-Za-z.-]+$ ]] || { echo "bad SITE_VERSION" >&2; exit 1; }
+	echo "version $version"
 	flutter_bin="$app/.fvm/flutter_sdk/bin/flutter"
 	[ -x "$flutter_bin" ] || flutter_bin=flutter
-	(cd "$app" && "$flutter_bin" build web --release --base-href /track/ --no-web-resources-cdn --csp --pwa-strategy=none)
-	(cd "$api" && GOOS=linux GOARCH=amd64 CGO_ENABLED=0 go build -trimpath -o bin/linux/server ./cmd/server)
+	(cd "$app" && "$flutter_bin" build web --release --base-href /track/ --no-web-resources-cdn --csp --pwa-strategy=none --dart-define=APP_VERSION="$version")
+	(cd "$api" && GOOS=linux GOARCH=amd64 CGO_ENABLED=0 go build -trimpath -ldflags "-X main.version=$version" -o bin/linux/server ./cmd/server)
 	(cd "$api" && GOOS=linux GOARCH=amd64 CGO_ENABLED=0 go build -trimpath -o bin/linux/admin ./cmd/admin)
 	rsync -az --delete "$app/build/web/" "$host:/opt/trackbatch/web/"
 	rsync -az "$api/bin/linux/server" "$api/bin/linux/admin" "$api/deploy/backup.sh" "$host:/opt/trackbatch/"

@@ -226,6 +226,7 @@
   "footer.cookies": "Cookie 设置",
   "footer.online": "当前在线 {n} 人",
   "footer.visitors": "累计访客 {n} 人",
+  "footer.version": "版本 {version}",
   "privacy.cookies.consent": "tb_consent Cookie 记住你接受还是拒绝，保存 180 天，之后会再次询问。",
   "privacy.cookies.lang": "tb_lang Cookie 记住你选择的语言。接受时保存 1 年；拒绝或尚未选择时为会话 Cookie，关闭浏览器后即失效。",
   "privacy.cookies.storage": "localStorage（trackbatch.lang）备份你选择的语言，仅在你接受时使用；拒绝时本站会删除它。",
