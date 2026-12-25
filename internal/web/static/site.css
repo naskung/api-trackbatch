@@ -97,13 +97,31 @@ code, pre { font-family: var(--mono); }
 .account-menu { position: relative; }
 .account-menu > summary { list-style: none; cursor: pointer; user-select: none; }
 .account-menu > summary::-webkit-details-marker { display: none; }
-.account-menu[open] > summary { border-color: var(--brand); color: var(--brand); }
-.account-menu .header-account { padding-right: 8px; }
-.account-badge {
-  display: inline-flex; align-items: center; justify-content: center; min-width: 26px; height: 22px; padding: 0 8px; border-radius: 999px;
-  background: var(--brand-soft); color: var(--brand-dark); font-size: 0.82rem; font-weight: 700; font-variant-numeric: tabular-nums;
+.header-member {
+  padding: 4px 11px 4px 4px; gap: 9px; line-height: 1.2; color: #fff; border-color: #0b1222;
+  background: linear-gradient(180deg, #24335a, #0f172a);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.14), 0 1px 2px rgba(15, 23, 42, 0.18), 0 6px 16px rgba(15, 23, 42, 0.14);
 }
-.account-badge-warn { background: #fff7ed; color: #9a3412; box-shadow: inset 0 0 0 1px #fed7aa; }
+.header-member:hover { background: linear-gradient(180deg, #2e4070, #16213d); }
+.header-member[aria-current="page"], .account-menu[open] > .header-member { color: #fff; background: linear-gradient(180deg, #24335a, #0f172a); border-color: #c9a55c; }
+.header-member-avatar {
+  position: relative; display: grid; place-items: center; flex: none; width: 30px; height: 30px; border-radius: 50%;
+  background: rgba(255, 255, 255, 0.12); box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.18);
+}
+.header-member:has(.account-badge-warn) .header-member-avatar::after {
+  content: ""; position: absolute; top: -1px; right: -1px; width: 10px; height: 10px; border-radius: 50%; background: #fb923c; border: 2px solid #1b2745;
+}
+.header-member .header-account-label, .header-member-credits { padding-top: 2px; }
+.account-badge {
+  display: inline-flex; align-items: center; gap: 6px; min-height: 20px; padding-left: 10px; border-left: 1px solid rgba(255, 255, 255, 0.18);
+  color: #f3d998; font-weight: 700; font-variant-numeric: tabular-nums;
+}
+.header-member-coin {
+  flex: none; width: 15px; height: 15px; border-radius: 50%; border: 2px solid #d9b469;
+  background: linear-gradient(145deg, #fbeec6, #dcb566); box-shadow: inset 0 0 0 1px rgba(122, 84, 20, 0.4);
+}
+.header-member-arrow { flex: none; margin-left: -3px; color: rgba(255, 255, 255, 0.65); transition: transform 0.15s ease; }
+.account-menu[open] .header-member-arrow { transform: rotate(180deg); }
 .account-menu-panel {
   position: absolute; right: 0; top: calc(100% + 6px); z-index: 30; width: 300px; max-width: calc(100vw - 24px); padding: 16px 16px 0;
   display: grid; gap: 6px; background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius-small); box-shadow: var(--shadow);
@@ -685,6 +703,11 @@ code, pre { font-family: var(--mono); }
   .site-nav { order: 3; width: 100%; margin-left: 0; overflow-x: auto; gap: 2px; }
   .site-nav a { padding: 8px 9px; font-size: 0.95rem; }
   .header-account { min-height: 36px; padding: 6px 12px 6px 10px; font-size: 0.95rem; }
+  .header-member { padding: 3px 8px 3px 3px; gap: 6px; }
+  .header-member-avatar { width: 28px; height: 28px; }
+  .account-badge { gap: 4px; padding-left: 2px; border-left: 0; }
+  .header-member-coin { width: 13px; height: 13px; }
+  .header-member-arrow { width: 14px; height: 14px; }
   .hero { padding: 36px 0; }
   .hero-visual { padding: 20px 4px 36px 8px; }
   .mock-card { padding: 16px; }

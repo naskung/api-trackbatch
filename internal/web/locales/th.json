@@ -477,6 +477,8 @@
   "admin.dash.provider_quota_used": "ถูกหักจริงแล้ว {used} จาก {total} เลข รวมที่เว็บออกเอง",
   "admin.dash.provider_quota_unknown": "อ่านยอดจาก 17TRACK ไม่ได้ตอนนี้",
   "admin.dash.provider_quota_short": "น้อยกว่าเครดิตของลูกค้าอยู่ {n} เลข ควรซื้อเพิ่ม",
+  "admin.dash.provider_quota_buy": "ซื้อโควตาเพิ่ม",
+  "admin.new_tab": " (เปิดแท็บใหม่)",
   "admin.profit.title": "กำไรขาดทุน",
   "admin.profit.note": "ทั้งหมดตั้งแต่เปิดขาย",
   "admin.profit.gain": "กำไร",

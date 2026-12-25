@@ -96,6 +96,7 @@
     {{- if .Short}}
     <small class="stat-alert">{{$v.T "admin.dash.provider_quota_short" "n" ($v.Num .Short)}}</small>
     {{- end}}
+    <a class="stat-buy" href="https://admin.17track.net/api/dashboard" target="_blank" rel="noopener noreferrer" data-buy-quota>{{$v.T "admin.dash.provider_quota_buy"}}<svg viewBox="0 0 24 24" width="15" height="15" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" d="M14 5h5v5M19 5l-8.5 8.5M10 6H6a1 1 0 0 0-1 1v11a1 1 0 0 0 1 1h11a1 1 0 0 0 1-1v-4"/></svg><span class="visually-hidden">{{$v.T "admin.new_tab"}}</span></a>
   </div>
 {{- end}}{{end}}
 

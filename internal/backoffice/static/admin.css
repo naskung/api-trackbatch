@@ -659,6 +659,40 @@ summary:focus-visible {
   font-weight: 600;
 }
 
+.stat-buy {
+  display: inline-flex;
+  align-items: center;
+  justify-self: start;
+  gap: 6px;
+  min-height: 36px;
+  margin-top: 8px;
+  padding: 0 14px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: var(--surface);
+  color: var(--brand);
+  font-size: 0.88rem;
+  font-weight: 600;
+  text-decoration: none;
+  transition: background 0.15s, border-color 0.15s;
+}
+
+.stat-buy:hover {
+  border-color: var(--brand);
+  background: var(--brand-soft);
+}
+
+.stat.needs-action .stat-buy {
+  border-color: #c2410c;
+  background: #c2410c;
+  color: #fff;
+}
+
+.stat.needs-action .stat-buy:hover {
+  border-color: #9a3412;
+  background: #9a3412;
+}
+
 .tone-blue .stat-icon {
   background: var(--brand-soft);
   color: var(--brand);

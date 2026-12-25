@@ -40,7 +40,8 @@ func TestStaffSeeTheRealProviderQuota(t *testing.T) {
 	}
 
 	for _, path := range []string{"/", "/credits"} {
-		expect(path, `data-provider-quota="112"`, "โควตา 17TRACK คงเหลือ", "ถูกหักจริงแล้ว 88 จาก 200 เลข รวมที่เว็บออกเอง", "น้อยกว่าเครดิตของลูกค้าอยู่ 8 เลข ควรซื้อเพิ่ม")
+		expect(path, `data-provider-quota="112"`, "โควตา 17TRACK คงเหลือ", "ถูกหักจริงแล้ว 88 จาก 200 เลข รวมที่เว็บออกเอง", "น้อยกว่าเครดิตของลูกค้าอยู่ 8 เลข ควรซื้อเพิ่ม",
+			`href="https://admin.17track.net/api/dashboard" target="_blank" rel="noopener noreferrer" data-buy-quota>ซื้อโควตาเพิ่ม`)
 	}
 	if calls != 1 {
 		t.Fatalf("the balance should be kept for a minute, asked %d times", calls)

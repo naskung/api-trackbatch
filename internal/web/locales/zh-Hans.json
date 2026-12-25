@@ -477,6 +477,8 @@
   "admin.dash.provider_quota_used": "实际已用 {used} / {total} 个单号（含网站自费）",
   "admin.dash.provider_quota_unknown": "暂时无法读取 17TRACK 额度",
   "admin.dash.provider_quota_short": "比会员持有的点数少 {n} 个，请补充购买",
+  "admin.dash.provider_quota_buy": "购买额度",
+  "admin.new_tab": "（在新标签页打开）",
   "admin.profit.title": "盈亏",
   "admin.profit.note": "自开始销售以来",
   "admin.profit.gain": "盈利",

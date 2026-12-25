@@ -477,6 +477,8 @@
   "admin.dash.provider_quota_used": "{used} of {total} numbers really used, including those the site paid for",
   "admin.dash.provider_quota_unknown": "17TRACK did not answer just now",
   "admin.dash.provider_quota_short": "{n} fewer than the credits members hold; buy more",
+  "admin.dash.provider_quota_buy": "Buy more quota",
+  "admin.new_tab": " (opens in a new tab)",
   "admin.profit.title": "Profit and loss",
   "admin.profit.note": "Everything since sales began",
   "admin.profit.gain": "Profit",
