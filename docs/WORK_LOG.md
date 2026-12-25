@@ -895,7 +895,22 @@
   - `go test -count=1 ./...` ผ่านทั้ง 19 แพ็กเกจ (193 ฟังก์ชันทดสอบ)
   - E2E อยู่ในข้อ 67 ของ `../trackbatch/docs/WORK_LOG.md`
 - ปัญหาระหว่างทำ: `TestTrackReportsPendingWhenNoDataYet` ไม่ผ่านเพราะตัวจำลองไม่เคยตอบว่า "ยังไม่ลงทะเบียน" เขียนใหม่ด้วย `slowCarrier`
-- ยังไม่ได้ commit และยังไม่ขึ้นเว็บจริง
+- ขึ้นเว็บจริงแล้วในข้อ 69
+
+## 69. ขึ้นเว็บจริง: เลขที่ยังไม่มีข้อมูลให้รอแล้วถามซ้ำ (2026-12-26 00:14)
+
+- เจ้าของเว็บพิมพ์ "deploy" หลังข้อ 68 ก่อนขึ้น: `go vet ./...` ไม่มีข้อความ, `go test -count=1 ./...` ผ่าน 19 แพ็กเกจ, E2E ผ่าน 24/24
+- สำรองก่อน: `systemctl start trackbatch-backup.service` ได้ `Result=success` ไฟล์ `trackbatch-20261226-0013.db.gz`
+- `.env.production` ตรงกับ `.env` บนเซิร์ฟเวอร์ก่อนขึ้น (เทียบ sha256) ค่าตั้งจึงไม่เปลี่ยน
+- `deploy/deploy.sh root@119.59.113.125`: `✓ Built build/web`, restart แล้วได้ `active` และ `local health 200` ไม่มีการเปลี่ยนโครงสร้างฐานข้อมูลในรอบนี้
+- ตรวจหลังขึ้น:
+  - `/`, `/guide`, `/privacy`, `/terms`, `/account`, `/track/`, `/trackbatch-admin/login`, `/healthz` ตอบ 200 และ `/trackbatch-admin/system` ตอบ 303 เมื่อไม่ได้เข้าสู่ระบบ
+  - sha256 ของ `server` และ `/track/main.dart.js` บนเว็บจริงตรงกับที่ build ในเครื่อง
+  - `/guide` และ `/privacy` มีข้อความใหม่เรื่องรอถึง 10 นาที
+  - journal หลัง restart ไม่มี `level=ERROR` และ `level=WARN`
+  - เปิด `/track/` ด้วย Chrome แบบ headless ไม่มีข้อผิดพลาดใน console และไม่มีคำขอที่ตอบ 4xx/5xx
+- ยังไม่ได้เช็กเลขจริงหลังขึ้น เพราะเสียโควตา 17TRACK และเครดิต ให้ดู `answers=` ในหน้า "บันทึกระบบ" เมื่อมีลูกค้าเช็ก Flash รอบถัดไป
+- ยังไม่ได้ commit ทั้งสอง repo (เจ้าของเว็บสั่ง deploy อย่างเดียว)
 
 ## ผลการทดสอบล่าสุด (2026-12-20)
 
