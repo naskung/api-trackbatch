@@ -1,6 +1,7 @@
 package web
 
 import (
+	"encoding/json"
 	"html/template"
 	"net/http"
 	"net/url"
@@ -114,6 +115,53 @@ func TestNearbyCoversEveryNamedCarrier(t *testing.T) {
 	for _, c := range carrier.All() {
 		if c.Code != carrier.Other && queries[string(c.Code)] == "" {
 			t.Errorf("no search for %s", c.Code)
+		}
+	}
+}
+
+func TestNearbyPlacesCoverThailandInBothFiles(t *testing.T) {
+	read := func(lang string) [][]any {
+		rec := get(newNearbySite(t, testMapsKey), "/static/places/"+lang+".json")
+		var districts [][]any
+		if err := json.Unmarshal(rec.Body.Bytes(), &districts); err != nil || rec.Code != http.StatusOK {
+			t.Fatalf("%s: status %d, %v", lang, rec.Code, err)
+		}
+		return districts
+	}
+	thai, english := read("th"), read("en")
+	if len(thai) != 928 || len(english) != len(thai) {
+		t.Fatalf("districts: th %d, en %d", len(thai), len(english))
+	}
+	points := 0
+	for i, district := range thai {
+		if len(district) < 4 || len(district)%3 != 1 || len(english[i]) != len(district) {
+			t.Fatalf("district %d has %d and %d values", i, len(district), len(english[i]))
+		}
+		bangkok := strings.HasPrefix(district[0].(string), "เขต")
+		for at := 1; at < len(district); at += 3 {
+			name, latitude, longitude := district[at].(string), district[at+1].(float64), district[at+2].(float64)
+			if latitude < 5600 || latitude > 20500 || longitude < 97300 || longitude > 105700 {
+				t.Errorf("%v %s is outside Thailand: %v %v", district[0], name, latitude, longitude)
+			}
+			if bangkok != (name == "") || !bangkok && (!strings.HasPrefix(name, "ตำบล") || !strings.HasSuffix(name, " ")) {
+				t.Errorf("%v has the subdistrict %q", district[0], name)
+			}
+			if english[i][at+1] != latitude || english[i][at+2] != longitude {
+				t.Errorf("%v: the two files disagree", district[0])
+			}
+			points++
+		}
+	}
+	if points != 7436 {
+		t.Errorf("subdistricts = %d", points)
+	}
+	for lang, file := range map[string]string{"th": "th", "en": "en", "zh-Hans": "en"} {
+		site := newNearbySite(t, testMapsKey)
+		body := get(site, "/nearby", &http.Cookie{Name: LanguageCookie, Value: lang}).Body.String()
+		for _, want := range []string{`data-places="/static/places/` + file + `.json?v=` + site.assets + `"`, "{area}", `href="https://www.geonames.org"`} {
+			if !strings.Contains(body, want) {
+				t.Errorf("%s: missing %q", lang, want)
+			}
 		}
 	}
 }

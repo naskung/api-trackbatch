@@ -6,8 +6,9 @@
 
   var EMBED_URL = "https://www.google.com/maps/embed/v1/search";
   var MAPS_KEPT = 6;
-  var ZOOM = "14";
   var DENIED = 1;
+  var KM_PER_DEGREE = 111.2;
+  var FARTHEST_KM = 60;
 
   var find = function (name) {
     return root.querySelector("[data-nearby-" + name + "]");
@@ -27,25 +28,23 @@
   var place = null;
   var maps = [];
   var request = 0;
+  var places = null;
+
+  function searchText() {
+    return place ? courier.dataset.query + " near " + place : courier.dataset.query;
+  }
 
   function embedUrl() {
     var params = new URLSearchParams();
     params.set("key", root.dataset.key);
     params.set("language", root.dataset.language);
-    params.set("q", place.area ? courier.dataset.query + " " + place.area : courier.dataset.query);
-    if (place.center) {
-      params.set("center", place.center);
-      params.set("zoom", ZOOM);
-    }
+    params.set("q", searchText());
     return EMBED_URL + "?" + params.toString();
   }
 
   function mapsLink() {
-    if (!place || !place.area) {
-      return courier.dataset.link;
-    }
     var link = new URL(courier.dataset.link);
-    link.searchParams.set("query", courier.dataset.query + " " + place.area);
+    link.searchParams.set("query", searchText());
     return link.toString();
   }
 
@@ -94,10 +93,43 @@
       maps.shift().frame.remove();
     }
     find("empty").hidden = true;
-    title.textContent = courier.dataset.label + " · " + (place.area || root.dataset.nearMe);
+    title.textContent = courier.dataset.label + " · " + root.dataset.near.replace("{area}", function () {
+      return place;
+    });
     openLink.href = mapsLink();
     update();
     mapBox.scrollIntoView({ block: "nearest" });
+  }
+
+  function loadPlaces() {
+    if (!places) {
+      places = fetch(root.dataset.places).then(function (response) {
+        if (!response.ok) {
+          throw new Error("places " + response.status);
+        }
+        return response.json();
+      });
+      places.catch(function () {
+        places = null;
+      });
+    }
+    return places;
+  }
+
+  function nearestPlace(districts, latitude, longitude) {
+    var narrowing = Math.cos((latitude * Math.PI) / 180);
+    var best = { distance: Infinity, area: "" };
+    districts.forEach(function (district) {
+      for (var i = 1; i < district.length; i += 3) {
+        var north = district[i + 1] / 1000 - latitude;
+        var east = (district[i + 2] / 1000 - longitude) * narrowing;
+        var distance = Math.sqrt(north * north + east * east) * KM_PER_DEGREE;
+        if (distance < best.distance) {
+          best = { distance: distance, area: district[i] + district[0] };
+        }
+      }
+    });
+    return best.distance <= FARTHEST_KM ? best.area : "";
   }
 
   function setLocating(on) {
@@ -120,23 +152,34 @@
       return;
     }
     var mine = ++request;
+    var finish = function (message, area) {
+      setLocating(false);
+      if (mine !== request) {
+        return;
+      }
+      if (area) {
+        place = area;
+        showMap();
+      } else {
+        showError(message);
+      }
+    };
     setLocating(true);
     navigator.geolocation.getCurrentPosition(
       function (position) {
-        setLocating(false);
-        if (mine !== request) {
-          return;
-        }
-        place = { center: position.coords.latitude.toFixed(3) + "," + position.coords.longitude.toFixed(3) };
-        showMap();
+        loadPlaces().then(
+          function (districts) {
+            finish(root.dataset.outside, nearestPlace(districts, position.coords.latitude, position.coords.longitude));
+          },
+          function () {
+            finish(root.dataset.failed, "");
+          }
+        );
       },
       function (failure) {
-        setLocating(false);
-        if (mine === request) {
-          showError(failure.code === DENIED ? root.dataset.denied : root.dataset.failed);
-        }
+        finish(failure.code === DENIED ? root.dataset.denied : root.dataset.failed, "");
       },
-      { enableHighAccuracy: false, timeout: 15000, maximumAge: 300000 }
+      { enableHighAccuracy: false, timeout: 15000, maximumAge: 0 }
     );
   }
 
@@ -151,7 +194,7 @@
     }
     request += 1;
     showError("");
-    place = { area: area };
+    place = area;
     areaInput.blur();
     showMap();
   });

@@ -704,6 +704,8 @@ code, pre { font-family: var(--mono); }
 .nearby-links .nearby-courier { min-height: 64px; padding: 12px 16px; font-size: 1rem; border-radius: var(--radius); }
 .nearby-out { flex: none; margin-left: auto; color: var(--muted); }
 .nearby-hint { margin-bottom: 10px; }
+.nearby-credit { margin: 14px 0 0; color: var(--muted); font-size: 0.82rem; }
+.nearby-credit a { color: inherit; }
 .nearby-map {
   display: flex; flex-direction: column; min-width: 0; min-height: 560px; overflow: hidden; scroll-margin: 76px 0 12px;
   background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius);

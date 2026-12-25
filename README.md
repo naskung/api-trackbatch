@@ -317,11 +317,11 @@ SQLite ใช้ไลบรารี `modernc.org/sqlite` ที่เขีย
 
 ## แผนที่ขนส่งใกล้ฉัน
 
-หน้า `/nearby` ใช้ Maps Embed API ของ Google (ฟรี ไม่จำกัดจำนวนครั้ง แต่ต้องมีคีย์ และ Google Cloud อาจขอให้ผูกบัญชีเรียกเก็บเงิน)
+หน้า `/nearby` ใช้ Maps Embed API ของ Google (ฟรี ไม่จำกัดจำนวนครั้ง แต่ต้องมีคีย์ และเอกสารของ Google กำหนดว่าโปรเจกต์ต้องเปิด billing ไว้)
 
 1. เข้า Google Cloud Console เลือกโปรเจกต์ (ใช้โปรเจกต์เดียวกับ Google sign-in ได้) แล้วเปิดใช้เฉพาะ **Maps Embed API**
-2. APIs & Services → Credentials → Create credentials → API key
-3. ในคีย์นั้นตั้ง Application restrictions เป็น **Websites** ใส่ `https://โดเมน/*` และ API restrictions เป็น **Maps Embed API** อย่างเดียว คีย์นี้อยู่ใน HTML ที่ทุกคนเห็นได้ สองข้อนี้คือสิ่งที่กันคนอื่นเอาไปใช้
+2. Google Maps Platform → Keys & Credentials → Create credentials → API key เลือก API ในช่อง Select API restrictions ให้เหลือแค่ **Maps Embed API**
+3. เปิดคีย์นั้นอีกครั้ง ที่ Set an application restriction เลือก **Websites** ใส่ `https://โดเมน` (ไม่ต้องใส่ path เพราะ iframe ส่งแค่ origin) แล้ว Save คีย์นี้อยู่ใน HTML ที่ทุกคนเห็นได้ สองข้อนี้คือสิ่งที่กันคนอื่นเอาไปใช้
 4. ใส่ `GOOGLE_MAPS_EMBED_KEY` ใน `.env` (เครื่องจริงใช้ `.env.production`) แล้วรีสตาร์ต ห้ามใส่คีย์ใน repo หรือเอกสาร
 
 ## หลังบ้าน

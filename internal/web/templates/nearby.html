@@ -13,7 +13,7 @@
 <section class="section nearby-section">
   <div class="container">
     {{- if .Nearby.MapKey}}
-    <div class="nearby" data-nearby data-key="{{.Nearby.MapKey}}" data-language="{{.HTMLLang}}" data-near-me="{{.T "nearby.map.near_me"}}" data-frame-title="{{.T "nearby.map.frame"}}" data-locating="{{.T "nearby.place.locating"}}" data-denied="{{.T "nearby.error.denied"}}" data-failed="{{.T "nearby.error.failed"}}">
+    <div class="nearby" data-nearby data-key="{{.Nearby.MapKey}}" data-language="{{.HTMLLang}}" data-places="/static/places/{{if eq .Lang "th"}}th{{else}}en{{end}}.json?v={{.Assets}}" data-near="{{.T "nearby.map.near"}}" data-frame-title="{{.T "nearby.map.frame"}}" data-locating="{{.T "nearby.place.locating"}}" data-denied="{{.T "nearby.error.denied"}}" data-failed="{{.T "nearby.error.failed"}}" data-outside="{{.T "nearby.error.outside"}}">
       <div class="nearby-side">
         <div class="nearby-block">
           <h2>{{.T "nearby.place.title"}}</h2>
@@ -52,6 +52,7 @@
     </div>
     <p class="hint nearby-hint">{{.T "nearby.hours_note"}}</p>
     <p class="hint nearby-hint">{{.T "nearby.privacy_note"}} <a href="/privacy#nearby">{{.T "nearby.privacy_more"}}</a></p>
+    <p class="nearby-credit">{{.T "nearby.credit"}} <a href="https://www.geonames.org" target="_blank" rel="noopener">GeoNames</a> (<a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noopener">CC BY 4.0</a>)</p>
     {{- else}}
     <ul class="nearby-couriers nearby-links">
       {{- range .NearbyLabels}}

@@ -443,7 +443,7 @@ func assetVersion(root fs.FS) (string, error) {
 		if err != nil || entry.IsDir() {
 			return err
 		}
-		if !strings.HasSuffix(path, ".css") && !strings.HasSuffix(path, ".js") && !strings.HasPrefix(path, "carriers/") {
+		if !strings.HasSuffix(path, ".css") && !strings.HasSuffix(path, ".js") && !strings.HasPrefix(path, "carriers/") && !strings.HasPrefix(path, "places/") {
 			return nil
 		}
 		content, err := fs.ReadFile(root, path)
