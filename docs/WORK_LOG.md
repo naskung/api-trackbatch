@@ -840,6 +840,24 @@
 - ยังไม่ได้ขึ้นเว็บจริงและยังไม่ได้ commit
 - หลังขึ้นเว็บ: migration 10 สร้างตารางว่าง บันทึกเริ่มจากตอนรีสตาร์ต เหตุการณ์ก่อนหน้านั้นดูได้จาก journalctl เท่านั้น
 
+## 66. ขึ้นเว็บจริง: หน้า "บันทึกระบบ" (2026-12-24 16:18)
+
+- เจ้าของเว็บพิมพ์ "deploy" หลังข้อ 65 ก่อนขึ้นรันซ้ำ: `gofmt -l .` ว่าง, `go vet ./...` ผ่าน, `go test -count=1 ./...` ผ่าน 19 แพ็กเกจ
+- ขึ้นเฉพาะหน้า "บันทึกระบบ" ส่วนเรื่องเลขที่ค้าง `provider_pending` (ข้อ 64) ยังรอเจ้าของเว็บเลือก
+- สำรองก่อน: `systemctl start trackbatch-backup.service` ได้ `Result=success` ไฟล์ใหม่ `trackbatch-20261224-1617.db.gz` ก่อนรีสตาร์ต (16:18:02)
+- `deploy/deploy.sh root@119.59.113.125`: build Flutter (`✓ Built build/web`) และ Go, rsync, restart แล้วได้ `active` และ `local health 200`
+- ตรวจหลังขึ้น:
+  - `/`, `/guide`, `/terms`, `/account`, `/track/`, `/trackbatch-admin/login` ตอบ 200
+  - `/trackbatch-admin/system` ตอบ 303 ไปหน้า login เมื่อไม่ได้เข้าสู่ระบบ
+  - หน้า `/privacy` มีข้อความใหม่ของ `privacy.logs.body`
+  - journal หลัง restart: ทุกบรรทัดมี `area=` ไม่มี `level=ERROR` (0 บรรทัด) และไม่มี `write system log failed` (0 บรรทัด)
+- ฐานข้อมูลจริง (อ่านอย่างเดียว):
+  - `schema_migrations` MAX = 10
+  - `system_log` มี 12 รายการแรก (`tracking provider ready` 10 รายการ, `members enabled`, `listening`) ไม่มีคำเตือนหรือข้อผิดพลาด
+  - `system_traffic` มี 1 นาที 1 คำขอ (`/healthz` ของสคริปต์ deploy)
+- ยังไม่ได้เปิดหน้า `/system` ตอนเข้าสู่ระบบบนเว็บจริง เพราะไม่ใช้รหัสผ่านของเจ้าของเว็บและไม่สร้างบัญชีชั่วคราวบนเครื่องจริง หน้านี้ตรวจแล้วใน E2E ให้เจ้าของเว็บเข้าหลังบ้านแล้วเปิดเมนู "บันทึกระบบ" ดู
+- ยังไม่ได้ commit ทั้งสอง repo (เจ้าของเว็บสั่ง deploy อย่างเดียว)
+
 ## ผลการทดสอบล่าสุด (2026-12-20)
 
 ```text
