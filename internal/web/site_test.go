@@ -63,7 +63,7 @@ func TestEveryLocaleHasEveryKey(t *testing.T) {
 func TestPagesRenderInEachLanguage(t *testing.T) {
 	site := newTestSite(t, config.AdsConfig{}, t.TempDir())
 	wants := map[string]string{"th": "เริ่มเช็กพัสดุ", "en": "Start tracking", "zh-Hans": "开始查件"}
-	for _, path := range []string{"/", "/guide", "/privacy"} {
+	for _, path := range []string{"/", "/nearby", "/guide", "/privacy"} {
 		for lang, want := range wants {
 			rec := get(site, path, &http.Cookie{Name: LanguageCookie, Value: lang})
 			body := rec.Body.String()
@@ -335,7 +335,7 @@ func TestGuideShowsPhotoTipsWithExampleImages(t *testing.T) {
 
 func TestConsentBannerShowsUntilChosen(t *testing.T) {
 	site := newTestSite(t, config.AdsConfig{}, t.TempDir())
-	for _, path := range []string{"/", "/guide", "/privacy"} {
+	for _, path := range []string{"/", "/nearby", "/guide", "/privacy"} {
 		if !strings.Contains(get(site, path).Body.String(), "data-consent-bar") {
 			t.Errorf("%s should ask for consent", path)
 		}
@@ -469,7 +469,7 @@ func TestFooterShowsVisitorStats(t *testing.T) {
 	if err != nil {
 		t.Fatalf("new site: %v", err)
 	}
-	for _, path := range []string{"/", "/guide", "/privacy"} {
+	for _, path := range []string{"/", "/nearby", "/guide", "/privacy"} {
 		body := get(site, path).Body.String()
 		for _, want := range []string{"data-presence", "ออนไลน์ตอนนี้ 3 คน", "ผู้เข้าชมทั้งหมด 1,234,567 คน", `data-template="ออนไลน์ตอนนี้ {n} คน"`} {
 			if !strings.Contains(body, want) {
@@ -495,7 +495,7 @@ func TestFooterShowsTheVersion(t *testing.T) {
 		t.Fatalf("new site: %v", err)
 	}
 	for lang, want := range map[string]string{"th": "เวอร์ชัน 2026.12.26-0930", "en": "Version 2026.12.26-0930", "zh-Hans": "版本 2026.12.26-0930"} {
-		for _, path := range []string{"/", "/guide", "/privacy", "/terms", "/missing"} {
+		for _, path := range []string{"/", "/nearby", "/guide", "/privacy", "/terms", "/missing"} {
 			body := get(site, path, &http.Cookie{Name: LanguageCookie, Value: lang}).Body.String()
 			if !strings.Contains(body, `<p class="footer-version">`+want+`</p>`) {
 				t.Errorf("%s %s: footer should show %q", lang, path, want)

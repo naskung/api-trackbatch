@@ -38,6 +38,7 @@ type Config struct {
 	Ads                     AdsConfig
 	Members                 MembersConfig
 	AdminPath               string
+	MapsEmbedKey            string
 }
 
 type MembersConfig struct {
@@ -131,7 +132,8 @@ func Load(lookup Lookup) (Config, error) {
 			StripeBaseURL:        strings.TrimRight(r.str("STRIPE_BASE_URL", "https://api.stripe.com"), "/"),
 			StripeCheckoutOrigin: strings.TrimRight(r.str("STRIPE_CHECKOUT_ORIGIN", "https://checkout.stripe.com"), "/"),
 		},
-		AdminPath: "/" + strings.Trim(r.str("ADMIN_PATH", "/trackbatch-admin"), "/"),
+		AdminPath:    "/" + strings.Trim(r.str("ADMIN_PATH", "/trackbatch-admin"), "/"),
+		MapsEmbedKey: r.str("GOOGLE_MAPS_EMBED_KEY", ""),
 	}
 	if len(r.errs) > 0 {
 		return Config{}, errors.Join(r.errs...)
@@ -194,6 +196,9 @@ func (c Config) validate() error {
 	if !validAdminPath(c.AdminPath) {
 		errs = append(errs, errors.New("ADMIN_PATH must be one path segment of letters, digits and dashes, such as /trackbatch-admin"))
 	}
+	if c.MapsEmbedKey != "" && !mapsEmbedKey.MatchString(c.MapsEmbedKey) {
+		errs = append(errs, errors.New("GOOGLE_MAPS_EMBED_KEY must be a Google Maps API key without spaces or quotes"))
+	}
 	return errors.Join(errs...)
 }
 
@@ -220,9 +225,11 @@ func (m MembersConfig) validate() []error {
 	return errs
 }
 
+var mapsEmbedKey = regexp.MustCompile(`^[0-9A-Za-z_.-]{20,120}$`)
+
 var adSenseClient = regexp.MustCompile(`^ca-pub-[0-9]{10,20}$`)
 
-var reservedPaths = []string{"/api", "/track", "/static", "/account", "/guide", "/privacy", "/consent", "/chat", "/media", "/webhooks", "/healthz", "/ads.txt"}
+var reservedPaths = []string{"/api", "/track", "/static", "/account", "/guide", "/nearby", "/privacy", "/consent", "/chat", "/media", "/webhooks", "/healthz", "/ads.txt"}
 
 func validAdminPath(path string) bool {
 	name := strings.TrimPrefix(path, "/")

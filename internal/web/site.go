@@ -51,6 +51,7 @@ type Options struct {
 	PaidOnly      bool
 	RecheckDays   int
 	Version       string
+	MapsEmbedKey  string
 }
 
 type PresenceStats interface {
@@ -69,7 +70,7 @@ type Site struct {
 	mux        *http.ServeMux
 }
 
-var pageNames = []string{"home", "guide", "privacy", "terms", "notfound", "appmissing", "account"}
+var pageNames = []string{"home", "guide", "privacy", "terms", "notfound", "appmissing", "account", "nearby"}
 
 const xlsxMIME = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
 
@@ -124,6 +125,7 @@ func NewSite(options Options) (*Site, error) {
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /{$}", site.page("home", http.StatusOK))
 	mux.HandleFunc("GET /guide", site.page("guide", http.StatusOK))
+	mux.HandleFunc("GET /nearby", site.serveNearby)
 	mux.HandleFunc("GET /privacy", site.page("privacy", http.StatusOK))
 	mux.HandleFunc("GET /terms", site.page("terms", http.StatusOK))
 	mux.HandleFunc("GET /ads.txt", site.serveAdsTxt)
@@ -202,6 +204,7 @@ type pageData struct {
 	ChatEnabled    bool
 	ChatActive     bool
 	Account        *accountView
+	Nearby         *nearbyView
 	formAction     string
 	catalog        Catalog
 }
@@ -321,11 +324,16 @@ func (s *Site) renderWith(w http.ResponseWriter, r *http.Request, name string, s
 	h.Set("X-Frame-Options", "DENY")
 	h.Set("Referrer-Policy", "strict-origin-when-cross-origin")
 	if !data.GoogleAds {
+		frameSource := ""
+		if data.Nearby != nil && data.Nearby.MapKey != "" {
+			frameSource = "; frame-src " + mapsEmbedOrigin
+			h.Set("Permissions-Policy", nearbyPermission)
+		}
 		formAction := "'self'"
 		if data.formAction != "" {
 			formAction += " " + data.formAction
 		}
-		h.Set("Content-Security-Policy", "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; object-src 'none'; base-uri 'self'; form-action "+formAction+"; frame-ancestors 'none'")
+		h.Set("Content-Security-Policy", "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; object-src 'none'; base-uri 'self'; form-action "+formAction+"; frame-ancestors 'none'"+frameSource)
 	}
 	w.WriteHeader(status)
 	w.Write(buf.Bytes())

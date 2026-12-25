@@ -200,6 +200,21 @@ func TestAdsNeedEnabledFlagAndAdSenseClient(t *testing.T) {
 	}
 }
 
+func TestMapsEmbedKeyIsOptionalAndChecked(t *testing.T) {
+	for value, want := range map[string]bool{"": true, "test-maps-embed-key-000": true, "AIza_short": false, `"test-maps-embed-key-000"`: false, "test maps embed key 000": false} {
+		cfg, err := Load(func(key string) (string, bool) { return value, key == "GOOGLE_MAPS_EMBED_KEY" && value != "" })
+		if (err == nil) != want {
+			t.Errorf("%q: err = %v", value, err)
+		}
+		if want && cfg.MapsEmbedKey != value {
+			t.Errorf("%q: key = %q", value, cfg.MapsEmbedKey)
+		}
+		if err != nil && strings.Contains(err.Error(), value) {
+			t.Errorf("the error must not repeat the key: %v", err)
+		}
+	}
+}
+
 func TestLoadDotEnvDoesNotOverrideEnvironment(t *testing.T) {
 	path := filepath.Join(t.TempDir(), ".env")
 	content := "\xef\xbb\xbf# comment\nTB_TEST_A=from-file\nTB_TEST_B=\"quoted value\"\nexport TB_TEST_C=plain # trailing\n"

@@ -4,7 +4,7 @@
 
 ```text
 เบราว์เซอร์
-  │  /  /guide  /privacy        → internal/web (เทมเพลต + ข้อความ 3 ภาษา + ช่องโฆษณา + แชท)
+  │  /  /nearby  /guide  /privacy → internal/web (เทมเพลต + ข้อความ 3 ภาษา + ช่องโฆษณา + แชท)
   │  /account /account/...       → internal/web (account.go) → members.Service (Google, Stripe)
   │  /chat/messages              → internal/web (chatapi.go) → chat.Service
   │  /media/sponsor/{id}         → internal/web → storage.SponsorAdImage
@@ -121,6 +121,14 @@ type Provider interface {
 - หัวข้อ "ถ่ายรูปบิล" (`#photo`) ในคู่มือ: เคล็ดลับ 6 ข้อ (`guide.photo.tip1`–`tip6`) และรูปตัวอย่าง 4 รูปจาก `guidePhotos` ใน `guide.go` (`good` ถูก, `tilted`, `shadow`, `blurry` ไม่ควรทำ) ส่งให้เทมเพลตทาง `pageData.PhotoExamples` รูปอยู่ที่ `static/guide/photo-<ชื่อ>.jpg` (480×640) เป็นบิลสังเคราะห์ที่วาดด้วย `../trackbatch/e2e/make_photo_fixtures.mjs` ไม่ใช่รูปบิลจริง `TestGuideShowsPhotoTipsWithExampleImages` ตรวจข้อความทุกภาษา ลิงก์ในสารบัญ รูปที่เสิร์ฟเป็น `image/jpeg` และมีรูปที่ถูกต้องรูปเดียว
 - หน้า `/privacy` ดึงอายุแคชจาก config จริง (`privacyFacts`) จึงไม่ต้องแก้ข้อความเมื่อเปลี่ยน TTL
 - หน้า `/terms` (`terms.html`): บริการ (`terms.service.body` ผ่าน `Priced` ตามโหมดคิดเงิน) ข้อจำกัดของข้อมูลสถานะ การซื้อ การใช้เครดิต (`{months}` จาก `CreditExpiryMonths` ในหลังบ้านผ่าน `pageData.ExpiryMonths`) นโยบายคืนเงิน (`#refund`) ปัญหาการชำระเงิน การลบบัญชี และช่องทางติดต่อ (แชทถ้าเปิด เบอร์ support ถ้ามี `SITE_CONTACT_EMAIL` ถ้ามี) ไม่มีพื้นที่โฆษณา (ไม่อยู่ใน `zonePages`) ลิงก์ใน footer ทุกหน้าและ `account.terms_note` ใต้แพ็ก `TestTermsExplainCreditsAndRefunds`, `TestTermsFollowTheChargingModeAndContacts`
+- หน้า `/nearby` "ขนส่งใกล้ฉัน" (`nearby.go`, `nearby.html`, `static/nearby.js`):
+  - คำค้นของแต่ละขนส่งอยู่ใน `nearbyQueries` (ทดลองค้นบน Google Maps แล้วทุกคำ LEX ใช้ "LEX Lazada" เพราะ "Lazada Express" ได้คลังสินค้าที่ลูกค้าไปส่งของไม่ได้) `TestNearbyCoversEveryNamedCarrier` กันลืมเมื่อเพิ่มขนส่ง
+  - มี `GOOGLE_MAPS_EMBED_KEY`: ปุ่มใช้ตำแหน่ง ช่องพิมพ์พื้นที่ ปุ่มเลือกขนส่ง และแผนที่ ไม่มี iframe ใน HTML แผนที่โหลดหลังผู้ใช้กดเท่านั้น กดขนส่งโดยยังไม่มีตำแหน่งจะขอตำแหน่งให้เลย
+  - ไม่มีคีย์: เป็นลิงก์ `https://www.google.com/maps/search/?api=1&query=...` ในแท็บใหม่ ไม่ส่งสคริปต์ ไม่เปิดสิทธิ์ตำแหน่ง และไม่เปิด `frame-src`
+  - ไม่โหลดซ้ำ: `nearby.js` เก็บ iframe ที่เปิดแล้วไว้ในหน้า (ล่าสุด 6 แผนที่ เทียบด้วย URL) กลับมาดูขนส่งเดิมที่ตำแหน่งเดิมจะแสดงทันที ซ่อนด้วย `visibility` ไม่ใช่ `display: none` เพื่อให้แผนที่คงขนาด เปิดหน้าใหม่ต้องโหลดใหม่ เพราะเงื่อนไขของ Google ไม่ให้เก็บแผนที่ไว้เอง
+  - ความเป็นส่วนตัว: พิกัดปัดเหลือ 3 ตำแหน่ง (ประมาณ 100 เมตร) อยู่ใน URL ของ iframe ที่ส่งให้ Google เท่านั้น ไม่ส่งมาเซิร์ฟเวอร์ ไม่เก็บในเบราว์เซอร์ iframe ส่ง referrer แค่ origin พอให้ Google ตรวจโดเมนของคีย์ อธิบายไว้ที่ `/privacy#nearby`
+  - ไม่มีช่องโฆษณา (ไม่อยู่ใน `zonePages`) เพราะสคริปต์โฆษณาในหน้าเดียวกันจะอ่านพิกัดจาก URL ของ iframe ได้
+- ขนาดจอของหัวเว็บ (`site.css` ต้องตรงกับ `SiteLayout` ในแอป): ≤ 1159 px ช่องไฟแคบลง ปุ่ม "เริ่มเช็กพัสดุ" ซ่อนที่ ≤ 899 px (อังกฤษ ≤ 949) และเมื่อเข้าสู่ระบบ ≤ 1039 (อังกฤษ ≤ 1109) หัวเป็นสองแถวที่ ≤ 799 px หรือ ≤ 949 px เมื่อเข้าสู่ระบบ
 - Stripe Checkout: `createCheckoutSession` ส่ง header `Stripe-Version: 2026-12-16.endive` (`stripeAPIVersion` ล็อกไว้ ไม่ให้เปลี่ยนตามค่าเริ่มต้นของบัญชี) และ `allowed_payment_method_types[0]=promptpay` (รุ่น endive ตั้งแต่ 2026-09-30 เลิกรับ `payment_method_types` แล้วตอบ 400) ถ้า Stripe ตอบไม่ใช่ 200 error ใน log มี code/param/message ของ Stripe (ไม่เกิน 300 ตัวอักษร), `expires_at` = เวลาสร้าง + 35 นาที (`checkoutLifetime`, Stripe ยอม 30 นาทีถึง 24 ชั่วโมง) ยอดที่รอจ่ายกันโควตาไว้ไม่เกิน `storage.PendingPaymentWindow` 1 ชั่วโมง PromptPay ของ Stripe ยืนยันทันที เครดิตจึงเข้าจาก `checkout.session.completed` ที่ `payment_status=paid`
 - `TestEveryLocaleHasEveryKey` บังคับให้ทุกภาษามีคีย์ครบ
 - `/static/` ส่ง `Cache-Control: max-age=3600` เทมเพลตจึงอ้าง `site.css`, `site.js`, `ads.js` แบบ `?v=<hash>` (`assetVersion` คำนวณ SHA-256 ของไฟล์ .css/.js และ `carriers/*` ตอนเริ่มเซิร์ฟเวอร์ โลโก้ขนส่งใช้ `?v=` เดียวกัน) แก้ CSS/JS แล้วเบราว์เซอร์โหลดใหม่ทันที ไม่ค้างของเก่า
@@ -171,8 +179,8 @@ type Provider interface {
 | เรื่อง | ทำอย่างไร |
 | --- | --- |
 | CSP ของ `/track/` | `script-src 'self' 'wasm-unsafe-eval'` (CanvasKit และ OCR ใน `/track/ocr/` ใช้ WebAssembly), `worker-src 'self' blob:` (worker ของ pdf.js และ tesseract.js มาจาก origin เรา), `connect-src 'self' https://fonts.gstatic.com`, `frame-src 'none'` (แอปไม่ฝัง iframe), `frame-ancestors 'none'` ไม่มีโดเมนโฆษณาในเอกสารของแอป |
-| CSP ของหน้าเว็บ | `default-src 'self'` เมื่อไม่มีโฆษณา (รวมเมื่อผู้ใช้ยังไม่ยินยอมคุกกี้) หน้าที่มีโฆษณาไม่ส่ง CSP |
-| header อื่น | `X-Content-Type-Options: nosniff`, `Permissions-Policy`, `X-Frame-Options: DENY`, `Referrer-Policy` (`no-referrer` สำหรับ API และแอป) |
+| CSP ของหน้าเว็บ | `default-src 'self'` เมื่อไม่มีโฆษณา (รวมเมื่อผู้ใช้ยังไม่ยินยอมคุกกี้) หน้าที่มีโฆษณาไม่ส่ง CSP หน้า `/nearby` ที่มีคีย์แผนที่เพิ่ม `frame-src https://www.google.com` หน้าเดียว |
+| header อื่น | `X-Content-Type-Options: nosniff`, `Permissions-Policy` (ปิดกล้อง ไมค์ ตำแหน่ง และการจ่ายเงินทุกหน้า ยกเว้น `/nearby` ที่มีคีย์แผนที่ได้ `geolocation=(self)`), `X-Frame-Options: DENY`, `Referrer-Policy` (`no-referrer` สำหรับ API และแอป) |
 | log | `method`, `path`, `status`, `duration_ms` เท่านั้น ไม่มี query string, body หรือเลขพัสดุ บันทึกระบบในฐานข้อมูลเป็นสำเนาที่ผ่าน `oplog.Scrub` และตัดค่าส่วนตัวแล้ว เก็บ 30 วัน |
 | ข้อมูลส่วนตัวจากผู้ให้บริการ | ไม่เก็บ `receiver_name`, `signature` |
 | IP | เก็บเป็นค่าแฮชผสม salt ในตารางโควตา 7 วัน ยอดรวมทั้งเว็บที่เก็บ 40 วันไม่มีค่าแฮช |

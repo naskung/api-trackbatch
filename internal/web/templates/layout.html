@@ -8,6 +8,9 @@
   <link rel="icon" href="/static/favicon.svg" type="image/svg+xml">
   <link rel="stylesheet" href="/static/site.css?v={{.Assets}}">
   <script src="/static/site.js?v={{.Assets}}" defer></script>
+  {{- if .Nearby}}{{if .Nearby.MapKey}}
+  <script src="/static/nearby.js?v={{.Assets}}" defer></script>
+  {{- end}}{{end}}
   {{- if .GoogleAds}}
   <script src="/static/ads.js?v={{.Assets}}" defer></script>
   {{- end}}
@@ -23,6 +26,7 @@
       </a>
       <nav class="site-nav" aria-label="{{.T "nav.menu"}}">
         <a href="/"{{if eq .Page "home"}} aria-current="page"{{end}}>{{.T "nav.home"}}</a>
+        <a href="/nearby"{{if eq .Page "nearby"}} aria-current="page"{{end}}>{{.T "nav.nearby"}}</a>
         <a href="/guide"{{if eq .Page "guide"}} aria-current="page"{{end}}>{{.T "nav.guide"}}</a>
         <a href="/privacy"{{if eq .Page "privacy"}} aria-current="page"{{end}}>{{.T "nav.privacy"}}</a>
       </nav>
@@ -101,6 +105,7 @@
       </div>
       <nav class="footer-nav" aria-label="{{.T "nav.menu"}}">
         <a href="/track/">{{.T "nav.start"}}</a>
+        <a href="/nearby">{{.T "nav.nearby"}}</a>
         <a href="/guide">{{.T "nav.guide"}}</a>
         <a href="/privacy">{{.T "nav.privacy"}}</a>
         <a href="/terms"{{if eq .Page "terms"}} aria-current="page"{{end}}>{{.T "nav.terms"}}</a>

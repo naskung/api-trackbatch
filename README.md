@@ -2,7 +2,7 @@
 
 เซิร์ฟเวอร์ Go ของเว็บ **เช็กยกบิล** ทำ 3 อย่างในโปรเซสเดียว
 
-1. หน้าเว็บไซต์ `/` `/guide` `/privacy` `/terms` `/account` สามภาษา (ไทย อังกฤษ จีนตัวย่อ) พร้อมพื้นที่โฆษณาที่แอดมินลากวางได้ 6 ตำแหน่ง (ป้ายของเราเองและ Google AdSense) ช่องแชทกับแอดมิน และ footer ติดต่อ support
+1. หน้าเว็บไซต์ `/` `/nearby` `/guide` `/privacy` `/terms` `/account` สามภาษา (ไทย อังกฤษ จีนตัวย่อ) พร้อมพื้นที่โฆษณาที่แอดมินลากวางได้ 6 ตำแหน่ง (ป้ายของเราเองและ Google AdSense) ช่องแชทกับแอดมิน และ footer ติดต่อ support
 2. แอป Flutter Web ที่ `/track/` (ไฟล์จาก `../trackbatch/build/web`) เปิดลิงก์ตรงและรีเฟรชได้ทุกเส้นทาง
 3. API `/api/meta` และ `/api/tracking/check` ที่รับแค่รหัสขนส่งกับเลขพัสดุ แล้วถามบริการติดตามให้ พร้อมแคช SQLite, rate limit และโควตารายวัน
 4. ระบบสมาชิก (เข้าสู่ระบบด้วย Google) และเครดิตสำหรับเช็กขนส่งที่คิดเงินต่อเลข เติมได้ทั้งแบบแอดมินเติมให้และจ่าย PromptPay QR อัตโนมัติ
@@ -128,6 +128,7 @@ SQLite ใช้ไลบรารี `modernc.org/sqlite` ที่เขีย
 | `GOOGLE_CLIENT_ID` | ว่าง | OAuth client ID (ชนิด Web application) จาก Google Cloud Console ต้องตั้งคู่กับ secret ถ้าว่างทั้งคู่ ระบบสมาชิกปิด |
 | `GOOGLE_CLIENT_SECRET` | ว่าง | OAuth client secret |
 | `GOOGLE_AUTH_URL` / `GOOGLE_TOKEN_URL` | URL จริงของ Google | ไม่ต้องเปลี่ยน (ใช้แทนด้วย mock ตอนทดสอบ) |
+| `GOOGLE_MAPS_EMBED_KEY` | ว่าง | คีย์ Google Maps Platform สำหรับแผนที่ในหน้า `/nearby` (Maps Embed API ใช้ฟรีไม่จำกัด) ถ้าว่าง หน้านี้เป็นปุ่มเปิด Google Maps ในแท็บใหม่แทน วิธีสร้างอยู่ในหัวข้อ "แผนที่ขนส่งใกล้ฉัน" |
 | `STRIPE_SECRET_KEY` | ว่าง | secret key ของ Stripe สำหรับ PromptPay QR อัตโนมัติ ต้องตั้งคู่กับ webhook secret และต้องเปิดสมาชิกก่อน |
 | `STRIPE_WEBHOOK_SECRET` | ว่าง | signing secret ของ webhook `https://โดเมน/webhooks/stripe` |
 | `STRIPE_BASE_URL` / `STRIPE_CHECKOUT_ORIGIN` | URL จริงของ Stripe | ไม่ต้องเปลี่ยน (ใช้แทนด้วย mock ตอนทดสอบ) |
@@ -313,6 +314,15 @@ SQLite ใช้ไลบรารี `modernc.org/sqlite` ที่เขีย
 5. ใส่ `STRIPE_SECRET_KEY` และ `STRIPE_WEBHOOK_SECRET` ใน `.env` เอง (ห้ามส่งคีย์ในแชตหรือ commit) แล้วส่งขึ้นเครื่องจริงด้วย `deploy/deploy.sh root@SERVER env` (ส่งเฉพาะ `.env` แล้วรีสตาร์ต) log ตอนเริ่มต้องเป็น `members enabled payments=true`
 6. หลังบ้าน → ตั้งค่า: เปิด "เติมเครดิตอัตโนมัติ" แล้วลองซื้อจำนวนน้อยที่สุดด้วยบัญชีตัวเอง ดูว่าเครดิตเข้าและ Stripe Dashboard → Webhooks แสดงว่าส่งสำเร็จ (200)
 7. อย่าใช้คีย์โหมดทดสอบ (`sk_test_`) บนเว็บจริง เพราะหน้าทดสอบของ Stripe ให้ใครก็กด "จ่ายสำเร็จ" ได้ ลองโหมดทดสอบเฉพาะในเครื่อง
+
+## แผนที่ขนส่งใกล้ฉัน
+
+หน้า `/nearby` ใช้ Maps Embed API ของ Google (ฟรี ไม่จำกัดจำนวนครั้ง แต่ต้องมีคีย์ และ Google Cloud อาจขอให้ผูกบัญชีเรียกเก็บเงิน)
+
+1. เข้า Google Cloud Console เลือกโปรเจกต์ (ใช้โปรเจกต์เดียวกับ Google sign-in ได้) แล้วเปิดใช้เฉพาะ **Maps Embed API**
+2. APIs & Services → Credentials → Create credentials → API key
+3. ในคีย์นั้นตั้ง Application restrictions เป็น **Websites** ใส่ `https://โดเมน/*` และ API restrictions เป็น **Maps Embed API** อย่างเดียว คีย์นี้อยู่ใน HTML ที่ทุกคนเห็นได้ สองข้อนี้คือสิ่งที่กันคนอื่นเอาไปใช้
+4. ใส่ `GOOGLE_MAPS_EMBED_KEY` ใน `.env` (เครื่องจริงใช้ `.env.production`) แล้วรีสตาร์ต ห้ามใส่คีย์ใน repo หรือเอกสาร
 
 ## หลังบ้าน
 

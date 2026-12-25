@@ -41,7 +41,7 @@ func TestTermsExplainCreditsAndRefunds(t *testing.T) {
 		if strings.Contains(body, "data-zone") {
 			t.Errorf("%s terms should carry no ad zone", lang)
 		}
-		for _, path := range []string{"/", "/guide", "/privacy", "/account"} {
+		for _, path := range []string{"/", "/nearby", "/guide", "/privacy", "/account"} {
 			page := env.do(http.MethodGet, path, "", cookie).Body.String()
 			if !strings.Contains(page, `<a href="/terms">`+text("nav.terms")+`</a>`) {
 				t.Errorf("%s %s footer should link to the terms", lang, path)

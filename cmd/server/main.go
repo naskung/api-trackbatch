@@ -153,6 +153,7 @@ func run(base slog.Handler) error {
 		PaidOnly:      cfg.ChargeAllCarriers && accounts.Enabled(),
 		RecheckDays:   cfg.FreeRecheckDays,
 		Version:       version,
+		MapsEmbedKey:  cfg.MapsEmbedKey,
 	})
 	if err != nil {
 		return err
