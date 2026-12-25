@@ -37,7 +37,7 @@ func TestCreditLogRecordsEveryChange(t *testing.T) {
 	if open.Kind != EventCheck || open.Credits != -4 || open.Numbers != 6 || open.Free != 2 || !open.Open || open.Net() != -4 {
 		t.Fatalf("an open check = %+v", open)
 	}
-	if err := store.ReleaseCredits(ctx, alice.ID, res, 1, EncodeReasons(map[string]int{"provider_pending": 1}), now.Add(2*time.Minute), "2026-12-08"); err != nil {
+	if err := store.ReleaseCredits(ctx, alice.ID, res, 1, EncodeReasons(map[string]int{"provider_pending": 1}), false, now.Add(2*time.Minute), "2026-12-08"); err != nil {
 		t.Fatal(err)
 	}
 	done, _ := store.CreditEvent(ctx, res.EventID)
@@ -72,7 +72,7 @@ func TestCreditLogRecordsEveryChange(t *testing.T) {
 	if _, err := store.GrantCredits(ctx, comp); !errors.Is(err, ErrCheckSettled) {
 		t.Fatalf("returning credits for the same check twice must fail, got %v", err)
 	}
-	if err := store.ReleaseCredits(ctx, bob.ID, short, 3, "", later, "2026-12-08"); !errors.Is(err, ErrCheckSettled) {
+	if err := store.ReleaseCredits(ctx, bob.ID, short, 3, "", false, later, "2026-12-08"); !errors.Is(err, ErrCheckSettled) {
 		t.Fatalf("a late release after staff returned the credits must not pay twice, got %v", err)
 	}
 	if n, _ := store.CountStuckChecks(ctx, later); n != 0 {
@@ -189,5 +189,47 @@ func TestMigrationLogsTopUpsMadeBeforeTheLog(t *testing.T) {
 	}
 	if e := events[0]; e.Kind != EventAdd || e.Credits != 100 || e.LotSource != "stripe" || e.ReceiptNo != 1 || !e.CreatedAt.Equal(now) {
 		t.Fatalf("backfilled entry = %+v", e)
+	}
+}
+
+func TestAQuietRecheckLeavesNoTraceAndNoCharge(t *testing.T) {
+	ctx := context.Background()
+	store := openTestStore(t)
+	now := time.Date(2026, 12, 8, 3, 0, 0, 0, time.UTC)
+	alice, _ := store.CreateMember(ctx, "a", "ALICE234", now)
+	if _, err := store.GrantCredits(ctx, NewLot{MemberID: alice.ID, Credits: 10, Source: "manual", CreatedAt: now, ExpiresAt: now.AddDate(0, 6, 0)}); err != nil {
+		t.Fatal(err)
+	}
+	pending := EncodeReasons(map[string]int{"provider_pending": 3})
+	check := func(want, free, refund int, quiet bool) Reservation {
+		t.Helper()
+		res, err := store.ReserveCredits(ctx, alice.ID, want, free, now, "2026-12-08")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := store.ReleaseCredits(ctx, alice.ID, res, refund, pending, quiet, now, "2026-12-08"); err != nil {
+			t.Fatal(err)
+		}
+		return res
+	}
+	first := check(3, 0, 3, false)
+	if e, err := store.CreditEvent(ctx, first.EventID); err != nil || e.Refunded != 3 {
+		t.Fatalf("the first check stays in the log: %+v, %v", e, err)
+	}
+	for _, res := range []Reservation{check(3, 0, 3, true), check(0, 2, 0, true), check(2, 1, 2, true)} {
+		if e, err := store.CreditEvent(ctx, res.EventID); err == nil {
+			t.Fatalf("a quiet re-check stayed in the log: %+v", e)
+		}
+	}
+	partly := check(3, 0, 2, true)
+	if e, err := store.CreditEvent(ctx, partly.EventID); err != nil || e.Net() != -1 {
+		t.Fatalf("a re-check that charged stays in the log: %+v, %v", e, err)
+	}
+	balance, err := store.CreditBalance(ctx, alice.ID, now)
+	if err != nil || balance.Credits != 9 {
+		t.Fatalf("balance = %+v, %v, want 9", balance, err)
+	}
+	if n, _ := store.CountStuckChecks(ctx, now.Add(time.Hour)); n != 0 {
+		t.Fatalf("%d checks look stuck", n)
 	}
 }

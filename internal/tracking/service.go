@@ -64,9 +64,11 @@ type Caller struct {
 	MemberID int64
 }
 
+type SettleCredits = func(ctx context.Context, refund int, reasons map[string]int, quiet bool) error
+
 type Credits interface {
 	Available(ctx context.Context, memberID int64) (int, error)
-	Reserve(ctx context.Context, memberID int64, want, free int) (int, func(context.Context, int, map[string]int) error, error)
+	Reserve(ctx context.Context, memberID int64, want, free int) (int, SettleCredits, error)
 }
 
 type QuotaInfo struct {
@@ -118,6 +120,7 @@ type pendingLookup struct {
 	result    Result
 	unused    bool
 	uncharged bool
+	repeat    bool
 }
 
 type grant struct {
@@ -438,7 +441,7 @@ func (s *Service) reserveCredits(ctx context.Context, memberID int64, now time.T
 		return refuse(err, "read paid numbers failed")
 	}
 	granted := 0
-	giveBack := func(context.Context, int, map[string]int) error { return nil }
+	giveBack := func(context.Context, int, map[string]int, bool) error { return nil }
 	if len(due) > 0 || len(prepaid) > 0 {
 		if granted, giveBack, err = s.credits.Reserve(ctx, memberID, len(due), len(prepaid)); err != nil {
 			return refuse(err, "reserve credits failed")
@@ -465,8 +468,9 @@ func (s *Service) reserveCredits(ctx context.Context, memberID int64, now time.T
 					paid = append(paid, hashes[p])
 				}
 			}
+			quiet := !slices.ContainsFunc(append(slices.Clone(prepaid), charged...), func(p *pendingLookup) bool { return !p.repeat })
 			keep := context.WithoutCancel(ctx)
-			if err := giveBack(keep, refund, reasons); err != nil {
+			if err := giveBack(keep, refund, reasons, quiet); err != nil {
 				s.logger.Error("release credits failed", "error", err, "refund", refund)
 			}
 			if err := s.store.RememberPaidNumbers(keep, memberID, paid, now, now.Add(s.settings.FreeRecheck)); err != nil {
@@ -621,13 +625,17 @@ func (s *Service) fetchBatch(b batch) {
 	}
 
 	took := time.Since(started).Milliseconds()
-	results, notFound := 0, 0
-	failed := make(map[string]int)
+	results, notFound, again := 0, 0, 0
+	failed, answers := make(map[string]int), make(map[string]int)
 	defer func() {
+		if again == len(numbers) {
+			return
+		}
 		pending := failed[string(shipment.ErrProviderPending)]
 		s.logger.Info(oplog.MsgTrackingBatch,
 			"provider", b.provider.Name(), "carrier", b.carrier, "count", len(numbers), "results", results,
-			"not_found", notFound, "pending", pending, "failed", len(numbers)-results-pending, "errors", oplog.SortedCounts(failed), "ms", took)
+			"not_found", notFound, "pending", pending, "failed", len(numbers)-results-pending, "errors", oplog.SortedCounts(failed),
+			"answers", oplog.SortedCounts(answers), "again", again, "ms", took)
 	}()
 	for _, p := range b.lookups {
 		outcome, ok := outcomes[p.key.Number]
@@ -638,6 +646,13 @@ func (s *Service) fetchBatch(b batch) {
 			continue
 		}
 		p.uncharged = outcome.Uncharged
+		if outcome.Answer != "" {
+			answers[outcome.Answer]++
+		}
+		if outcome.Repeat {
+			p.repeat, p.unused, p.uncharged = true, true, false
+			again++
+		}
 		if outcome.Report == nil {
 			code := outcome.Error
 			if code == "" {

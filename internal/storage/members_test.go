@@ -73,10 +73,10 @@ func TestCreditsAreSpentOldestExpiryFirstAndGivenBack(t *testing.T) {
 	if len(takes) != 2 || takes[0] != (CreditTake{LotID: early.ID, Amount: 3}) || takes[1] != (CreditTake{LotID: late.ID, Amount: 2}) || res.EventID == 0 {
 		t.Fatalf("reservation = %+v", res)
 	}
-	if err := store.ReleaseCredits(ctx, member.ID, res, 3, "provider_rejected:2,timeout:1", now, "2026-12-08"); err != nil {
+	if err := store.ReleaseCredits(ctx, member.ID, res, 3, "provider_rejected:2,timeout:1", false, now, "2026-12-08"); err != nil {
 		t.Fatalf("release: %v", err)
 	}
-	if err := store.ReleaseCredits(ctx, member.ID, res, 3, "", now, "2026-12-08"); !errors.Is(err, ErrCheckSettled) {
+	if err := store.ReleaseCredits(ctx, member.ID, res, 3, "", false, now, "2026-12-08"); !errors.Is(err, ErrCheckSettled) {
 		t.Fatalf("a second release must not refund twice, got %v", err)
 	}
 	balance, _ = store.CreditBalance(ctx, member.ID, now)

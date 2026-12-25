@@ -405,7 +405,26 @@ func (v view) logText(e storage.LogEntry, names map[string]string) string {
 	if text == key || strings.Contains(text, "{") {
 		return ""
 	}
+	if answers := v.answersText(e); answers != "" {
+		text += " · " + answers
+	}
 	return text
+}
+
+func (v view) answersText(e storage.LogEntry) string {
+	var parts []string
+	for _, a := range e.Attrs {
+		if a.Key != "answers" || a.Value == "" {
+			continue
+		}
+		for _, part := range strings.Split(a.Value, ",") {
+			code, n, _ := strings.Cut(part, ":")
+			if label := v.T("admin.sys.answer."+code, "n", n); label != "admin.sys.answer."+code {
+				parts = append(parts, label)
+			}
+		}
+	}
+	return strings.Join(parts, " · ")
 }
 
 func logDetail(e storage.LogEntry) string {

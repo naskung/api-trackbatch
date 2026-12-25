@@ -254,7 +254,7 @@ func TestAdminGrantCanGoPastThePool(t *testing.T) {
 	if err != nil || granted != 5 {
 		t.Fatalf("reserve = %d, %v", granted, err)
 	}
-	release(ctx, 2, map[string]int{"provider_rejected": 2})
+	release(ctx, 2, map[string]int{"provider_rejected": 2}, false)
 	if available, _ := e.svc.Available(ctx, member.ID); available != 998 {
 		t.Fatalf("available = %d, want 998", available)
 	}

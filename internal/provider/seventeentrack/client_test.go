@@ -211,22 +211,147 @@ func TestKnownCarrierDoesNotSetDetectedCarrier(t *testing.T) {
 	}
 }
 
-func TestTrackReportsPendingWhenNoDataYet(t *testing.T) {
-	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		w.Write([]byte(`{"code":0,"data":{"accepted":[{"number":"TH0000000003AA","carrier":100235,"track_info":{"latest_status":{"status":"NotFound"},"tracking":{"providers":[]}}}],"rejected":[]}}`))
-	}))
-	defer server.Close()
+type slowCarrier struct {
+	mu         sync.Mutex
+	registered bool
+	info       string
+	calls      []string
+}
 
-	client := New(Config{BaseURL: server.URL, APIKey: "key", PollAttempts: 2, PollInterval: time.Millisecond})
+func (s *slowCarrier) answer(info string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.info = info
+	s.calls = nil
+}
+
+func (s *slowCarrier) paths() string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return strings.Join(s.calls, " ")
+}
+
+func (s *slowCarrier) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.calls = append(s.calls, r.URL.Path)
+	switch {
+	case r.URL.Path == "/register":
+		s.registered = true
+		w.Write([]byte(`{"code":0,"data":{"accepted":[{"number":"TH0000000003AA","carrier":100235}],"rejected":[]}}`))
+	case !s.registered:
+		w.Write([]byte(`{"code":0,"data":{"accepted":[],"rejected":[{"number":"TH0000000003AA","error":{"code":-18019902,"message":"does not register"}}]}}`))
+	case s.info == "":
+		w.Write([]byte(`{"code":0,"data":{"accepted":[],"rejected":[{"number":"TH0000000003AA","error":{"code":-18019909,"message":"no info"}}]}}`))
+	default:
+		w.Write([]byte(`{"code":0,"data":{"accepted":[{"number":"TH0000000003AA","carrier":100235,"track_info":` + s.info + `}],"rejected":[]}}`))
+	}
+}
+
+func notFoundInfo(subStatus, sync string) string {
+	return `{"latest_status":{"status":"NotFound","sub_status":"` + subStatus + `"},"tracking":{"providers":[{"latest_sync_status":"` + sync + `","events":[]}]}}`
+}
+
+func trackSlow(t *testing.T, client *Client) shipment.Outcome {
+	t.Helper()
 	outcomes, err := client.Track(context.Background(), carrier.Flash, []string{"TH0000000003AA"})
 	if err != nil {
 		t.Fatalf("track: %v", err)
 	}
-	if outcomes["TH0000000003AA"].Error != shipment.ErrProviderPending {
-		t.Fatalf("got %+v, want provider_pending", outcomes["TH0000000003AA"])
+	return outcomes["TH0000000003AA"]
+}
+
+func TestTrackReportsPendingWhenNoDataYet(t *testing.T) {
+	slow := &slowCarrier{info: `{"latest_status":{"status":"NotFound"},"tracking":{"providers":[]}}`}
+	server := httptest.NewServer(slow)
+	defer server.Close()
+	client := New(Config{BaseURL: server.URL, APIKey: "key", PollAttempts: 2, PollInterval: time.Millisecond})
+
+	first := trackSlow(t, client)
+	if first.Error != shipment.ErrProviderPending || first.Answer != AnswerNone || first.Repeat {
+		t.Fatalf("got %+v, want a first provider_pending", first)
 	}
-	if outcomes["TH0000000003AA"].Uncharged {
+	if first.Uncharged {
 		t.Fatal("a registered number that has no data yet was still charged")
+	}
+	if got := slow.paths(); got != "/gettrackinfo /register /gettrackinfo /gettrackinfo" {
+		t.Fatalf("calls = %s", got)
+	}
+}
+
+func TestAskingAgainForAWaitingNumberIsOneQuickCall(t *testing.T) {
+	slow := &slowCarrier{}
+	server := httptest.NewServer(slow)
+	defer server.Close()
+	client := New(Config{BaseURL: server.URL, APIKey: "key", PollAttempts: 1, PollInterval: time.Millisecond})
+	trackSlow(t, client)
+
+	slow.answer("")
+	again := trackSlow(t, client)
+	if again.Error != shipment.ErrProviderPending || !again.Uncharged || !again.Repeat || slow.paths() != "/gettrackinfo" {
+		t.Fatalf("got %+v after %s, want one quiet call", again, slow.paths())
+	}
+
+	slow.answer(notFoundInfo("NotFound_Other", "Failure"))
+	changed := trackSlow(t, client)
+	if changed.Error != shipment.ErrProviderPending || changed.Answer != AnswerSyncFailed || changed.Repeat {
+		t.Fatalf("got %+v, want a new answer to be told apart", changed)
+	}
+	if again := trackSlow(t, client); !again.Repeat {
+		t.Fatalf("got %+v, want the same answer to repeat", again)
+	}
+
+	slow.answer(deliveredInfo)
+	if done := trackSlow(t, client); done.Report == nil || done.Report.Status != shipment.StatusDelivered || done.Repeat || done.Answer != "" {
+		t.Fatalf("got %+v, want the result once it is there", done)
+	}
+	if len(client.waiting) != 0 {
+		t.Fatalf("a number with a result is still remembered: %d", len(client.waiting))
+	}
+}
+
+func TestNotFoundIsOnlyFinalWhenTheCarrierAnswered(t *testing.T) {
+	for name, tc := range map[string]struct {
+		settle  time.Duration
+		known   bool
+		info    string
+		pending bool
+		answer  string
+	}{
+		"new number, carrier has nothing yet":  {settle: time.Hour, info: notFoundInfo("NotFound_Other", "Success"), pending: true, answer: AnswerEmpty},
+		"new number, sync failed":              {settle: time.Hour, info: notFoundInfo("NotFound_Other", "Failure"), pending: true, answer: AnswerSyncFailed},
+		"settled number, carrier has nothing":  {settle: time.Nanosecond, info: notFoundInfo("NotFound_Other", "Success"), answer: AnswerEmpty},
+		"settled number, sync still failing":   {settle: time.Nanosecond, info: notFoundInfo("NotFound_Other", "Failure"), pending: true, answer: AnswerSyncFailed},
+		"older number, carrier has nothing":    {settle: time.Hour, known: true, info: notFoundInfo("NotFound_Other", "Success"), answer: AnswerEmpty},
+		"older number, carrier says it is bad": {settle: time.Hour, known: true, info: notFoundInfo("NotFound_InvalidCode", "Success"), answer: AnswerInvalid},
+		"older number, sync failed":            {settle: time.Hour, known: true, info: notFoundInfo("NotFound_Other", "Failure"), pending: true, answer: AnswerSyncFailed},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			server := httptest.NewServer(&slowCarrier{registered: tc.known, info: tc.info})
+			defer server.Close()
+			client := New(Config{BaseURL: server.URL, APIKey: "key", PollAttempts: 1, PollInterval: time.Millisecond, SettleTime: tc.settle})
+			got := trackSlow(t, client)
+			if got.Answer != tc.answer {
+				t.Fatalf("answer = %q, want %q", got.Answer, tc.answer)
+			}
+			if tc.pending && got.Error != shipment.ErrProviderPending {
+				t.Fatalf("got %+v, want provider_pending", got)
+			}
+			if !tc.pending && (got.Report == nil || got.Report.Status != shipment.StatusNotFound) {
+				t.Fatalf("got %+v, want not_found", got)
+			}
+		})
+	}
+}
+
+func TestWaitingNumbersAreForgottenAfterAWhile(t *testing.T) {
+	client := New(Config{APIKey: "key"})
+	old := numberRef{Number: "TH0000000003AA", Carrier: 100235}
+	client.waiting[old] = waitingNumber{since: time.Now().Add(-3 * time.Hour), asked: time.Now().Add(-2 * time.Hour)}
+	client.startWaiting(numberRef{Number: "TH0000000004AA", Carrier: 100235})
+	if _, ok := client.waiting[old]; ok || len(client.waiting) != 1 {
+		t.Fatalf("waiting = %v", client.waiting)
 	}
 }
 

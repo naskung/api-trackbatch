@@ -59,12 +59,25 @@ const (
 
 const minRequestGap = 350 * time.Millisecond
 
+const (
+	DefaultSettleTime = 15 * time.Minute
+	forgetAfter       = time.Hour
+)
+
+const (
+	AnswerNone       = "no_answer"
+	AnswerSyncFailed = "sync_failed"
+	AnswerEmpty      = "carrier_empty"
+	AnswerInvalid    = "invalid_code"
+)
+
 type Config struct {
 	BaseURL      string
 	APIKey       string
 	HTTPClient   *http.Client
 	PollAttempts int
 	PollInterval time.Duration
+	SettleTime   time.Duration
 }
 
 type Client struct {
@@ -73,9 +86,20 @@ type Client struct {
 	http         *http.Client
 	pollAttempts int
 	pollInterval time.Duration
+	settleTime   time.Duration
 
 	paceMu      sync.Mutex
 	lastRequest time.Time
+
+	waitMu    sync.Mutex
+	waiting   map[numberRef]waitingNumber
+	lastSweep time.Time
+}
+
+type waitingNumber struct {
+	since  time.Time
+	asked  time.Time
+	answer string
 }
 
 func New(cfg Config) *Client {
@@ -95,7 +119,14 @@ func New(cfg Config) *Client {
 	if interval <= 0 {
 		interval = 2 * time.Second
 	}
-	return &Client{baseURL: baseURL, apiKey: cfg.APIKey, http: httpClient, pollAttempts: attempts, pollInterval: interval}
+	settle := cfg.SettleTime
+	if settle <= 0 {
+		settle = DefaultSettleTime
+	}
+	return &Client{
+		baseURL: baseURL, apiKey: cfg.APIKey, http: httpClient, pollAttempts: attempts, pollInterval: interval,
+		settleTime: settle, waiting: make(map[numberRef]waitingNumber),
+	}
 }
 
 func (c *Client) Name() string      { return "17track" }
@@ -110,6 +141,12 @@ func SupportsCarrier(code carrier.Code) bool {
 type numberRef struct {
 	Number  string `json:"number"`
 	Carrier int    `json:"carrier,omitempty"`
+}
+
+type openNumber struct {
+	ref        numberRef
+	registered bool
+	answer     string
 }
 
 type envelope struct {
@@ -172,35 +209,95 @@ func (c *Client) Track(ctx context.Context, code carrier.Code, numbers []string)
 
 	detect := key == autoDetect
 	out := make(map[string]shipment.Outcome, len(numbers))
-	pending, err := c.collect(ctx, refs, out, detect)
+	open, err := c.collect(ctx, refs, out, detect)
 	if err != nil {
 		return nil, err
 	}
-	if len(pending) == 0 {
-		return markUncharged(out, nil), nil
-	}
-
-	charged, err := c.register(ctx, pending, out)
-	if err != nil {
-		return nil, err
-	}
-	pending = withoutResolved(pending, out)
-	for attempt := 0; attempt < c.pollAttempts && len(pending) > 0; attempt++ {
-		if !wait(ctx, c.pollInterval) {
-			break
+	var charged map[string]bool
+	if unregistered := refsOf(open, false); len(unregistered) > 0 {
+		if charged, err = c.register(ctx, unregistered, out); err != nil {
+			return nil, err
 		}
-		next, err := c.collect(ctx, pending, out, detect)
-		if err != nil {
-			break
+		open = withoutResolved(open, out)
+		for attempt := 0; attempt < c.pollAttempts && len(open) > 0; attempt++ {
+			if !wait(ctx, c.pollInterval) {
+				break
+			}
+			next, err := c.collect(ctx, append(refsOf(open, false), refsOf(open, true)...), out, detect)
+			if err != nil {
+				break
+			}
+			open = next
 		}
-		pending = next
 	}
-	for _, ref := range pending {
-		if _, done := out[ref.Number]; !done {
-			out[ref.Number] = shipment.Failed(shipment.ErrProviderPending)
+	for _, n := range open {
+		if _, done := out[n.ref.Number]; done {
+			continue
 		}
+		outcome := shipment.Failed(shipment.ErrProviderPending)
+		outcome.Answer = n.answer
+		outcome.Repeat = c.stillWaiting(n.ref, n.answer)
+		out[n.ref.Number] = outcome
 	}
 	return markUncharged(out, charged), nil
+}
+
+func refsOf(open []openNumber, registered bool) []numberRef {
+	var refs []numberRef
+	for _, n := range open {
+		if n.registered == registered {
+			refs = append(refs, n.ref)
+		}
+	}
+	return refs
+}
+
+func (c *Client) startWaiting(ref numberRef) {
+	c.waitMu.Lock()
+	defer c.waitMu.Unlock()
+	now := time.Now()
+	c.sweep(now)
+	c.waiting[ref] = waitingNumber{since: now, asked: now}
+}
+
+func (c *Client) stillWaiting(ref numberRef, answer string) bool {
+	c.waitMu.Lock()
+	defer c.waitMu.Unlock()
+	now := time.Now()
+	c.sweep(now)
+	known, ok := c.waiting[ref]
+	if !ok {
+		known.since = now
+	}
+	repeat := ok && known.answer == answer
+	known.asked, known.answer = now, answer
+	c.waiting[ref] = known
+	return repeat
+}
+
+func (c *Client) settling(ref numberRef) bool {
+	c.waitMu.Lock()
+	defer c.waitMu.Unlock()
+	known, ok := c.waiting[ref]
+	return ok && time.Since(known.since) < c.settleTime
+}
+
+func (c *Client) stopWaiting(ref numberRef) {
+	c.waitMu.Lock()
+	defer c.waitMu.Unlock()
+	delete(c.waiting, ref)
+}
+
+func (c *Client) sweep(now time.Time) {
+	if now.Sub(c.lastSweep) < time.Minute {
+		return
+	}
+	c.lastSweep = now
+	for ref, known := range c.waiting {
+		if now.Sub(known.asked) > forgetAfter {
+			delete(c.waiting, ref)
+		}
+	}
 }
 
 func markUncharged(out map[string]shipment.Outcome, charged map[string]bool) map[string]shipment.Outcome {
@@ -211,40 +308,47 @@ func markUncharged(out map[string]shipment.Outcome, charged map[string]bool) map
 	return out
 }
 
-func (c *Client) collect(ctx context.Context, refs []numberRef, out map[string]shipment.Outcome, detect bool) ([]numberRef, error) {
+func (c *Client) collect(ctx context.Context, refs []numberRef, out map[string]shipment.Outcome, detect bool) ([]openNumber, error) {
 	var env envelope
 	if err := c.post(ctx, "/gettrackinfo", refs, &env); err != nil {
 		return nil, err
 	}
-	var pending []numberRef
+	var open []openNumber
 	byNumber := make(map[string]numberRef, len(refs))
 	for _, ref := range refs {
 		byNumber[ref.Number] = ref
 	}
 	for _, item := range env.Data.Accepted {
+		ref := byNumber[item.Number]
 		if item.TrackInfo == nil {
-			pending = append(pending, byNumber[item.Number])
+			open = append(open, openNumber{ref: ref, registered: true, answer: AnswerNone})
 			continue
 		}
-		report, ready := reportFrom(*item.TrackInfo)
+		report, answer, ready := reportFrom(*item.TrackInfo, c.settling(ref))
 		if !ready {
-			pending = append(pending, byNumber[item.Number])
+			open = append(open, openNumber{ref: ref, registered: true, answer: answer})
 			continue
 		}
 		if detect {
 			report.DetectedCarrier = detectedCarriers[item.Carrier]
 		}
-		out[item.Number] = shipment.Found(report)
+		c.stopWaiting(ref)
+		outcome := shipment.Found(report)
+		outcome.Answer = answer
+		out[item.Number] = outcome
 	}
 	for _, item := range env.Data.Rejected {
+		ref := byNumber[item.Number]
 		switch item.Error.Code {
-		case codeNotRegistered, codeNoInfoYet:
-			pending = append(pending, byNumber[item.Number])
+		case codeNotRegistered:
+			open = append(open, openNumber{ref: ref, answer: AnswerNone})
+		case codeNoInfoYet:
+			open = append(open, openNumber{ref: ref, registered: true, answer: AnswerNone})
 		default:
 			out[item.Number] = shipment.Failed(rejectionCode(item.Error))
 		}
 	}
-	return pending, nil
+	return open, nil
 }
 
 func (c *Client) register(ctx context.Context, refs []numberRef, out map[string]shipment.Outcome) (map[string]bool, error) {
@@ -252,9 +356,14 @@ func (c *Client) register(ctx context.Context, refs []numberRef, out map[string]
 	if err := c.post(ctx, "/register", refs, &env); err != nil {
 		return nil, err
 	}
+	byNumber := make(map[string]numberRef, len(refs))
+	for _, ref := range refs {
+		byNumber[ref.Number] = ref
+	}
 	charged := make(map[string]bool, len(env.Data.Accepted))
 	for _, item := range env.Data.Accepted {
 		charged[item.Number] = true
+		c.startWaiting(byNumber[item.Number])
 	}
 	for _, item := range env.Data.Rejected {
 		if item.Error.Code == codeAlreadyRegistered {
@@ -265,11 +374,11 @@ func (c *Client) register(ctx context.Context, refs []numberRef, out map[string]
 	return charged, nil
 }
 
-func withoutResolved(refs []numberRef, out map[string]shipment.Outcome) []numberRef {
-	var remaining []numberRef
-	for _, ref := range refs {
-		if _, done := out[ref.Number]; !done {
-			remaining = append(remaining, ref)
+func withoutResolved(open []openNumber, out map[string]shipment.Outcome) []openNumber {
+	var remaining []openNumber
+	for _, n := range open {
+		if _, done := out[n.ref.Number]; !done {
+			remaining = append(remaining, n)
 		}
 	}
 	return remaining
@@ -311,7 +420,7 @@ func (c *Client) pace(ctx context.Context) bool {
 	return true
 }
 
-func reportFrom(info trackInfo) (shipment.Report, bool) {
+func reportFrom(info trackInfo, settling bool) (shipment.Report, string, bool) {
 	status := MapStatus(info.LatestStatus.Status)
 	var events []shipment.Event
 	for _, p := range info.Tracking.Providers {
@@ -323,26 +432,42 @@ func reportFrom(info trackInfo) (shipment.Report, bool) {
 		events = append(events, eventFrom(*info.LatestEvent))
 	}
 	if len(events) == 0 {
-		if !synced(info) || status == shipment.StatusUnknown {
-			return shipment.Report{}, false
-		}
-		if status == shipment.StatusNotFound {
-			return shipment.NotFoundReport(), true
-		}
-		return shipment.Report{Status: status, StatusText: info.LatestStatus.Status, Events: []shipment.Event{}}, true
+		return withoutEvents(info, status, settling)
 	}
 	report := shipment.NewReport(events, "")
 	report.Status = status
-	return report, true
+	return report, "", true
 }
 
-func synced(info trackInfo) bool {
+func withoutEvents(info trackInfo, status shipment.Status, settling bool) (shipment.Report, string, bool) {
+	answered, ok := synced(info)
+	switch {
+	case !answered:
+		return shipment.Report{}, AnswerNone, false
+	case status != shipment.StatusNotFound && status != shipment.StatusUnknown:
+		return shipment.Report{Status: status, StatusText: info.LatestStatus.Status, Events: []shipment.Event{}}, "", true
+	case !ok:
+		return shipment.Report{}, AnswerSyncFailed, false
+	case status == shipment.StatusUnknown:
+		return shipment.Report{}, AnswerNone, false
+	}
+	answer := AnswerEmpty
+	if info.LatestStatus.SubStatus == "NotFound_InvalidCode" {
+		answer = AnswerInvalid
+	}
+	return shipment.NotFoundReport(), answer, !settling
+}
+
+func synced(info trackInfo) (answered, ok bool) {
 	for _, p := range info.Tracking.Providers {
 		if p.LatestSyncStatus != "" {
-			return true
+			answered = true
+		}
+		if strings.EqualFold(p.LatestSyncStatus, "Success") {
+			ok = true
 		}
 	}
-	return false
+	return answered, ok
 }
 
 func eventFrom(e trackEvent) shipment.Event {

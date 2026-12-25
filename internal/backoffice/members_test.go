@@ -53,7 +53,7 @@ func TestStaffSeeEachMembersCreditsAndReturnThem(t *testing.T) {
 	if err != nil || granted != 6 {
 		t.Fatalf("reserve = %d, %v", granted, err)
 	}
-	if err := release(ctx, 2, map[string]int{"provider_rejected": 1, "timeout": 1}); err != nil {
+	if err := release(ctx, 2, map[string]int{"provider_rejected": 1, "timeout": 1}, false); err != nil {
 		t.Fatal(err)
 	}
 	if granted, _, err := env.members.Reserve(ctx, bob.ID, 3, 0); err != nil || granted != 3 {

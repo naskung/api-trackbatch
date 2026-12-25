@@ -66,6 +66,21 @@ func attrs(e storage.LogEntry) map[string]string {
 	return m
 }
 
+func TestNumbersAskedAgainAreCountedOnce(t *testing.T) {
+	sink, rec, logger, _ := setup()
+	batch := func(count, results, pending, again int) {
+		logger.With(AreaKey, AreaTracking).Info(MsgTrackingBatch, "count", count, "results", results, "pending", pending, "failed", 0, "again", again)
+	}
+	batch(10, 6, 4, 0)
+	batch(4, 1, 3, 3)
+	if err := rec.Flush(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if got := sink.traffic(); got.Numbers != 11 || got.Results != 7 || got.Pending != 4 {
+		t.Fatalf("traffic = %+v, want the 3 numbers still waiting counted once", got)
+	}
+}
+
 func TestRecorderKeepsWhatStaffNeedAndPassesEverythingOn(t *testing.T) {
 	ctx := context.Background()
 	sink, rec, logger, out := setup()

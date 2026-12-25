@@ -7,6 +7,7 @@ import (
 	"log/slog"
 	"maps"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -449,6 +450,7 @@ type fakeCredits struct {
 	fail    bool
 	free    int
 	reasons map[string]int
+	quiet   []bool
 }
 
 func (f *fakeCredits) Available(ctx context.Context, memberID int64) (int, error) {
@@ -457,7 +459,7 @@ func (f *fakeCredits) Available(ctx context.Context, memberID int64) (int, error
 	return f.balance[memberID], nil
 }
 
-func (f *fakeCredits) Reserve(ctx context.Context, memberID int64, want, free int) (int, func(context.Context, int, map[string]int) error, error) {
+func (f *fakeCredits) Reserve(ctx context.Context, memberID int64, want, free int) (int, SettleCredits, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	if f.fail {
@@ -466,9 +468,10 @@ func (f *fakeCredits) Reserve(ctx context.Context, memberID int64, want, free in
 	f.free += free
 	granted := min(want, f.balance[memberID])
 	f.balance[memberID] -= granted
-	return granted, func(ctx context.Context, amount int, reasons map[string]int) error {
+	return granted, func(ctx context.Context, amount int, reasons map[string]int, quiet bool) error {
 		f.mu.Lock()
 		defer f.mu.Unlock()
+		f.quiet = append(f.quiet, quiet)
 		f.balance[memberID] += min(amount, granted)
 		if f.reasons == nil {
 			f.reasons = map[string]int{}
@@ -856,9 +859,9 @@ func TestEachProviderCallIsLoggedWithCountsOnly(t *testing.T) {
 	}
 	text := out.String()
 	for _, want := range []string{
-		`msg="tracking batch" provider=fake carrier=flash count=2 results=1 not_found=0 pending=0 failed=1 errors=quota_exceeded:1 ms=`,
-		`msg="tracking batch" provider=fake carrier=flash count=2 results=0 not_found=0 pending=1 failed=1 errors=provider_pending:1,provider_rejected:1 ms=`,
-		`msg="tracking batch" provider=fake carrier=flash count=1 results=1 not_found=1 pending=0 failed=0 errors="" ms=`,
+		`msg="tracking batch" provider=fake carrier=flash count=2 results=1 not_found=0 pending=0 failed=1 errors=quota_exceeded:1 answers="" again=0 ms=`,
+		`msg="tracking batch" provider=fake carrier=flash count=2 results=0 not_found=0 pending=1 failed=1 errors=provider_pending:1,provider_rejected:1 answers="" again=0 ms=`,
+		`msg="tracking batch" provider=fake carrier=flash count=1 results=1 not_found=1 pending=0 failed=0 errors="" answers="" again=0 ms=`,
 		`msg="tracking provider failed" provider=fake carrier=kex count=2 code=timeout ms=`,
 	} {
 		if !strings.Contains(text, want) {
@@ -867,5 +870,102 @@ func TestEachProviderCallIsLoggedWithCountsOnly(t *testing.T) {
 	}
 	if strings.Contains(text, "TH00000000") || strings.Contains(text, "12345678901") {
 		t.Fatalf("a tracking number reached the log:\n%s", text)
+	}
+}
+
+type waitingProvider struct {
+	mu       sync.Mutex
+	outcomes map[string]shipment.Outcome
+}
+
+func (w *waitingProvider) Name() string      { return "17track" }
+func (w *waitingProvider) MaxBatchSize() int { return 40 }
+func (w *waitingProvider) Metered() bool     { return true }
+
+func (w *waitingProvider) Track(ctx context.Context, code carrier.Code, numbers []string) (map[string]shipment.Outcome, error) {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	out := make(map[string]shipment.Outcome, len(numbers))
+	for _, n := range numbers {
+		out[n] = w.outcomes[n]
+	}
+	return out, nil
+}
+
+func TestAskingAgainForWaitingNumbersIsQuietUntilSomethingChanges(t *testing.T) {
+	ctx := context.Background()
+	var out bytes.Buffer
+	store, err := storage.Open(ctx, filepath.Join(t.TempDir(), "waiting.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { store.Close() })
+	pending := func(answer string, repeat bool) shipment.Outcome {
+		return shipment.Outcome{Error: shipment.ErrProviderPending, Answer: answer, Repeat: repeat, Uncharged: repeat}
+	}
+	slow := &waitingProvider{}
+	router := provider.NewRouter()
+	router.Assign(carrier.Flash, slow)
+	svc := NewService(store, router, Settings{
+		DailyLookupLimit: 100, ClientDailyLookupLimit: 100, MeteredMonthlyLimit: 3100, MeteredClientDailyLimit: 100, QuotaLocation: bangkokTest,
+		CacheTTL: time.Hour, CacheTTLDelivered: time.Hour, CacheTTLNotFound: time.Hour, ProviderTimeout: time.Second,
+		ChargeEveryLookup: true, FreeRecheck: 30 * 24 * time.Hour, RecheckKey: []byte("test-key-test-key-test-key-test-key"),
+	}, slog.New(slog.NewTextHandler(&out, nil)))
+	svc.SetClock(func() time.Time { return time.Date(2026, 12, 8, 10, 0, 0, 0, bangkokTest) })
+	credits := &fakeCredits{balance: map[int64]int{7: 5}}
+	svc.UseCredits(credits)
+	member := Caller{ClientID: "a", MemberID: 7}
+	check := func(caller Caller, first, second shipment.Outcome) string {
+		t.Helper()
+		out.Reset()
+		slow.outcomes = map[string]shipment.Outcome{"TH0000000001AA": first, "TH0000000002AA": second}
+		if _, err := svc.Check(ctx, caller, flashItems("TH0000000001AA", "TH0000000002AA")); err != nil {
+			t.Fatal(err)
+		}
+		return out.String()
+	}
+	left := func() int {
+		n, _ := credits.Available(ctx, 7)
+		return n
+	}
+
+	if text := check(member, pending("no_answer", false), pending("no_answer", false)); !strings.Contains(text, "pending=2 failed=0 errors=provider_pending:2 answers=no_answer:2 again=0") {
+		t.Fatalf("first check logged %q", text)
+	}
+	if text := check(member, pending("no_answer", true), pending("no_answer", true)); text != "" {
+		t.Fatalf("nothing changed, but logged %q", text)
+	}
+	if text := check(member, pending("no_answer", true), pending("sync_failed", false)); !strings.Contains(text, "answers=no_answer:1,sync_failed:1 again=1") {
+		t.Fatalf("a new answer logged %q", text)
+	}
+	if left() != 5 {
+		t.Fatalf("waiting costs nothing, credits left %d", left())
+	}
+	found := shipment.Found(shipment.Report{Status: shipment.StatusDelivered})
+	found.Uncharged = true
+	if text := check(member, found, pending("sync_failed", true)); !strings.Contains(text, "count=2 results=1 not_found=0 pending=1 failed=0 errors=provider_pending:1 answers=sync_failed:1 again=1") {
+		t.Fatalf("a result logged %q", text)
+	}
+	if left() != 4 {
+		t.Fatalf("only the number with a result costs a credit, credits left %d", left())
+	}
+	if want := []bool{false, true, false, false}; !slices.Equal(credits.quiet, want) {
+		t.Fatalf("quiet settlements = %v, want %v", credits.quiet, want)
+	}
+
+	guest := Caller{ClientID: "guest"}
+	used := func() (day, metered int) {
+		day, _ = store.QuotaUsed(ctx, "2026-12-08", clientScope("guest"))
+		metered, _ = store.QuotaUsed(ctx, "2026-12-08", meteredClientScope("guest"))
+		return day, metered
+	}
+	out.Reset()
+	slow.outcomes = map[string]shipment.Outcome{"TH0000000003AA": pending("no_answer", false)}
+	svc.Check(ctx, guest, flashItems("TH0000000003AA"))
+	day, metered := used()
+	slow.outcomes = map[string]shipment.Outcome{"TH0000000003AA": pending("no_answer", true)}
+	svc.Check(ctx, guest, flashItems("TH0000000003AA"))
+	if d, m := used(); d != day || m != metered || day != 1 || metered != 1 {
+		t.Fatalf("asking again used quota: %d/%d after %d/%d", d, m, day, metered)
 	}
 }

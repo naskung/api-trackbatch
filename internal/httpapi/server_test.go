@@ -429,10 +429,10 @@ func (c *stubCredits) Available(ctx context.Context, memberID int64) (int, error
 	return c.balance, nil
 }
 
-func (c *stubCredits) Reserve(ctx context.Context, memberID int64, want, free int) (int, func(context.Context, int, map[string]int) error, error) {
+func (c *stubCredits) Reserve(ctx context.Context, memberID int64, want, free int) (int, tracking.SettleCredits, error) {
 	granted := min(want, c.balance)
 	c.balance -= granted
-	return granted, func(ctx context.Context, n int, _ map[string]int) error { c.balance += n; return nil }, nil
+	return granted, func(ctx context.Context, n int, _ map[string]int, _ bool) error { c.balance += n; return nil }, nil
 }
 
 func TestSignedInMembersSeeAndSpendTheirCredits(t *testing.T) {

@@ -357,9 +357,15 @@ func (s *Store) ReserveCredits(ctx context.Context, memberID int64, want, free i
 	return res, nil
 }
 
-func (s *Store) ReleaseCredits(ctx context.Context, memberID int64, res Reservation, amount int, reason string, now time.Time, day string) error {
+func (s *Store) ReleaseCredits(ctx context.Context, memberID int64, res Reservation, amount int, reason string, quiet bool, now time.Time, day string) error {
 	granted := res.Granted()
 	if granted == 0 {
+		if !quiet || res.EventID == 0 {
+			return nil
+		}
+		if _, err := s.db.ExecContext(ctx, `DELETE FROM credit_events WHERE id = ? AND member_id = ?`, res.EventID, memberID); err != nil {
+			return fmt.Errorf("drop quiet re-check: %w", err)
+		}
 		return nil
 	}
 	released := max(min(amount, granted), 0)
@@ -372,10 +378,12 @@ func (s *Store) ReleaseCredits(ctx context.Context, memberID int64, res Reservat
 	}
 	defer tx.Rollback()
 	if res.EventID != 0 {
-		result, err := tx.ExecContext(ctx,
-			`UPDATE credit_events SET open = 0, refunded = ?, reason = ?, settled_at = ? WHERE id = ? AND member_id = ? AND open = 1`,
-			released, reason, now.Unix(), res.EventID, memberID,
-		)
+		query := `UPDATE credit_events SET open = 0, refunded = ?, reason = ?, settled_at = ? WHERE id = ? AND member_id = ? AND open = 1`
+		args := []any{released, reason, now.Unix(), res.EventID, memberID}
+		if quiet && released == granted {
+			query, args = `DELETE FROM credit_events WHERE id = ? AND member_id = ? AND open = 1`, args[3:]
+		}
+		result, err := tx.ExecContext(ctx, query, args...)
 		if err != nil {
 			return fmt.Errorf("settle credit check: %w", err)
 		}

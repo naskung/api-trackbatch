@@ -57,6 +57,8 @@ type Outcome struct {
 	Report    *Report
 	Error     ErrorCode
 	Uncharged bool
+	Answer    string
+	Repeat    bool
 }
 
 func Found(report Report) Outcome {

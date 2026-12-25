@@ -38,7 +38,7 @@ func TestStaffSeeWhatHappenedInTheSystemLog(t *testing.T) {
 		{At: ago(3 * time.Hour), Level: storage.LogInfo, Area: oplog.AreaMembers, Message: "credits added after payment", Attrs: attr("payment", "12", "credits", "500")},
 		{At: ago(50 * time.Minute), Level: storage.LogInfo, Area: oplog.AreaServer, Message: "listening", Attrs: attr("addr", ":8080")},
 		{At: ago(40 * time.Minute), Level: storage.LogInfo, Area: oplog.AreaTracking, Message: oplog.MsgTrackingBatch,
-			Attrs: attr("provider", "17track", "carrier", "flash", "count", "10", "results", "7", "not_found", "1", "pending", "3", "failed", "0", "errors", "provider_pending:3", "ms", "6912")},
+			Attrs: attr("provider", "17track", "carrier", "flash", "count", "10", "results", "7", "not_found", "1", "pending", "3", "failed", "0", "errors", "provider_pending:3", "answers", "sync_failed:2,carrier_empty:1,unheard_of:1", "again", "0", "ms", "6912")},
 		{At: ago(39 * time.Minute), Level: storage.LogWarn, Area: oplog.AreaTracking, Message: oplog.MsgProviderFailed,
 			Attrs: attr("provider", "17track", "carrier", "kex", "count", "4", "code", "timeout", "ms", "20000", "error", "17track timed out")},
 		{At: ago(30 * time.Minute), Level: storage.LogInfo, Area: oplog.AreaOffice, Message: "credits returned by admin", Attrs: attr("admin", strconv.FormatInt(owner.ID, 10), "credits", "2", "lot", "5")},
@@ -78,7 +78,7 @@ func TestStaffSeeWhatHappenedInTheSystemLog(t *testing.T) {
 	page := get("/system")
 	expect(page,
 		`href="`+base+`/system" aria-current="page"`, `data-badge="system">2</span>`, `data-range="24h" aria-current="page"`, `data-refresh="60"`,
-		"เช็ก Flash Express 10 เลข: ได้ผล 7 · ยังไม่มีข้อมูล 3 · ไม่สำเร็จ 0 · 6.9 วินาที",
+		"เช็ก Flash Express 10 เลข: ได้ผล 7 · ยังไม่มีข้อมูล 3 · ไม่สำเร็จ 0 · 6.9 วินาที · 17TRACK ดึงข้อมูลจากขนส่งไม่สำเร็จ 2 เลข · ขนส่งตอบว่าไม่มีข้อมูล 1 เลข<",
 		"17track ใช้ไม่ได้ตอนเช็ก KEX Express (Kerry) 4 เลข: หมดเวลารอ (20.0 วินาที)",
 		"owner คืน 2 เครดิตให้สมาชิก", "ชำระเงินสำเร็จ เพิ่ม 500 เครดิต (รายการ #12)", "ระบบเริ่มทำงาน",
 		"ข้อผิดพลาดภายในระบบ", "read member failed error=database is locked", "เหตุการณ์ของระบบ", "made-up event x=1",

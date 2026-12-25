@@ -307,9 +307,10 @@ func (r *Recorder) observe(rec slog.Record, pre []slog.Attr, group string) {
 		}
 	case MsgTrackingBatch:
 		t := r.minuteAt(entry.At)
-		t.Numbers += int(number(fields, "count"))
+		again := int(number(fields, "again"))
+		t.Numbers += int(number(fields, "count")) - again
 		t.Results += int(number(fields, "results"))
-		t.Pending += int(number(fields, "pending"))
+		t.Pending += int(number(fields, "pending")) - again
 		t.Failed += int(number(fields, "failed"))
 	case MsgProviderFailed:
 		t := r.minuteAt(entry.At)

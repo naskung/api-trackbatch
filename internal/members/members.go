@@ -173,15 +173,15 @@ func (s *Service) Available(ctx context.Context, memberID int64) (int, error) {
 	return balance.Credits, err
 }
 
-func (s *Service) Reserve(ctx context.Context, memberID int64, want, free int) (int, func(context.Context, int, map[string]int) error, error) {
+func (s *Service) Reserve(ctx context.Context, memberID int64, want, free int) (int, func(context.Context, int, map[string]int, bool) error, error) {
 	now := s.now()
 	day := now.In(s.options.Location).Format(time.DateOnly)
 	res, err := s.store.ReserveCredits(ctx, memberID, want, free, now, day)
 	if err != nil {
 		return 0, nil, err
 	}
-	release := func(ctx context.Context, amount int, reasons map[string]int) error {
-		return s.store.ReleaseCredits(ctx, memberID, res, amount, storage.EncodeReasons(reasons), s.now(), day)
+	release := func(ctx context.Context, amount int, reasons map[string]int, quiet bool) error {
+		return s.store.ReleaseCredits(ctx, memberID, res, amount, storage.EncodeReasons(reasons), quiet, s.now(), day)
 	}
 	return res.Granted(), release, nil
 }
