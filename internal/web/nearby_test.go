@@ -34,6 +34,8 @@ func TestNearbyPageShowsTheMapToolsWithAKey(t *testing.T) {
 		text := func(key string) string { return template.HTMLEscapeString(site.catalog.Translate(lang, key)) }
 		for _, want := range []string{
 			"<title>" + text("meta.nearby.title") + "</title>", text("nearby.lead"), text("nearby.place.locate"), text("nearby.privacy_note"),
+			text("nearby.place.pin"), text("nearby.pin.again"), text("nearby.pin.confirm"), text("nearby.pin.cancel"), text("nearby.pin.help"), text("nearby.pin.outside"),
+			`data-tiles="https://tile.openstreetmap.org/{z}/{x}/{y}.png"`, `data-leaflet-js="/static/leaflet/leaflet.js?v=` + site.assets + `"`, `data-leaflet-css="/static/leaflet/leaflet.css?v=` + site.assets + `"`, "{km}",
 			`data-key="` + testMapsKey + `"`, `data-language="` + HTMLLang(lang) + `"`, `src="/static/nearby.js?v=` + site.assets + `"`,
 			`<a href="/nearby" aria-current="page">` + text("nav.nearby") + `</a>`, `href="/privacy#nearby"`,
 		} {
@@ -41,7 +43,7 @@ func TestNearbyPageShowsTheMapToolsWithAKey(t *testing.T) {
 				t.Errorf("%s: missing %q", lang, want)
 			}
 		}
-		if strings.Contains(body, "<iframe") || strings.Contains(body, "maps/embed") {
+		if strings.Contains(body, "<iframe") || strings.Contains(body, "maps/embed") || strings.Contains(body, `src="/static/leaflet`) || strings.Contains(body, `href="/static/leaflet`) {
 			t.Errorf("%s: the map must wait for the visitor", lang)
 		}
 		if strings.Contains(strings.ReplaceAll(body, "nearby.js", ""), "nearby.") {
@@ -64,7 +66,7 @@ func TestNearbyPageLinksToGoogleMapsWithoutAKey(t *testing.T) {
 	if got := strings.Count(body, `href="https://www.google.com/maps/search/?api=1`); got != len(nearbyCouriers()) {
 		t.Errorf("links to Google Maps = %d, want %d", got, len(nearbyCouriers()))
 	}
-	for _, unwanted := range []string{"nearby.js", "data-nearby-locate", "data-key"} {
+	for _, unwanted := range []string{"nearby.js", "data-nearby-locate", "data-nearby-pin", "data-key", "openstreetmap"} {
 		if strings.Contains(body, unwanted) {
 			t.Errorf("without a key the page should not have %q", unwanted)
 		}
@@ -83,9 +85,15 @@ func TestOnlyTheNearbyPageMayUseTheLocationAndGoogleFrames(t *testing.T) {
 	if got := rec.Header().Get("Content-Security-Policy"); !strings.HasSuffix(got, "; frame-src https://www.google.com") || !strings.Contains(got, "script-src 'self';") {
 		t.Errorf("Content-Security-Policy = %q", got)
 	}
+	if got := rec.Header().Get("Content-Security-Policy"); !strings.Contains(got, "img-src 'self' data: https://tile.openstreetmap.org;") {
+		t.Errorf("the pin map needs its tiles: %q", got)
+	}
+	if got := rec.Header().Get("Referrer-Policy"); got != "strict-origin-when-cross-origin" {
+		t.Errorf("OpenStreetMap needs the site address as the referer, Referrer-Policy = %q", got)
+	}
 	for _, path := range []string{"/", "/guide", "/privacy", "/terms", "/missing"} {
 		other := get(site, path)
-		if other.Header().Get("Permissions-Policy") != "" || strings.Contains(other.Header().Get("Content-Security-Policy"), "google.com") {
+		if other.Header().Get("Permissions-Policy") != "" || strings.Contains(other.Header().Get("Content-Security-Policy"), "google.com") || strings.Contains(other.Header().Get("Content-Security-Policy"), "openstreetmap") {
 			t.Errorf("%s must not get the nearby permissions", path)
 		}
 		if strings.Contains(other.Body.String(), testMapsKey) || strings.Contains(other.Body.String(), "nearby.js") {
@@ -137,13 +145,16 @@ func TestNearbyPlacesCoverThailandInBothFiles(t *testing.T) {
 		if len(district) < 4 || len(district)%3 != 1 || len(english[i]) != len(district) {
 			t.Fatalf("district %d has %d and %d values", i, len(district), len(english[i]))
 		}
-		bangkok := strings.HasPrefix(district[0].(string), "เขต")
+		prefix := "ตำบล"
+		if strings.HasPrefix(district[0].(string), "เขต") {
+			prefix = "แขวง"
+		}
 		for at := 1; at < len(district); at += 3 {
 			name, latitude, longitude := district[at].(string), district[at+1].(float64), district[at+2].(float64)
 			if latitude < 5600 || latitude > 20500 || longitude < 97300 || longitude > 105700 {
 				t.Errorf("%v %s is outside Thailand: %v %v", district[0], name, latitude, longitude)
 			}
-			if bangkok != (name == "") || !bangkok && (!strings.HasPrefix(name, "ตำบล") || !strings.HasSuffix(name, " ")) {
+			if !strings.HasPrefix(name, prefix) || !strings.HasSuffix(name, " ") || !strings.HasSuffix(english[i][at].(string), ", ") {
 				t.Errorf("%v has the subdistrict %q", district[0], name)
 			}
 			if english[i][at+1] != latitude || english[i][at+2] != longitude {
@@ -183,6 +194,20 @@ func TestPrivacyExplainsTheNearbyMap(t *testing.T) {
 		body := get(site, "/privacy", &http.Cookie{Name: LanguageCookie, Value: lang}).Body.String()
 		if !strings.Contains(body, `<h2 id="nearby">`) || !strings.Contains(body, template.HTMLEscapeString(site.catalog.Translate(lang, "privacy.nearby.body"))) {
 			t.Errorf("%s privacy page should explain the map", lang)
+		}
+	}
+}
+
+func TestThePinMapIsServedFromOurSiteWithItsLicence(t *testing.T) {
+	site := newNearbySite(t, testMapsKey)
+	for path, want := range map[string]string{
+		"/static/leaflet/leaflet.js":  "Leaflet 1.9.4",
+		"/static/leaflet/leaflet.css": ".leaflet-container",
+		"/static/leaflet/LICENSE.txt": "BSD 2-Clause License",
+	} {
+		rec := get(site, path)
+		if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), want) {
+			t.Errorf("%s: status %d without %q", path, rec.Code, want)
 		}
 	}
 }

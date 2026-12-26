@@ -11,6 +11,8 @@ const (
 	nearbyAll        = "all"
 	mapsSearchURL    = "https://www.google.com/maps/search/"
 	mapsEmbedOrigin  = "https://www.google.com"
+	pinTilesOrigin   = "https://tile.openstreetmap.org"
+	pinTilesURL      = pinTilesOrigin + "/{z}/{x}/{y}.png"
 	nearbyPermission = "camera=(), microphone=(), geolocation=(self), payment=()"
 )
 
@@ -22,6 +24,7 @@ type nearbyCourier struct {
 
 type nearbyView struct {
 	MapKey   string
+	PinTiles string
 	Couriers []nearbyCourier
 }
 
@@ -58,7 +61,7 @@ func (s *Site) serveNearby(w http.ResponseWriter, r *http.Request) {
 	if s.redirectLanguage(w, r) {
 		return
 	}
-	view := &nearbyView{MapKey: s.options.MapsEmbedKey, Couriers: nearbyCouriers()}
+	view := &nearbyView{MapKey: s.options.MapsEmbedKey, PinTiles: pinTilesURL, Couriers: nearbyCouriers()}
 	s.renderWith(w, r, "nearby", http.StatusOK, func(data *pageData) { data.Nearby = view })
 }
 

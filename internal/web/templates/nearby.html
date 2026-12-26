@@ -13,11 +13,12 @@
 <section class="section nearby-section">
   <div class="container">
     {{- if .Nearby.MapKey}}
-    <div class="nearby" data-nearby data-key="{{.Nearby.MapKey}}" data-language="{{.HTMLLang}}" data-places="/static/places/{{if eq .Lang "th"}}th{{else}}en{{end}}.json?v={{.Assets}}" data-near="{{.T "nearby.map.near"}}" data-frame-title="{{.T "nearby.map.frame"}}" data-locating="{{.T "nearby.place.locating"}}" data-denied="{{.T "nearby.error.denied"}}" data-failed="{{.T "nearby.error.failed"}}" data-outside="{{.T "nearby.error.outside"}}">
+    <div class="nearby" data-nearby data-key="{{.Nearby.MapKey}}" data-language="{{.HTMLLang}}" data-places="/static/places/{{if eq .Lang "th"}}th{{else}}en{{end}}.json?v={{.Assets}}" data-near="{{.T "nearby.map.near"}}" data-frame-title="{{.T "nearby.map.frame"}}" data-locating="{{.T "nearby.place.locating"}}" data-denied="{{.T "nearby.error.denied"}}" data-failed="{{.T "nearby.error.failed"}}" data-outside="{{.T "nearby.error.outside"}}" data-tiles="{{.Nearby.PinTiles}}" data-leaflet-js="/static/leaflet/leaflet.js?v={{.Assets}}" data-leaflet-css="/static/leaflet/leaflet.css?v={{.Assets}}" data-waiting="{{.T "nearby.map.waiting"}}" data-rough="{{.T "nearby.pin.rough"}}" data-pin-help="{{.T "nearby.pin.help"}}" data-pin-loading="{{.T "nearby.pin.loading"}}" data-pin-outside="{{.T "nearby.pin.outside"}}" data-pin-failed="{{.T "nearby.pin.failed"}}">
       <div class="nearby-side">
         <div class="nearby-block">
           <h2>{{.T "nearby.place.title"}}</h2>
           <button type="button" class="button button-primary nearby-locate" data-nearby-locate><svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" d="M12 2v3m0 14v3M2 12h3m14 0h3M12 19a7 7 0 1 0 0-14 7 7 0 0 0 0 14z"/><circle cx="12" cy="12" r="2.6" fill="currentColor"/></svg><span data-nearby-locate-label>{{.T "nearby.place.locate"}}</span></button>
+          <button type="button" class="button button-ghost nearby-pin-button" data-nearby-pin><svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" d="M12 21.5s7-6.2 7-11.5a7 7 0 1 0-14 0c0 5.3 7 11.5 7 11.5z"/><circle cx="12" cy="10" r="2.4" fill="currentColor"/></svg>{{.T "nearby.place.pin"}}</button>
           <form class="nearby-form" data-nearby-form>
             <label for="nearby-area">{{.T "nearby.place.area"}}</label>
             <div class="nearby-field">
@@ -39,14 +40,31 @@
       <div class="nearby-map" data-nearby-map>
         <div class="nearby-map-head">
           <p aria-live="polite" data-nearby-title>{{.T "nearby.map.waiting"}}</p>
-          <a href="{{(index .Nearby.Couriers 0).Link}}" target="_blank" rel="noopener" data-nearby-open>{{.T "nearby.map.open"}}<span class="visually-hidden"> ({{.T "nearby.new_tab"}})</span></a>
+          <div class="nearby-map-links" data-nearby-links>
+            <button type="button" class="nearby-again" data-nearby-again hidden>{{.T "nearby.pin.again"}}</button>
+            <a href="{{(index .Nearby.Couriers 0).Link}}" target="_blank" rel="noopener" data-nearby-open>{{.T "nearby.map.open"}}<span class="visually-hidden"> ({{.T "nearby.new_tab"}})</span></a>
+          </div>
         </div>
+        <p class="nearby-rough" data-nearby-rough hidden></p>
         <div class="nearby-stage" data-nearby-stage>
           <div class="nearby-empty" data-nearby-empty>
             <svg viewBox="0 0 24 24" width="44" height="44" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round" d="M12 21.5s7-6.2 7-11.5a7 7 0 1 0-14 0c0 5.3 7 11.5 7 11.5z"/><circle cx="12" cy="10" r="2.6" fill="none" stroke="currentColor" stroke-width="1.6"/></svg>
             <p>{{.T "nearby.map.empty"}}</p>
           </div>
           <span class="nearby-spinner" aria-hidden="true"></span>
+          <div class="nearby-picker" data-nearby-picker hidden>
+            <div class="nearby-picker-bar">
+              <p aria-live="polite" data-nearby-picked></p>
+              <div class="nearby-picker-actions">
+                <button type="button" class="button button-ghost" data-nearby-pin-cancel>{{.T "nearby.pin.cancel"}}</button>
+                <button type="button" class="button button-primary" data-nearby-pin-confirm disabled>{{.T "nearby.pin.confirm"}}</button>
+              </div>
+            </div>
+            <div class="nearby-picker-view">
+              <div class="nearby-picker-map" role="region" aria-label="{{.T "nearby.pin.frame"}}" data-nearby-picker-map></div>
+              <svg class="nearby-picker-pin" viewBox="0 0 32 42" width="38" height="50" aria-hidden="true" data-nearby-picker-pin hidden><path fill="#e11d48" stroke="#fff" stroke-width="2" d="M16 41S30 26.4 30 15.4A14 14 0 0 0 2 15.4C2 26.4 16 41 16 41z"/><circle cx="16" cy="15.4" r="5.2" fill="#fff"/></svg>
+            </div>
+          </div>
         </div>
       </div>
     </div>

@@ -324,16 +324,17 @@ func (s *Site) renderWith(w http.ResponseWriter, r *http.Request, name string, s
 	h.Set("X-Frame-Options", "DENY")
 	h.Set("Referrer-Policy", "strict-origin-when-cross-origin")
 	if !data.GoogleAds {
-		frameSource := ""
+		frameSource, imageSource := "", ""
 		if data.Nearby != nil && data.Nearby.MapKey != "" {
 			frameSource = "; frame-src " + mapsEmbedOrigin
+			imageSource = " " + pinTilesOrigin
 			h.Set("Permissions-Policy", nearbyPermission)
 		}
 		formAction := "'self'"
 		if data.formAction != "" {
 			formAction += " " + data.formAction
 		}
-		h.Set("Content-Security-Policy", "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; object-src 'none'; base-uri 'self'; form-action "+formAction+"; frame-ancestors 'none'"+frameSource)
+		h.Set("Content-Security-Policy", "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:"+imageSource+"; object-src 'none'; base-uri 'self'; form-action "+formAction+"; frame-ancestors 'none'"+frameSource)
 	}
 	w.WriteHeader(status)
 	w.Write(buf.Bytes())

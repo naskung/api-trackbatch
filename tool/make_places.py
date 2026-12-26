@@ -6,7 +6,6 @@ if len(sys.argv) != 4:
     sys.exit("usage: python3 tool/make_places.py TH.txt NAMES_DIR OUTPUT_DIR")
 
 geonames, names, output = sys.argv[1], Path(sys.argv[2]), Path(sys.argv[3])
-BANGKOK = 1
 
 
 def load(name):
@@ -34,9 +33,7 @@ def district_label(district, lang):
     return f"{district['prefix']['th']}{district['name']['th']} {province}"
 
 
-def subdistrict_label(subdistrict, district, lang):
-    if district["province_id"] == BANGKOK:
-        return ""
+def subdistrict_label(subdistrict, lang):
     if lang == "en":
         return f"{subdistrict['name']['en']}, "
     return f"{subdistrict['prefix']['th']}{subdistrict['name']['th']} "
@@ -48,7 +45,7 @@ for lang in ("th", "en"):
         subdistrict = subdistricts[key]
         district = districts[subdistrict["district_id"]]
         group = grouped.setdefault(district["id"], [district_label(district, lang)])
-        group += [subdistrict_label(subdistrict, district, lang), *points[key]]
+        group += [subdistrict_label(subdistrict, lang), *points[key]]
     text = json.dumps(list(grouped.values()), ensure_ascii=False, separators=(",", ":"))
     (output / f"{lang}.json").write_text(text + "\n", encoding="utf-8")
     print(lang, len(grouped), "districts", len(subdistricts), "subdistricts", len(text.encode()), "bytes")

@@ -676,6 +676,8 @@ code, pre { font-family: var(--mono); }
 .nearby-locate { width: 100%; }
 .nearby-locate:disabled { cursor: progress; opacity: 0.75; }
 .nearby-locate svg { flex: none; }
+.nearby-pin-button { width: 100%; margin-top: 10px; }
+.nearby-pin-button svg { flex: none; }
 .nearby-form { margin-top: 14px; }
 .nearby-form label { display: block; margin-bottom: 6px; color: var(--muted); font-size: 0.95rem; }
 .nearby-field { display: flex; gap: 8px; }
@@ -712,7 +714,13 @@ code, pre { font-family: var(--mono); }
 }
 .nearby-map-head { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 4px 16px; padding: 12px 18px; border-bottom: 1px solid var(--border); }
 .nearby-map-head p { margin: 0; font-weight: 600; min-width: 0; overflow-wrap: anywhere; }
-.nearby-map-head a { font-weight: 600; font-size: 0.95rem; }
+.nearby-map-links { display: flex; flex-wrap: wrap; gap: 4px 18px; }
+.nearby-map-links[hidden], .nearby-again[hidden], .nearby-rough[hidden], .nearby-picker[hidden], .nearby-picker-pin[hidden] { display: none; }
+.nearby-map-links a, .nearby-again { font-weight: 600; font-size: 0.95rem; }
+.nearby-again { padding: 0; border: 0; background: none; color: var(--brand); font-family: inherit; line-height: inherit; text-decoration: underline; cursor: pointer; }
+.nearby-again:hover { color: var(--brand-dark); }
+.nearby-again:focus-visible { outline: 3px solid rgba(41, 82, 227, 0.35); outline-offset: 2px; }
+.nearby-rough { margin: 0; padding: 10px 18px; border-bottom: 1px solid #fde68a; background: #fffbeb; color: #92400e; font-size: 0.92rem; }
 .nearby-stage { position: relative; flex: 1; background: var(--background); }
 .nearby-frame { position: absolute; inset: 0; width: 100%; height: 100%; border: 0; visibility: hidden; }
 .nearby-frame.is-current { visibility: visible; }
@@ -723,6 +731,17 @@ code, pre { font-family: var(--mono); }
 .nearby-empty svg { color: var(--brand); }
 .nearby-spinner { display: none; position: absolute; inset: calc(50% - 20px) auto auto calc(50% - 20px); width: 40px; height: 40px; border: 4px solid var(--brand-soft); border-top-color: var(--brand); border-radius: 50%; }
 .nearby-stage.is-loading .nearby-spinner { display: block; }
+.nearby-picker { position: absolute; inset: 0; z-index: 1; isolation: isolate; display: flex; flex-direction: column; background: var(--background); }
+.nearby-picker-bar { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 10px 16px; padding: 10px 18px; border-bottom: 1px solid var(--border); background: var(--surface); }
+.nearby-picker-bar p { flex: 1 1 200px; min-width: 0; margin: 0; font-weight: 600; overflow-wrap: anywhere; }
+.nearby-picker-actions { display: flex; gap: 8px; }
+.nearby-picker-actions .button { min-height: 44px; }
+.nearby-picker-actions .button:disabled { cursor: not-allowed; opacity: 0.55; }
+.nearby-picker-view { position: relative; flex: 1; min-height: 0; }
+.nearby-picker-map { position: absolute; inset: 0; }
+.nearby-picker-map.leaflet-container { background: #dbe4ee; font-family: inherit; cursor: grab; }
+.nearby-picker-map:focus-visible { outline: 3px solid var(--brand); outline-offset: -3px; }
+.nearby-picker-pin { position: absolute; z-index: 1000; left: calc(50% - 19px); top: calc(50% - 49px); pointer-events: none; filter: drop-shadow(0 3px 4px rgba(15, 23, 42, 0.35)); }
 @media (prefers-reduced-motion: no-preference) {
   .nearby-spinner { animation: nearby-spin 0.9s linear infinite; }
 }
