@@ -1,7 +1,9 @@
 package web
 
 import (
+	"bytes"
 	"errors"
+	"io"
 	"io/fs"
 	"net/http"
 	"os"
@@ -22,6 +24,7 @@ const appContentSecurityPolicy = "default-src 'self'; " +
 type FlutterApp struct {
 	Dir      string
 	NotReady http.Handler
+	Head     []byte
 }
 
 func (a *FlutterApp) ServeHTTP(w http.ResponseWriter, r *http.Request) {
@@ -46,8 +49,7 @@ func (a *FlutterApp) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	if err == nil {
 		if info, statErr := file.Stat(); statErr == nil && !info.IsDir() {
 			defer file.Close()
-			setAppHeaders(w)
-			http.ServeContent(w, r, name, info.ModTime(), file)
+			a.serve(w, r, name, info, file)
 			return
 		}
 		file.Close()
@@ -71,8 +73,20 @@ func (a *FlutterApp) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		a.NotReady.ServeHTTP(w, r)
 		return
 	}
+	a.serve(w, r, "index.html", info, index)
+}
+
+func (a *FlutterApp) serve(w http.ResponseWriter, r *http.Request, name string, info fs.FileInfo, file io.ReadSeeker) {
+	if name == "index.html" && len(a.Head) > 0 {
+		page, err := io.ReadAll(file)
+		if err != nil {
+			a.NotReady.ServeHTTP(w, r)
+			return
+		}
+		file = bytes.NewReader(bytes.Replace(page, []byte("</head>"), append(bytes.Clone(a.Head), "</head>"...), 1))
+	}
 	setAppHeaders(w)
-	http.ServeContent(w, r, "index.html", info.ModTime(), index)
+	http.ServeContent(w, r, name, info.ModTime(), file)
 }
 
 func setAppHeaders(w http.ResponseWriter) {

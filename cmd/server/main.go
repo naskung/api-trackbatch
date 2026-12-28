@@ -154,6 +154,7 @@ func run(base slog.Handler) error {
 		RecheckDays:   cfg.FreeRecheckDays,
 		Version:       version,
 		MapsEmbedKey:  cfg.MapsEmbedKey,
+		BaseURL:       m.PublicBaseURL,
 	})
 	if err != nil {
 		return err

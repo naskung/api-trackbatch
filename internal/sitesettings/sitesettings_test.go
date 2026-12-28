@@ -157,6 +157,26 @@ func TestCustomAmountsFollowThePackTiers(t *testing.T) {
 	}
 }
 
+func TestCheapestOfferIsThePriceCustomersCanStartAt(t *testing.T) {
+	v := Defaults()
+	if _, ok := v.Cheapest(); ok {
+		t.Fatal("nothing is on sale without packages")
+	}
+	v.Packages, _ = ParsePackages("100:199, 500:890, 1000:1590")
+	for minimum, want := range map[int]Package{
+		50:  {Credits: 50, PriceBaht: 100},
+		10:  {Credits: 10, PriceBaht: 20},
+		0:   {Credits: 100, PriceBaht: 199},
+		100: {Credits: 100, PriceBaht: 199},
+		300: {Credits: 100, PriceBaht: 199},
+	} {
+		v.CustomMinCredits = minimum
+		if got, ok := v.Cheapest(); !ok || got != want {
+			t.Errorf("cheapest with a minimum of %d = %+v %v, want %+v", minimum, got, ok, want)
+		}
+	}
+}
+
 func TestNumberCostKeepsFourDecimals(t *testing.T) {
 	for text, want := range map[string]struct {
 		cost int

@@ -187,6 +187,8 @@ code, pre { font-family: var(--mono); }
 .lead { font-size: 1.12rem; color: var(--muted); }
 .hero-actions { display: flex; gap: 12px; flex-wrap: wrap; margin: 28px 0 18px; }
 .hero-note { display: flex; align-items: center; gap: 8px; color: var(--delivered); font-weight: 500; font-size: 0.95rem; }
+.hero-price { display: flex; align-items: center; gap: 8px; margin-top: 10px; font-weight: 600; }
+.hero-price svg { flex: none; color: var(--brand); }
 .hero-members { display: flex; align-items: center; gap: 8px; margin-top: 10px; color: var(--ink); font-weight: 600; }
 .hero-members svg { flex: none; color: var(--brand); }
 
@@ -516,6 +518,8 @@ code, pre { font-family: var(--mono); }
   color: var(--ink); font: inherit; font-size: 1.4rem; font-weight: 700; font-variant-numeric: tabular-nums;
 }
 .custom-amount input:focus-visible { outline: 3px solid rgba(41, 82, 227, 0.35); outline-offset: 1px; border-color: var(--brand); }
+.offer-start { display: flex; align-items: flex-start; gap: 8px; margin: 0 0 16px; padding: 10px 14px; border-radius: 12px; background: var(--brand-soft); color: var(--brand-dark); font-weight: 600; text-align: left; }
+.offer-start .acc-icon { flex: none; width: 19px; height: 19px; margin-top: 3px; }
 .offer-perks { list-style: none; margin: 18px 0 0; padding: 0; display: flex; flex-wrap: wrap; gap: 8px 22px; color: #334155; font-size: 0.9rem; }
 .offer-perks li { display: inline-flex; align-items: flex-start; gap: 6px; }
 .offer-perks .acc-icon { flex: none; width: 17px; height: 17px; margin-top: 3px; color: var(--delivered); }

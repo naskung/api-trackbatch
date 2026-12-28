@@ -4,7 +4,21 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>{{template "title" .}}</title>
-  <meta name="description" content="{{.Priced "meta.home.description"}}">
+  <meta name="description" content="{{.Description}}">
+  {{- with .Share}}
+  <link rel="canonical" href="{{.URL}}">
+  <meta property="og:type" content="website">
+  <meta property="og:site_name" content="{{$.T "site.name"}}">
+  <meta property="og:locale" content="{{.Locale}}">
+  <meta property="og:title" content="{{template "title" $}}">
+  <meta property="og:description" content="{{$.Description}}">
+  <meta property="og:url" content="{{.URL}}">
+  <meta property="og:image" content="{{.Image}}">
+  <meta property="og:image:width" content="1200">
+  <meta property="og:image:height" content="630">
+  <meta property="og:image:alt" content="{{$.T "site.tagline"}}">
+  <meta name="twitter:card" content="summary_large_image">
+  {{- end}}
   <link rel="icon" href="/static/favicon.svg" type="image/svg+xml">
   <link rel="stylesheet" href="/static/site.css?v={{.Assets}}">
   <script src="/static/site.js?v={{.Assets}}" defer></script>

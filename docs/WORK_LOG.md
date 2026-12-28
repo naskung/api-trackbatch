@@ -1029,6 +1029,19 @@
 - ผล: `gofmt -l .` ว่าง, `go vet ./...` ไม่มีข้อความ, `go test -count=1 ./...` ผ่านทุกแพ็กเกจ E2E ผ่าน 26/26 (ข้อ 77 ของ `../trackbatch/docs/WORK_LOG.md`) ดูภาพหัวข้อใหม่ที่ 390 และ 1280 px แล้ว
 - ยังไม่ได้ขึ้นเว็บจริง
 
+## 81. ชุดเตรียมโปรโมต: ราคาเริ่มต้น แท็กแชร์ลิงก์ และไฟล์สำหรับ Google (2026-12-28)
+
+- ที่มา: เจ้าของเว็บจะเริ่มทำการตลาด ไม่แจกเครดิตฟรีเพราะเลข 17TRACK มีต้นทุน แต่แพ็กกำหนดเองเริ่มถูกอยู่แล้ว จึงบอกราคาเริ่มต้นให้คนเห็น
+- ราคาเริ่มต้น: `sitesettings.Values.Cheapest()` เลือกราคาต่ำสุดระหว่างแพ็กกับขั้นต่ำของแพ็กกำหนดเอง หน้าแรกขึ้น "เติมเครดิตเริ่มต้นแค่ … บาท เช็กได้ … เลข" ลิงก์ไป `/account` หน้าเติมเครดิตมีแถบ "เริ่มต้นแค่ …" และการ์ดกำหนดจำนวนเองขึ้น "เริ่ม … บาท" (สองอย่างหลังเฉพาะเมื่อแพ็กกำหนดเองถูกสุด) เปลี่ยนตามราคาในหลังบ้าน ซ่อนเมื่อไม่มีแพ็กหรือยังไม่มีทางจ่ายเงิน
+- แชร์ลิงก์: `internal/web/share.go` ใส่ canonical, Open Graph และ `twitter:card` ทุกหน้า และใส่ใน `index.html` ของ `/track/` ตอนเสิร์ฟ (`FlutterApp.Head`) ใช้ `PUBLIC_BASE_URL` ถ้าว่างไม่ใส่แท็ก แต่ละหน้ามี `meta description` ของตัวเอง (เดิมทุกหน้าใช้ของหน้าแรก)
+- รูป `static/share.png` 1200×630 สร้างด้วย `node e2e/make_share_image.mjs` ใน `../trackbatch` จากข้อมูลสมมติชุดเดียวกับหน้าแรก
+- `GET /robots.txt` และ `GET /sitemap.xml` (7 หน้าเมื่อเปิดสมาชิก) ไม่เขียน path หลังบ้านในไฟล์เหล่านี้
+- ไฟล์: `internal/web/{share.go,share_test.go,site.go,flutter_app.go,account.go,offers_test.go}`, `templates/{layout,home,account}.html`, `static/{site.css,share.png}`, `locales/*.json` (คีย์ใหม่ `home.hero.price`, `account.custom_from`, `account.start_custom`), `internal/sitesettings/*`, `cmd/server/main.go`, `CLAUDE.md`, `README.md`, `docs/ARCHITECTURE.md`
+- เทสต์ใหม่: `TestEveryPageCanBeSharedWithItsOwnTitleAndPicture`, `TestShareTagsChangeOnlyTheAppDocument`, `TestSearchEnginesGetRobotsAndSitemap`, `TestStartingPriceFollowsTheBackOffice`, `TestCheapestOfferIsThePriceCustomersCanStartAt`
+- ปัญหา: `TestPaidOnlyTextsChargeEveryCarrier` ล้มเพราะตรวจคำอธิบายของหน้าแรกในหน้าคู่มือ ย้ายไปตรวจที่หน้าแรก
+- ผล: `gofmt -l .` ว่าง, `go vet ./...` ไม่มีข้อความ, `go test -count=1 ./...` ผ่าน 19 แพ็กเกจ E2E ผ่าน 26/26 (ข้อ 78 ของ `../trackbatch/docs/WORK_LOG.md`) ดูภาพหน้าแรกที่ 390 px และหน้าเติมเครดิตที่ 390 กับ 1280 px แล้ว
+- ยังไม่ได้ขึ้นเว็บจริง หลังขึ้นแล้ว: ลองแชร์ลิงก์ใน LINE และ Facebook และส่ง `sitemap.xml` ใน Google Search Console (ต้องใช้บัญชี Google ของเจ้าของเว็บ)
+
 ## ผลการทดสอบล่าสุด (2026-12-20)
 
 ```text

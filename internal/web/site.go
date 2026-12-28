@@ -53,6 +53,7 @@ type Options struct {
 	RecheckDays   int
 	Version       string
 	MapsEmbedKey  string
+	BaseURL       string
 }
 
 type PresenceStats interface {
@@ -121,7 +122,11 @@ func NewSite(options Options) (*Site, error) {
 	if site.assets, err = assetVersion(staticRoot); err != nil {
 		return nil, err
 	}
-	app := &FlutterApp{Dir: options.FlutterWebDir, NotReady: http.HandlerFunc(site.serveAppMissing)}
+	appTags, err := site.appShareTags()
+	if err != nil {
+		return nil, err
+	}
+	app := &FlutterApp{Dir: options.FlutterWebDir, NotReady: http.HandlerFunc(site.serveAppMissing), Head: appTags}
 
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /{$}", site.page("home", http.StatusOK))
@@ -130,6 +135,8 @@ func NewSite(options Options) (*Site, error) {
 	mux.HandleFunc("GET /privacy", site.page("privacy", http.StatusOK))
 	mux.HandleFunc("GET /terms", site.page("terms", http.StatusOK))
 	mux.HandleFunc("GET /ads.txt", site.serveAdsTxt)
+	mux.HandleFunc("GET /robots.txt", site.serveRobots)
+	mux.HandleFunc("GET /sitemap.xml", site.serveSitemap)
 	mux.Handle("POST /consent", http.NewCrossOriginProtection().Handler(http.HandlerFunc(site.saveConsent)))
 	mux.Handle("GET /static/", cacheFor(time.Hour, http.StripPrefix("/static/", http.FileServerFS(staticRoot))))
 	mux.Handle("GET /track", http.RedirectHandler("/track/", http.StatusMovedPermanently))
@@ -192,6 +199,8 @@ type pageData struct {
 	PhotoExamples  []guidePhoto
 	Presence       *presenceView
 	MemberCount    string
+	Share          *shareView
+	Start          *startView
 	GoogleAds      bool
 	Zones          map[string]*zoneView
 	Privacy        privacyFacts
@@ -275,6 +284,7 @@ func (s *Site) renderWith(w http.ResponseWriter, r *http.Request, name string, s
 		Version:    s.options.Version,
 		Consent:    ConsentFromRequest(r),
 		AdsEnabled: s.options.Ads.Enabled,
+		Share:      s.share(lang, sharePages[name]),
 		catalog:    s.catalog,
 		Privacy: privacyFacts{
 			CacheTTL:     s.humanDuration(lang, s.options.CacheTTL),
@@ -356,8 +366,11 @@ func (s *Site) decorate(r *http.Request, name string, data *pageData) {
 	}
 	settings := s.siteSettings(ctx)
 	data.ExpiryMonths = settings.CreditExpiryMonths
-	if name == "home" && data.MembersEnabled && settings.ShowMembers {
-		data.MemberCount = s.memberCount(ctx, settings)
+	if name == "home" && data.MembersEnabled {
+		if settings.ShowMembers {
+			data.MemberCount = s.memberCount(ctx, settings)
+		}
+		data.Start = startOffer(settings, settings.PromptPayAccount != "" || settings.AutoTopUp && s.options.Members.StripeConfigured())
 	}
 	if settings.SupportPhone != "" || settings.SupportHours != "" {
 		data.Support = &supportView{
@@ -462,7 +475,7 @@ func assetVersion(root fs.FS) (string, error) {
 		if err != nil || entry.IsDir() {
 			return err
 		}
-		if !strings.HasSuffix(path, ".css") && !strings.HasSuffix(path, ".js") && !strings.HasPrefix(path, "carriers/") && !strings.HasPrefix(path, "places/") {
+		if !strings.HasSuffix(path, ".css") && !strings.HasSuffix(path, ".js") && !strings.HasPrefix(path, "carriers/") && !strings.HasPrefix(path, "places/") && path != shareImagePath {
 			return nil
 		}
 		content, err := fs.ReadFile(root, path)

@@ -116,6 +116,22 @@ func (v Values) Price(credits int) (Package, bool) {
 	return Package{Credits: credits, PriceBaht: int(price)}, true
 }
 
+func (v Values) Cheapest() (Package, bool) {
+	if len(v.Packages) == 0 {
+		return Package{}, false
+	}
+	cheapest := v.Packages[0]
+	for _, p := range v.Packages {
+		if p.PriceBaht < cheapest.PriceBaht {
+			cheapest = p
+		}
+	}
+	if custom, ok := v.Price(v.CustomMinCredits); ok && v.CustomOn() && custom.PriceBaht < cheapest.PriceBaht {
+		cheapest = custom
+	}
+	return cheapest, true
+}
+
 func (v Values) Validate() error {
 	var errs []error
 	if v.CreditPool < 0 {

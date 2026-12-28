@@ -24,6 +24,7 @@ type accountView struct {
 	Usage           []usageRow
 	Offers          []offerRow
 	Custom          *customView
+	Start           *startView
 	Selected        *offerRow
 	AutoTopUp       bool
 	PromptPay       *promptPayView
@@ -215,6 +216,7 @@ func (s *Site) accountView(lang string, member storage.Member, signedIn bool, o 
 		view.PromptPay = &promptPayView{Account: o.Settings.PromptPayAccount, Name: o.Settings.PromptPayName}
 	}
 	view.Offers = offerRows(o.Offers)
+	view.Start = startOffer(o.Settings, o.AutoTopUp || o.TransferOpen)
 	if c := o.Custom; c != nil {
 		view.Custom = &customView{
 			Min: c.Min, Max: c.Max, MinText: groupDigits(int64(c.Min)), MaxText: groupDigits(int64(c.Max)),
