@@ -47,7 +47,7 @@ Browser tests live in `../trackbatch/e2e` (`node run.mjs`); they build this serv
 - Schema change: append to `internal/storage/migrations.go`; never edit an applied migration.
 - New site text: all locale files; new page: template + route in `internal/web/site.go` + test.
 - Back office text uses `admin.*` keys in the same locale files; new back office page: template in `internal/backoffice/templates` (defines `content`), route and role list in `backoffice.go`, test in `backoffice_test.go`.
-- Business settings the owner edits (packages, pool, custom pack minimum, receiving account, support phone and hours, chat on or off, receipt seller details) live in `internal/sitesettings` (`app_settings` rows with the `site.` prefix), not in `.env`.
+- Business settings the owner edits (packages, pool, custom pack minimum, receiving account, support phone and hours, chat on or off, sign-up count on the home page, receipt seller details) live in `internal/sitesettings` (`app_settings` rows with the `site.` prefix), not in `.env`.
 
 ## After each subtask
 

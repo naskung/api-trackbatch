@@ -1007,6 +1007,26 @@
 - เจอระหว่างทำ: `hidden` ของ SVG ตั้งเป็น property ไม่ได้ต้องใช้ attribute, แผนที่ Google ที่เปิดไว้บังจอปักหมุด (เพิ่ม `z-index`), `maxBounds` ทำให้จุดกลางเพี้ยนราว 50 กม. บนจอกว้าง (เอาออก)
 - ลองกับคีย์จริงและภาพ OpenStreetMap จริงในเครื่องทดสอบ ที่ 1280, 1000 และ 390 px: กด ลาก และใช้ปุ่มลูกศรแล้วชื่อพื้นที่ใต้หมุดเปลี่ยนตาม ยืนยันแล้วแผนที่ย้ายไปพื้นที่นั้น ตำบลเล็กในชนบทบางที่หมุดสาขาอยู่ริมแผนที่ ต้องซูมออกเอง
 - ผล: `gofmt -l .` ว่าง, `go vet ./...` ไม่มีข้อความ, `go test -count=1 ./...` ผ่าน 19 แพ็กเกจ E2E ผ่าน 26/26 (ข้อ 75 ของ `../trackbatch/docs/WORK_LOG.md`)
+- ขึ้นเว็บจริงแล้ว 2026-12-27 เวอร์ชัน `2026.12.27-0004` (commit `458a246`) สำรองฐานข้อมูลก่อนที่ `trackbatch-20261227-0004.db.gz` หลังขึ้น: ทุกลิงก์ในหน้าเว็บ `/track/`, `/healthz`, ไฟล์ `leaflet/` และ `places/` ใช้ได้, `img-src` ของ OpenStreetMap มีเฉพาะ `/nearby`, หน้าความเป็นส่วนตัวพูดถึง OpenStreetMap ครบสามภาษา ปักหมุดด้วยเบราว์เซอร์จริงที่ 1280 px (หลักหก ปทุมธานี) และ 390 px (ตำแหน่งคร่าว ๆ 25 กม. แล้วลากไปสวนหลวง) ขึ้นหมุดสาขาทั้งสองจอ ไม่มีพิกัดไปถึงเซิร์ฟเวอร์เรา ไม่ล้นจอ ไม่มีข้อผิดพลาดในหน้า, journal ไม่มี ERROR/WARN
+
+## 79. หน้าแรกแสดงจำนวนคนสมัครใช้บริการ (2026-12-28)
+
+- ที่มา: เจ้าของเว็บอยากให้คนเข้าเว็บเห็นว่ามีคนใช้แล้วกี่คน นับเฉพาะคนที่สมัครสมาชิก ไม่ใช่คนออนไลน์หรือผู้เข้าชม
+- ทำ: หน้าแรกใต้ปุ่ม "เริ่มเช็กพัสดุ" มีบรรทัด "มีคนสมัครใช้บริการแล้ว n คน" (`data-member-count`) จาก `storage.MemberCounts` ตัวเดียวกับหลังบ้าน ไม่แสดงเมื่อปิดระบบสมาชิก ยังไม่มีสมาชิก หรืออ่านฐานข้อมูลไม่ได้ คนที่ลบบัญชีไม่ถูกนับ ตัวนับออนไลน์กับผู้เข้าชมท้ายหน้าเหมือนเดิม
+- ไฟล์: `internal/web/{site.go,members_test.go}`, `templates/home.html`, `static/site.css`, `locales/*.json` (คีย์ใหม่ `home.hero.members` และเพิ่มประโยคใน `privacy.members.body` กับ `privacy.members.body_paid` สามภาษา), `README.md`, `docs/ARCHITECTURE.md`
+- เทสต์ใหม่: `TestHomeShowsHowManyPeopleSignedUp` (ซ่อนเมื่อเป็นศูนย์ เข้าสู่ระบบซ้ำนับครั้งเดียว ลบบัญชีแล้วลดลง หน้าอื่นไม่แสดง)
+- ปัญหา: คอมไพล์รอบแรกไม่ผ่านเพราะลืม import `context` ใน `site.go` แก้แล้ว
+- ผล: `gofmt -l .` ว่าง, `go vet ./...` ไม่มีข้อความ, `go test -count=1 ./...` ผ่านทุกแพ็กเกจ E2E ผ่าน 26/26 (ข้อ 76 ของ `../trackbatch/docs/WORK_LOG.md`) ดูภาพที่ 390 และ 1280 px แล้ว ไม่ล้นจอ
+- ยังไม่ได้ขึ้นเว็บจริง
+
+## 80. ตั้งค่าจำนวนคนสมัครได้ในหลังบ้าน (2026-12-28)
+
+- ที่มา: เจ้าของเว็บจะใช้ตัวเลขนี้ทำการตลาด อยากตั้งการแสดงจากหลังบ้านและปรับให้ตรงความจริงได้
+- ทำ: หน้าตั้งค่า (owner) มีหัวข้อ "จำนวนคนสมัครบนหน้าแรก": เปิดปิด (`show_members`, ค่าเริ่มต้นเปิด), เริ่มแสดงเมื่อครบกี่คน (`members_min`, 1–1,000,000 ค่าเริ่มต้น 1), ปรับยอด (`members_adjust`, −1,000,000 ถึง 1,000,000 ค่าเริ่มต้น 0) เช่น หักบัญชีทดสอบหรือบวกลูกค้าจริงที่สมัครทางอื่น มีบรรทัดบอกยอดในระบบและข้อความที่หน้าแรกแสดงอยู่ (หรือเหตุผลที่ไม่แสดง)
+- `sitesettings.Values.MemberCount(members)` คิดยอดที่แสดงและตัดสินว่าแสดงไหม หน้าแรกและหลังบ้านใช้ตัวเดียวกัน ขั้นต่ำเทียบกับยอดหลังปรับ
+- ไฟล์: `internal/sitesettings/{sitesettings.go,sitesettings_test.go}`, `internal/backoffice/{handlers.go,backoffice_test.go}`, `internal/backoffice/templates/settings.html`, `internal/web/{site.go,members_test.go}`, `locales/*.json` (คีย์ `admin.settings.members*` 12 คีย์ และแก้ประโยคท้าย `privacy.members.body*` ให้ตรงกับที่ปรับยอดได้), `CLAUDE.md`, `README.md`, `docs/ARCHITECTURE.md`
+- เทสต์: `TestMemberCountFollowsTheMinimumAndAdjustment` ใหม่ เพิ่มกรณีใน `TestHomeShowsHowManyPeopleSignedUp`, `TestOwnerChangesPaymentAndSupportSettings`, `TestSettingsStartWithDefaultsAndRoundTrip`, `TestSettingsRejectBadValues`
+- ผล: `gofmt -l .` ว่าง, `go vet ./...` ไม่มีข้อความ, `go test -count=1 ./...` ผ่านทุกแพ็กเกจ E2E ผ่าน 26/26 (ข้อ 77 ของ `../trackbatch/docs/WORK_LOG.md`) ดูภาพหัวข้อใหม่ที่ 390 และ 1280 px แล้ว
 - ยังไม่ได้ขึ้นเว็บจริง
 
 ## ผลการทดสอบล่าสุด (2026-12-20)

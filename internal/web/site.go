@@ -2,6 +2,7 @@ package web
 
 import (
 	"bytes"
+	"context"
 	"crypto/sha256"
 	"embed"
 	"encoding/hex"
@@ -190,6 +191,7 @@ type pageData struct {
 	Carriers       []guideCarrier
 	PhotoExamples  []guidePhoto
 	Presence       *presenceView
+	MemberCount    string
 	GoogleAds      bool
 	Zones          map[string]*zoneView
 	Privacy        privacyFacts
@@ -354,6 +356,9 @@ func (s *Site) decorate(r *http.Request, name string, data *pageData) {
 	}
 	settings := s.siteSettings(ctx)
 	data.ExpiryMonths = settings.CreditExpiryMonths
+	if name == "home" && data.MembersEnabled && settings.ShowMembers {
+		data.MemberCount = s.memberCount(ctx, settings)
+	}
 	if settings.SupportPhone != "" || settings.SupportHours != "" {
 		data.Support = &supportView{
 			Phone:   settings.SupportPhone,
@@ -366,6 +371,19 @@ func (s *Site) decorate(r *http.Request, name string, data *pageData) {
 		data.ChatEnabled = true
 		_, data.ChatActive = s.options.Chat.Thread(r)
 	}
+}
+
+func (s *Site) memberCount(ctx context.Context, settings sitesettings.Values) string {
+	total, _, err := s.options.Store.MemberCounts(ctx, time.Now())
+	if err != nil {
+		s.logger.Error("count members failed", "error", err)
+		return ""
+	}
+	count, shown := settings.MemberCount(total)
+	if !shown {
+		return ""
+	}
+	return groupDigits(int64(count))
 }
 
 func telHref(phone string) template.URL {

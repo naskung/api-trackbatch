@@ -15,6 +15,12 @@
         <svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><path d="M12 3 5 6v5c0 4.4 3 8.4 7 10 4-1.6 7-5.6 7-10V6z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/><path d="m9 12 2 2 4-4" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>
         {{.T "home.hero.note"}}
       </p>
+      {{- with .MemberCount}}
+      <p class="hero-members" data-member-count>
+        <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path d="M9 11a3.5 3.5 0 1 0 0-7 3.5 3.5 0 0 0 0 7zM2.5 20c0-3.6 2.9-6 6.5-6s6.5 2.4 6.5 6M16 4.4a3.5 3.5 0 0 1 0 6.2M18 14.4c2.1.8 3.5 2.8 3.5 5.6" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>
+        {{$.T "home.hero.members" "n" .}}
+      </p>
+      {{- end}}
     </div>
     <div class="hero-visual" aria-hidden="true">
       <div class="mock-paper"><span></span><span></span><span></span><span></span><span></span><span></span><span></span></div>

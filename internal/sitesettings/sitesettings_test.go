@@ -21,7 +21,7 @@ func TestSettingsStartWithDefaultsAndRoundTrip(t *testing.T) {
 	v, err := svc.Get(ctx)
 	if err != nil || v.CreditExpiryMonths != 12 || v.SupportDays != DaysMonSat || v.AutoTopUp || !v.ChatEnabled || len(v.Packages) != 0 ||
 		v.SupportPhone != "090-9966818" || v.SupportHours != "09.00–17.00" || v.CustomMinCredits != 50 || v.CustomOn() ||
-		v.NumberCost != 0 || v.FreeNumbers != DefaultFreeNumbers || v.OtherCostsBaht != 0 {
+		v.NumberCost != 0 || v.FreeNumbers != DefaultFreeNumbers || v.OtherCostsBaht != 0 || !v.ShowMembers || v.MembersMin != 1 {
 		t.Fatalf("defaults = %+v, %v", v, err)
 	}
 	v.AutoTopUp = true
@@ -34,6 +34,9 @@ func TestSettingsStartWithDefaultsAndRoundTrip(t *testing.T) {
 	v.NumberCost = 7825
 	v.FreeNumbers = 0
 	v.OtherCostsBaht = 350
+	v.ShowMembers = false
+	v.MembersMin = 50
+	v.MembersAdjust = -2
 	if err := svc.Save(ctx, v); err != nil {
 		t.Fatalf("save: %v", err)
 	}
@@ -43,6 +46,9 @@ func TestSettingsStartWithDefaultsAndRoundTrip(t *testing.T) {
 	}
 	if got.NumberCost != 7825 || got.FreeNumbers != 0 || got.OtherCostsBaht != 350 {
 		t.Fatalf("reloaded costs = %d %d %d", got.NumberCost, got.FreeNumbers, got.OtherCostsBaht)
+	}
+	if got.ShowMembers || got.MembersMin != 50 {
+		t.Fatalf("reloaded member count = %v %d", got.ShowMembers, got.MembersMin)
 	}
 	if p, ok := got.Package(500); !ok || p.PriceBaht != 399 {
 		t.Fatalf("package 500 = %+v %v", p, ok)
@@ -75,14 +81,40 @@ func TestSettingsRejectBadValues(t *testing.T) {
 	bad := Defaults()
 	bad.CustomMinCredits = -1
 	bad.OtherCostsBaht = -1
+	bad.MembersMin = 0
 	bad.CreditExpiryMonths = 0
 	bad.SupportPhone = strings.Repeat("9", 81)
 	bad.SupportDays = "sundays"
 	bad.ReceiptAddress = strings.Repeat("ก", MaxReceiptAddress+1)
 	err := bad.Validate()
-	for _, want := range []string{"expiry", "80 characters", "support days", "custom pack", "receipt address", "costs"} {
+	for _, want := range []string{"expiry", "80 characters", "support days", "custom pack", "receipt address", "costs", "member count"} {
 		if err == nil || !strings.Contains(err.Error(), want) {
 			t.Errorf("want error about %q, got %v", want, err)
+		}
+	}
+}
+
+func TestMemberCountFollowsTheMinimumAndAdjustment(t *testing.T) {
+	for _, c := range []struct {
+		show                   bool
+		minimum, adjust, total int
+		count                  int
+		shown                  bool
+	}{
+		{true, 1, 0, 0, 0, false},
+		{true, 1, 0, 1, 1, true},
+		{true, 50, 0, 49, 49, false},
+		{true, 50, 0, 50, 50, true},
+		{true, 50, 30, 20, 50, true},
+		{true, 1, -2, 2, 0, false},
+		{true, 1, -5, 2, 0, false},
+		{true, 1, -2, 5, 3, true},
+		{false, 1, 0, 1000, 1000, false},
+	} {
+		v := Defaults()
+		v.ShowMembers, v.MembersMin, v.MembersAdjust = c.show, c.minimum, c.adjust
+		if count, shown := v.MemberCount(c.total); count != c.count || shown != c.shown {
+			t.Errorf("%+v gave %d %v", c, count, shown)
 		}
 	}
 }

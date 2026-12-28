@@ -368,6 +368,7 @@ func TestOwnerChangesPaymentAndSupportSettings(t *testing.T) {
 		"support_phone": {"090-000-0000"}, "support_hours": {"09.00–17.00"}, "support_days": {sitesettings.DaysMonSat},
 		"receipt_name": {" Test Shop Co. "}, "receipt_address": {" 1 Test Road \r\n\r\n Bangkok 10100 "}, "receipt_tax_id": {"0105500000000"},
 		"number_cost": {"0.7825"}, "free_numbers": {"200"}, "other_costs": {"350"},
+		"show_members": {"1"}, "members_min": {"50"}, "members_adjust": {"-2"},
 	}
 	rec := env.do(http.MethodPost, base+"/settings", form, session)
 	if !strings.Contains(location(rec), "ok=saved") {
@@ -377,14 +378,15 @@ func TestOwnerChangesPaymentAndSupportSettings(t *testing.T) {
 	if !values.AutoTopUp || values.PromptPayAccount != "0812345678" || len(values.Packages) != 2 || values.CreditPool != 2000 ||
 		values.CreditExpiryMonths != 6 || values.SupportPhone != "090-000-0000" || !values.ChatEnabled || values.CustomMinCredits != 80 ||
 		values.ReceiptName != "Test Shop Co." || values.ReceiptAddress != "1 Test Road\nBangkok 10100" || values.ReceiptTaxID != "0105500000000" ||
-		values.NumberCost != 7825 || values.FreeNumbers != 200 || values.OtherCostsBaht != 350 {
+		values.NumberCost != 7825 || values.FreeNumbers != 200 || values.OtherCostsBaht != 350 || !values.ShowMembers || values.MembersMin != 50 || values.MembersAdjust != -2 {
 		t.Fatalf("saved values = %+v", values)
 	}
 
 	form.Del("auto_top_up")
 	form.Del("chat_enabled")
+	form.Del("show_members")
 	env.do(http.MethodPost, base+"/settings", form, session)
-	if values, _ := env.settings.Get(context.Background()); values.AutoTopUp || values.ChatEnabled {
+	if values, _ := env.settings.Get(context.Background()); values.AutoTopUp || values.ChatEnabled || values.ShowMembers {
 		t.Fatalf("unchecked boxes should switch off, got %+v", values)
 	}
 
@@ -397,7 +399,7 @@ func TestOwnerChangesPaymentAndSupportSettings(t *testing.T) {
 		t.Fatalf("a negative custom minimum = %q", location(rec))
 	}
 	bad.Set("custom_min", "80")
-	for field, value := range map[string]string{"number_cost": "0.78251", "free_numbers": "-1", "other_costs": "1.5"} {
+	for field, value := range map[string]string{"number_cost": "0.78251", "free_numbers": "-1", "other_costs": "1.5", "members_min": "0", "members_adjust": "2.5"} {
 		kept := bad.Get(field)
 		bad.Set(field, value)
 		if rec := env.do(http.MethodPost, base+"/settings", bad, session); !strings.Contains(location(rec), "err=bad_settings") {

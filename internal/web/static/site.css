@@ -187,6 +187,8 @@ code, pre { font-family: var(--mono); }
 .lead { font-size: 1.12rem; color: var(--muted); }
 .hero-actions { display: flex; gap: 12px; flex-wrap: wrap; margin: 28px 0 18px; }
 .hero-note { display: flex; align-items: center; gap: 8px; color: var(--delivered); font-weight: 500; font-size: 0.95rem; }
+.hero-members { display: flex; align-items: center; gap: 8px; margin-top: 10px; color: var(--ink); font-weight: 600; }
+.hero-members svg { flex: none; color: var(--brand); }
 
 .hero-visual { position: relative; padding: 28px 12px 40px 20px; }
 .hero-visual::before { content: ""; position: absolute; inset: -6% -8%; background: radial-gradient(closest-side, rgba(41, 82, 227, 0.16), rgba(41, 82, 227, 0) 72%); pointer-events: none; }

@@ -42,6 +42,9 @@ type Values struct {
 	NumberCost         int
 	FreeNumbers        int
 	OtherCostsBaht     int
+	ShowMembers        bool
+	MembersMin         int
+	MembersAdjust      int
 }
 
 const (
@@ -51,6 +54,9 @@ const (
 	MaxCustomCredits    = 1000000
 	MaxReceiptAddress   = 300
 	DefaultFreeNumbers  = 200
+	DefaultMembersMin   = 1
+	MaxMembersMin       = 1000000
+	MaxMembersAdjust    = 1000000
 	CostPerBaht         = 10000
 	maxNumberCost       = 1000 * CostPerBaht
 	maxAmount           = 1000000000
@@ -65,7 +71,14 @@ func Defaults() Values {
 		SupportDays:        DaysMonSat,
 		ChatEnabled:        true,
 		FreeNumbers:        DefaultFreeNumbers,
+		ShowMembers:        true,
+		MembersMin:         DefaultMembersMin,
 	}
+}
+
+func (v Values) MemberCount(members int) (count int, shown bool) {
+	count = max(members+v.MembersAdjust, 0)
+	return count, v.ShowMembers && count >= max(v.MembersMin, 1)
 }
 
 func (v Values) Package(credits int) (Package, bool) {
@@ -113,6 +126,12 @@ func (v Values) Validate() error {
 	}
 	if v.CustomMinCredits < 0 || v.CustomMinCredits > MaxCustomCredits {
 		errs = append(errs, errors.New("custom pack minimum must be 0 to 1000000 credits"))
+	}
+	if v.MembersMin < 1 || v.MembersMin > MaxMembersMin {
+		errs = append(errs, errors.New("member count minimum must be 1 to 1000000"))
+	}
+	if v.MembersAdjust < -MaxMembersAdjust || v.MembersAdjust > MaxMembersAdjust {
+		errs = append(errs, errors.New("member count adjustment must be -1000000 to 1000000"))
 	}
 	if v.CreditExpiryMonths < 1 || v.CreditExpiryMonths > 60 {
 		errs = append(errs, errors.New("credit expiry must be 1 to 60 months"))
@@ -216,6 +235,7 @@ func (s *Service) Get(ctx context.Context) (Values, error) {
 	v := Defaults()
 	v.AutoTopUp = raw[prefix+"auto_top_up"] == "1"
 	v.ChatEnabled = raw[prefix+"chat_enabled"] != "0"
+	v.ShowMembers = raw[prefix+"show_members"] != "0"
 	v.PromptPayAccount = raw[prefix+"promptpay_account"]
 	v.PromptPayName = raw[prefix+"promptpay_name"]
 	v.ReceiptName = raw[prefix+"receipt_name"]
@@ -241,6 +261,12 @@ func (s *Service) Get(ctx context.Context) (Values, error) {
 	}
 	if n, err := strconv.Atoi(raw[prefix+"credit_expiry_months"]); err == nil && n >= 1 && n <= 60 {
 		v.CreditExpiryMonths = n
+	}
+	if n, err := strconv.Atoi(raw[prefix+"members_min"]); err == nil && n >= 1 && n <= MaxMembersMin {
+		v.MembersMin = n
+	}
+	if n, err := strconv.Atoi(raw[prefix+"members_adjust"]); err == nil && n >= -MaxMembersAdjust && n <= MaxMembersAdjust {
+		v.MembersAdjust = n
 	}
 	for key, target := range map[string]*int{"number_cost": &v.NumberCost, "free_numbers": &v.FreeNumbers, "other_costs": &v.OtherCostsBaht} {
 		if n, err := strconv.Atoi(raw[prefix+key]); err == nil && n >= 0 {
@@ -273,6 +299,9 @@ func (s *Service) Save(ctx context.Context, v Values) error {
 		prefix + "number_cost":          strconv.Itoa(v.NumberCost),
 		prefix + "free_numbers":         strconv.Itoa(v.FreeNumbers),
 		prefix + "other_costs":          strconv.Itoa(v.OtherCostsBaht),
+		prefix + "show_members":         flag(v.ShowMembers),
+		prefix + "members_min":          strconv.Itoa(v.MembersMin),
+		prefix + "members_adjust":       strconv.Itoa(v.MembersAdjust),
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()

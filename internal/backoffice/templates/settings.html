@@ -46,6 +46,16 @@
     </div>
     <label class="switch"><input type="checkbox" name="chat_enabled" value="1"{{if .Values.ChatEnabled}} checked{{end}}> {{$.T "admin.settings.chat"}}</label>
   </section>
+  <section class="card" id="members-count">
+    <h2>{{$.T "admin.settings.members"}}</h2>
+    <p class="muted">{{$.T "admin.settings.members_hint"}}</p>
+    <label class="switch"><input type="checkbox" name="show_members" value="1"{{if .Values.ShowMembers}} checked{{end}}> {{$.T "admin.settings.members_show"}}</label>
+    <div class="grid-form is-top">
+      <label>{{$.T "admin.settings.members_min"}}<input name="members_min" type="number" min="1" max="1000000" value="{{.Values.MembersMin}}" required><small class="muted">{{$.T "admin.settings.members_min_hint"}}</small></label>
+      <label>{{$.T "admin.settings.members_adjust"}}<input name="members_adjust" type="number" min="-1000000" max="1000000" value="{{.Values.MembersAdjust}}"><small class="muted">{{$.T "admin.settings.members_adjust_hint"}}</small></label>
+    </div>
+    <p data-members-state="{{.MembersState}}"><strong>{{$.T "admin.settings.members_now" "n" .Members}}</strong> · {{$.T (printf "admin.settings.members_state_%s" .MembersState) "min" (printf "%d" .Values.MembersMin) "text" ($.T "home.hero.members" "n" .MembersCount)}}</p>
+  </section>
   <section class="card">
     <h2>{{$.T "admin.settings.receipt"}}</h2>
     <p class="muted">{{$.T "admin.settings.receipt_hint"}}</p>

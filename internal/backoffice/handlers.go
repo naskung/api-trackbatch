@@ -418,6 +418,9 @@ type settingsData struct {
 	Days             []string
 	StripeConfigured bool
 	NumberCost       string
+	Members          string
+	MembersCount     string
+	MembersState     string
 }
 
 func (o *Office) settings(w http.ResponseWriter, r *http.Request) {
@@ -425,10 +428,25 @@ func (o *Office) settings(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		o.logger.Error("read settings failed", "error", err)
 	}
+	total, _, err := o.store.MemberCounts(r.Context(), o.now())
+	if err != nil {
+		o.logger.Error("count members failed", "error", err)
+	}
+	count, shown := values.MemberCount(total)
+	state := "waiting"
+	switch {
+	case !o.options.Members.Enabled():
+		state = "no_members"
+	case !values.ShowMembers:
+		state = "off"
+	case shown:
+		state = "on"
+	}
 	o.render(w, r, "settings", http.StatusOK, settingsData{
 		Values: values, PackagesText: sitesettings.FormatPackages(values.Packages),
 		Days: sitesettings.SupportDays, StripeConfigured: o.options.StripeConfigured,
 		NumberCost: sitesettings.FormatNumberCost(values.NumberCost),
+		Members:    web.GroupDigits(int64(total)), MembersCount: web.GroupDigits(int64(count)), MembersState: state,
 	})
 }
 
@@ -448,6 +466,8 @@ func (o *Office) saveSettings(w http.ResponseWriter, r *http.Request) {
 	numberCost, errCost := sitesettings.ParseNumberCost(f.Get("number_cost"))
 	freeNumbers, errFree := strconv.Atoi(strings.TrimSpace(orZero(f.Get("free_numbers"))))
 	otherCosts, errOther := strconv.Atoi(strings.TrimSpace(orZero(f.Get("other_costs"))))
+	membersMin, errMembers := strconv.Atoi(strings.TrimSpace(f.Get("members_min")))
+	membersAdjust, errAdjust := strconv.Atoi(strings.TrimSpace(orZero(f.Get("members_adjust"))))
 	months, errMonths := strconv.Atoi(strings.TrimSpace(f.Get("credit_expiry_months")))
 	values := sitesettings.Values{
 		AutoTopUp:          f.Get("auto_top_up") == "1",
@@ -467,8 +487,11 @@ func (o *Office) saveSettings(w http.ResponseWriter, r *http.Request) {
 		NumberCost:         numberCost,
 		FreeNumbers:        freeNumbers,
 		OtherCostsBaht:     otherCosts,
+		ShowMembers:        f.Get("show_members") == "1",
+		MembersMin:         membersMin,
+		MembersAdjust:      membersAdjust,
 	}
-	if errPool != nil || errCost != nil || errFree != nil || errOther != nil || errCustom != nil || errMonths != nil || values.Validate() != nil {
+	if errPool != nil || errCost != nil || errFree != nil || errOther != nil || errCustom != nil || errMembers != nil || errAdjust != nil || errMonths != nil || values.Validate() != nil {
 		o.redirect(w, r, "/settings", "err", "bad_settings")
 		return
 	}

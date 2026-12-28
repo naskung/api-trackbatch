@@ -282,6 +282,58 @@ func TestSignOutAndDeleteNeedConfirmation(t *testing.T) {
 	}
 }
 
+func TestHomeShowsHowManyPeopleSignedUp(t *testing.T) {
+	e := newMemberSite(t)
+	home := func(path string) string { return e.do(http.MethodGet, path, "").Body.String() }
+	if strings.Contains(home("/"), "data-member-count") {
+		t.Fatal("the count must stay hidden while nobody has signed up")
+	}
+	e.signIn(t)
+	e.subject = "43"
+	session := e.signIn(t)
+	e.signIn(t)
+	if body := home("/"); !strings.Contains(body, "มีคนสมัครใช้บริการแล้ว 2 คน") {
+		t.Fatal("home should count each member once")
+	}
+	for _, path := range []string{"/guide", "/privacy", "/account"} {
+		if strings.Contains(home(path), "data-member-count") {
+			t.Fatalf("%s should not show the member count", path)
+		}
+	}
+	values, _ := e.settings.Get(context.Background())
+	save := func(show bool, minimum int) {
+		values.ShowMembers, values.MembersMin = show, minimum
+		if err := e.settings.Save(context.Background(), values); err != nil {
+			t.Fatal(err)
+		}
+	}
+	save(true, 3)
+	if strings.Contains(home("/"), "data-member-count") {
+		t.Fatal("the count must wait for the minimum the owner set")
+	}
+	save(false, 1)
+	if strings.Contains(home("/"), "data-member-count") {
+		t.Fatal("the owner switched the count off")
+	}
+	save(true, 2)
+	if rec := e.do(http.MethodGet, "/", ""); !strings.Contains(rec.Body.String(), "มีคนสมัครใช้บริการแล้ว 2 คน") {
+		t.Fatal("the count should show from the minimum")
+	}
+	values.MembersAdjust = 30
+	save(true, 1)
+	if !strings.Contains(home("/"), "มีคนสมัครใช้บริการแล้ว 32 คน") {
+		t.Fatal("the owner's adjustment should be part of the count")
+	}
+	values.MembersAdjust = 0
+	save(true, 1)
+	if rec := e.do(http.MethodPost, "/account/delete", "confirm=yes", session); rec.Header().Get("Location") != "/account?notice=deleted" {
+		t.Fatalf("delete = %s", rec.Header().Get("Location"))
+	}
+	if body := home("/"); !strings.Contains(body, "มีคนสมัครใช้บริการแล้ว 1 คน") {
+		t.Fatal("a deleted account should leave the count")
+	}
+}
+
 func chatPost(e *memberSite, body string, site string, cookies ...*http.Cookie) *httptest.ResponseRecorder {
 	req := httptest.NewRequest(http.MethodPost, "/chat/messages", strings.NewReader(body))
 	req.Header.Set("Content-Type", "application/json")
