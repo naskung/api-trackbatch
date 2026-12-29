@@ -1053,7 +1053,7 @@
 - เทสต์ใหม่: `TestMembersSignOutButCannotDeleteTheAccountByAccident`, `TestOnlyOwnersDeleteAMemberAfterTypingTheCode`
 - ปัญหา: ข้อความผลการลบไม่ขึ้นเพราะไม่ได้เพิ่มใน `flashKeys` E2E จับได้ แก้แล้วและเพิ่มการตรวจในเทสต์ Go
 - ผล: `gofmt -l .` ว่าง, `go vet ./...` ไม่มีข้อความ, `go test -count=1 ./...` ผ่าน 19 แพ็กเกจ E2E ผ่าน 26/26 (ข้อ 79 ของ `../trackbatch/docs/WORK_LOG.md`)
-- ยังไม่ได้ขึ้นเว็บจริง
+- ขึ้นเว็บจริงแล้ว 2026-12-29 พร้อมข้อ 83 `POST /account/delete` ตอบ 404 และหน้าบัญชี (ยังไม่เข้าสู่ระบบ) ไม่มีฟอร์มลบ
 
 ## 83. ไอคอนในป้ายสถานะของหน้าแรก (2026-12-29)
 
@@ -1062,7 +1062,7 @@
 - สร้าง `static/share.png` ใหม่ด้วย `node e2e/make_share_image.mjs` ใน `../trackbatch`
 - ไฟล์: `internal/web/templates/home.html`, `internal/web/static/{site.css,share.png}`
 - ผล: `gofmt -l .` ว่าง, `go vet ./...` ไม่มีข้อความ, `go test -count=1 ./...` ผ่าน 19 แพ็กเกจ, E2E ผ่าน 26/26 (ข้อ real bill ข้าม) การ์ดตัวอย่างไม่ล้นที่ 320, 390 และ 1280 px ทั้งสามภาษา
-- ยังไม่ได้ขึ้นเว็บจริง
+- ขึ้นเว็บจริงแล้ว 2026-12-29 เวอร์ชัน `2026.12.29-2034` (commit `e6b2620`) ก่อนขึ้น: `.env.production` ตรงกับเครื่องจริงทุกค่า, `go vet` และ `go test -count=1 ./...` ผ่าน 19 แพ็กเกจ, สำรองฐานข้อมูลที่ `trackbatch-20261229-2034.db.gz` (`gzip -t` ผ่าน) หลังขึ้น: 10 หน้าและ `share.png` ตอบ 200, `share.png` ตรงกับไฟล์ใน repo, เปิดหน้าแรก บัญชี และ `/track/` ด้วยเบราว์เซอร์ที่ 390 และ 1280 px ไม่ล้นจอ ไม่มีข้อผิดพลาด, journal ไม่มี ERROR/WARN
 
 ## ผลการทดสอบล่าสุด (2026-12-20)
 
