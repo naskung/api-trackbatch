@@ -42,11 +42,11 @@
         </div>
         <div class="mock-bar"><span class="bar-delivered"></span><span class="bar-transit"></span><span class="bar-attention"></span></div>
         <ul class="mock-rows">
-          <li><span class="mock-carrier">Flash</span><code>TH01234ABCDE5F</code><span class="mock-status status-delivered">{{.T "home.mock.delivered"}}</span></li>
-          <li><span class="mock-carrier">EMS</span><code>EF123456785TH</code><span class="mock-status status-delivered">{{.T "home.mock.delivered"}}</span></li>
-          <li><span class="mock-carrier">KEX</span><code>5000000000123</code><span class="mock-status status-transit">{{.T "home.mock.transit"}}</span></li>
-          <li><span class="mock-carrier">J&amp;T</span><code>800000000456</code><span class="mock-status status-transit">{{.T "home.mock.transit"}}</span></li>
-          <li><span class="mock-carrier">SPX</span><code>TH0000000789A</code><span class="mock-status status-attention">{{.T "home.mock.attention"}}</span></li>
+          <li><span class="mock-carrier">Flash</span><code>TH01234ABCDE5F</code><span class="mock-status status-delivered">{{template "status-icon" "delivered"}}{{.T "home.mock.delivered"}}</span></li>
+          <li><span class="mock-carrier">EMS</span><code>EF123456785TH</code><span class="mock-status status-delivered">{{template "status-icon" "delivered"}}{{.T "home.mock.delivered"}}</span></li>
+          <li><span class="mock-carrier">KEX</span><code>5000000000123</code><span class="mock-status status-transit">{{template "status-icon" "transit"}}{{.T "home.mock.transit"}}</span></li>
+          <li><span class="mock-carrier">J&amp;T</span><code>800000000456</code><span class="mock-status status-transit">{{template "status-icon" "transit"}}{{.T "home.mock.transit"}}</span></li>
+          <li><span class="mock-carrier">SPX</span><code>TH0000000789A</code><span class="mock-status status-attention">{{template "status-icon" "attention"}}{{.T "home.mock.attention"}}</span></li>
         </ul>
       </div>
       <span class="mock-toast"><svg viewBox="0 0 24 24" width="16" height="16"><path d="M12 3 5 6v5c0 4.4 3 8.4 7 10 4-1.6 7-5.6 7-10V6z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/><path d="m9 12 2 2 4-4" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>{{.T "home.mock.local"}}</span>
@@ -107,3 +107,10 @@
   </div>
 </section>
 {{end}}
+
+{{define "status-icon"}}<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+  {{- if eq . "delivered"}}<circle cx="12" cy="12" r="10" fill="currentColor" stroke="none"/><path d="m7.5 12.4 3 3 6-6.4" stroke="#ffffff" stroke-width="2.4"/>
+  {{- else if eq . "transit"}}<path d="M7.5 6H15v10.5h-3M15 9.5h3.6l3.4 3.7v3.3h-1.2"/><circle cx="9.5" cy="17" r="2"/><circle cx="18.3" cy="17" r="2"/><path d="M2.5 7.5h2.5M1.5 11h3.5M2.5 14.5h2.5"/>
+  {{- else}}<circle cx="12" cy="12" r="9"/><path d="M12 7.5v5.2M12 16.3h.01"/>
+  {{- end -}}
+</svg>{{end}}

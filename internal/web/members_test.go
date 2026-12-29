@@ -258,22 +258,23 @@ func TestBuyingSendsTheMemberToCheckoutAndTheWebhookAddsCredits(t *testing.T) {
 	}
 }
 
-func TestSignOutAndDeleteNeedConfirmation(t *testing.T) {
+func TestMembersSignOutButCannotDeleteTheAccountByAccident(t *testing.T) {
 	e := newMemberSite(t)
 	session := e.signIn(t)
-	rec := e.do(http.MethodPost, "/account/delete", "", session)
-	if rec.Header().Get("Location") != "/account?notice=confirm_delete" {
-		t.Fatalf("delete without confirm = %s", rec.Header().Get("Location"))
+	page := e.do(http.MethodGet, "/account", "", session).Body.String()
+	if strings.Contains(page, "/account/delete") || strings.Contains(page, "ลบบัญชี") {
+		t.Fatal("the account page must not offer deletion")
 	}
-	rec = e.do(http.MethodPost, "/account/delete", "confirm=yes", session)
-	if rec.Header().Get("Location") != "/account?notice=deleted" {
-		t.Fatalf("delete = %s", rec.Header().Get("Location"))
+	e.do(http.MethodPost, "/account/delete", "confirm=yes", session)
+	if !strings.Contains(e.do(http.MethodGet, "/account", "", session).Body.String(), "ออกจากระบบ") {
+		t.Fatal("the old address must not delete the account")
 	}
-	if strings.Contains(e.do(http.MethodGet, "/account", "", session).Body.String(), "ออกจากระบบ") {
-		t.Fatal("deleted member must be signed out")
+	for path, want := range map[string]string{"/privacy": "ถ้าต้องการลบบัญชี แจ้งทีมงาน", "/terms": "ถ้าต้องการลบบัญชี แจ้งทีมงาน"} {
+		if body := get(e.site, path).Body.String(); !strings.Contains(body, want) || strings.Contains(body, "ลบบัญชีเองได้") {
+			t.Errorf("%s should tell members to ask staff", path)
+		}
 	}
-	session = e.signIn(t)
-	rec = e.do(http.MethodPost, "/account/logout", "", session)
+	rec := e.do(http.MethodPost, "/account/logout", "", session)
 	if rec.Header().Get("Location") != "/account?notice=signed_out" {
 		t.Fatalf("logout = %s", rec.Header().Get("Location"))
 	}
@@ -326,8 +327,11 @@ func TestHomeShowsHowManyPeopleSignedUp(t *testing.T) {
 	}
 	values.MembersAdjust = 0
 	save(true, 1)
-	if rec := e.do(http.MethodPost, "/account/delete", "confirm=yes", session); rec.Header().Get("Location") != "/account?notice=deleted" {
-		t.Fatalf("delete = %s", rec.Header().Get("Location"))
+	req := httptest.NewRequest(http.MethodGet, "/account", nil)
+	req.AddCookie(session)
+	member, _ := e.members.Current(req)
+	if err := e.members.DeleteAccount(context.Background(), member.Code); err != nil {
+		t.Fatal(err)
 	}
 	if body := home("/"); !strings.Contains(body, "มีคนสมัครใช้บริการแล้ว 1 คน") {
 		t.Fatal("a deleted account should leave the count")

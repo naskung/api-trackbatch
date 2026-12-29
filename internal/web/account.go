@@ -124,10 +124,8 @@ var accountNotices = map[string]string{
 	"signin_failed":    "error",
 	"signin_cancelled": "warn",
 	"signed_out":       "ok",
-	"deleted":          "ok",
 	"payment_error":    "error",
 	"topup_off":        "warn",
-	"confirm_delete":   "warn",
 }
 
 var transferNotices = map[string]string{
@@ -151,7 +149,6 @@ func (s *Site) accountRoutes(mux *http.ServeMux) {
 	mux.Handle("POST /account/logout", protect.Handler(http.HandlerFunc(s.signOut)))
 	mux.Handle("POST /account/buy", protect.Handler(http.HandlerFunc(s.buyCredits)))
 	mux.Handle("POST /account/transfer", protect.Handler(http.HandlerFunc(s.reportTransfer)))
-	mux.Handle("POST /account/delete", protect.Handler(http.HandlerFunc(s.deleteAccount)))
 	if m.StripeConfigured() {
 		mux.HandleFunc("POST /webhooks/stripe", s.stripeWebhook)
 	}
@@ -506,25 +503,6 @@ func (s *Site) buyCredits(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	http.Redirect(w, r, checkoutURL, http.StatusSeeOther)
-}
-
-func (s *Site) deleteAccount(w http.ResponseWriter, r *http.Request) {
-	m := s.options.Members
-	member, ok := m.Current(r)
-	if !ok || parseSmallForm(w, r) != nil {
-		http.Redirect(w, r, "/account", http.StatusSeeOther)
-		return
-	}
-	if r.PostForm.Get("confirm") != "yes" {
-		http.Redirect(w, r, "/account?notice=confirm_delete", http.StatusSeeOther)
-		return
-	}
-	if err := m.DeleteAccount(w, r, member); err != nil {
-		s.accountLog.Error("delete account failed", "error", err)
-		http.Error(w, "internal error", http.StatusInternalServerError)
-		return
-	}
-	http.Redirect(w, r, "/account?notice=deleted", http.StatusSeeOther)
 }
 
 func (s *Site) stripeWebhook(w http.ResponseWriter, r *http.Request) {

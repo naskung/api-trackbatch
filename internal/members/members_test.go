@@ -385,10 +385,15 @@ func TestWebhookNeedsAValidRecentSignature(t *testing.T) {
 func TestDeleteAccountSignsOutAndForgetsTheMember(t *testing.T) {
 	e := newEnv(t)
 	member, session := e.signIn(t)
-	req := httptest.NewRequest(http.MethodPost, "/account/delete", nil)
+	req := httptest.NewRequest(http.MethodGet, "/account", nil)
 	req.AddCookie(session)
-	rec := httptest.NewRecorder()
-	if err := e.svc.DeleteAccount(rec, req, member); err != nil {
+	if err := e.svc.DeleteAccount(context.Background(), "NOBODY23"); !errors.Is(err, ErrUnknownMember) {
+		t.Fatalf("unknown code: %v", err)
+	}
+	if _, ok := e.svc.Current(req); !ok {
+		t.Fatal("a wrong code must not touch other members")
+	}
+	if err := e.svc.DeleteAccount(context.Background(), member.Code); err != nil {
 		t.Fatalf("delete: %v", err)
 	}
 	if _, ok := e.svc.Current(req); ok {

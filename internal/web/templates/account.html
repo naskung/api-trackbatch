@@ -16,7 +16,6 @@
   {{- else if eq . "coins"}}<ellipse cx="9" cy="7" rx="5.5" ry="2.5"/><path d="M3.5 7v4c0 1.4 2.5 2.5 5.5 2.5s5.5-1.1 5.5-2.5V7"/><path d="M9.5 16.5c.9.3 2 .5 3.5.5 3 0 5.5-1.1 5.5-2.5v-4c0-1-1.2-1.9-3-2.3"/>
   {{- else if eq . "shield"}}<path d="M12 3 5 6v5.5c0 4.3 3 7.7 7 9.5 4-1.8 7-5.2 7-9.5V6z"/><path d="m9 12 2 2 4-4"/>
   {{- else if eq . "logout"}}<path d="M15 4h3a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2h-3"/><path d="M10 16l4-4-4-4"/><path d="M14 12H4"/>
-  {{- else if eq . "trash"}}<path d="M4 7h16M9 7V4.5h6V7"/><path d="M6.5 7l1 13h9l1-13"/><path d="M10 11v5M14 11v5"/>
   {{- else if eq . "qr"}}<rect x="4" y="4" width="6" height="6" rx="1"/><rect x="14" y="4" width="6" height="6" rx="1"/><rect x="4" y="14" width="6" height="6" rx="1"/><path d="M14 14h2v2h-2zM18 18h2v2h-2zM18 14h2M14 18v2"/>
   {{- else if eq . "staff"}}<circle cx="12" cy="8" r="3.5"/><path d="M5 20a7 7 0 0 1 14 0"/><path d="m16.5 4.5 1.5-1.5M19 7h2"/>
   {{- else if eq . "approved"}}<path d="m5 12.5 4.5 4.5L19 7.5"/>
@@ -340,17 +339,6 @@
       <div class="acc-card">
         <div class="acc-card-head"><span class="acc-card-icon">{{template "acc-icon" "info"}}</span><h2>{{$.T "account.how_title"}}</h2></div>
         {{template "acc-how" $}}
-      </div>
-
-      <div class="acc-card danger-card">
-        <details class="danger-zone">
-          <summary>{{template "acc-icon" "trash"}}{{$.T "account.delete_title"}}</summary>
-          <p>{{$.T "account.delete_body"}}</p>
-          <form method="post" action="/account/delete">
-            <label class="confirm-line"><input type="checkbox" name="confirm" value="yes" required> {{$.T "account.delete_confirm"}}</label>
-            <button class="button button-danger" type="submit">{{$.T "account.delete_button"}}</button>
-          </form>
-        </details>
       </div>
     </aside>
   </div>

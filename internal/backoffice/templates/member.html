@@ -89,5 +89,16 @@
   <p class="muted">{{$.T "account.no_lots"}}</p>
   {{- end}}
 </section>
+{{- if eq $.User.Role "owner"}}
+
+<section class="card" id="delete">
+  <h2>{{$.T "admin.members.delete_title"}}</h2>
+  <p class="muted">{{$.T "admin.members.delete_hint" "n" ($.Num $c.Balance)}}</p>
+  <form method="post" action="{{$.Base}}/members/{{.Raw}}/delete" class="grid-form" data-confirm="{{$.T "admin.members.delete_confirm" "code" .Code "n" ($.Num $c.Balance)}}" data-delete-member>
+    <label>{{$.T "admin.members.delete_type" "code" .Code}}<input name="confirm" autocomplete="off" autocapitalize="characters" spellcheck="false" maxlength="20" required></label>
+    <button class="btn btn-danger" type="submit">{{$.T "admin.members.delete_button"}}</button>
+  </form>
+</section>
+{{- end}}
 {{- end}}
 {{end}}

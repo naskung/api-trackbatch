@@ -1017,7 +1017,7 @@
 - เทสต์ใหม่: `TestHomeShowsHowManyPeopleSignedUp` (ซ่อนเมื่อเป็นศูนย์ เข้าสู่ระบบซ้ำนับครั้งเดียว ลบบัญชีแล้วลดลง หน้าอื่นไม่แสดง)
 - ปัญหา: คอมไพล์รอบแรกไม่ผ่านเพราะลืม import `context` ใน `site.go` แก้แล้ว
 - ผล: `gofmt -l .` ว่าง, `go vet ./...` ไม่มีข้อความ, `go test -count=1 ./...` ผ่านทุกแพ็กเกจ E2E ผ่าน 26/26 (ข้อ 76 ของ `../trackbatch/docs/WORK_LOG.md`) ดูภาพที่ 390 และ 1280 px แล้ว ไม่ล้นจอ
-- ยังไม่ได้ขึ้นเว็บจริง
+- ขึ้นเว็บจริงแล้ว 2026-12-28 พร้อมข้อ 81
 
 ## 80. ตั้งค่าจำนวนคนสมัครได้ในหลังบ้าน (2026-12-28)
 
@@ -1027,7 +1027,7 @@
 - ไฟล์: `internal/sitesettings/{sitesettings.go,sitesettings_test.go}`, `internal/backoffice/{handlers.go,backoffice_test.go}`, `internal/backoffice/templates/settings.html`, `internal/web/{site.go,members_test.go}`, `locales/*.json` (คีย์ `admin.settings.members*` 12 คีย์ และแก้ประโยคท้าย `privacy.members.body*` ให้ตรงกับที่ปรับยอดได้), `CLAUDE.md`, `README.md`, `docs/ARCHITECTURE.md`
 - เทสต์: `TestMemberCountFollowsTheMinimumAndAdjustment` ใหม่ เพิ่มกรณีใน `TestHomeShowsHowManyPeopleSignedUp`, `TestOwnerChangesPaymentAndSupportSettings`, `TestSettingsStartWithDefaultsAndRoundTrip`, `TestSettingsRejectBadValues`
 - ผล: `gofmt -l .` ว่าง, `go vet ./...` ไม่มีข้อความ, `go test -count=1 ./...` ผ่านทุกแพ็กเกจ E2E ผ่าน 26/26 (ข้อ 77 ของ `../trackbatch/docs/WORK_LOG.md`) ดูภาพหัวข้อใหม่ที่ 390 และ 1280 px แล้ว
-- ยังไม่ได้ขึ้นเว็บจริง
+- ขึ้นเว็บจริงแล้ว 2026-12-28 พร้อมข้อ 81
 
 ## 81. ชุดเตรียมโปรโมต: ราคาเริ่มต้น แท็กแชร์ลิงก์ และไฟล์สำหรับ Google (2026-12-28)
 
@@ -1040,7 +1040,29 @@
 - เทสต์ใหม่: `TestEveryPageCanBeSharedWithItsOwnTitleAndPicture`, `TestShareTagsChangeOnlyTheAppDocument`, `TestSearchEnginesGetRobotsAndSitemap`, `TestStartingPriceFollowsTheBackOffice`, `TestCheapestOfferIsThePriceCustomersCanStartAt`
 - ปัญหา: `TestPaidOnlyTextsChargeEveryCarrier` ล้มเพราะตรวจคำอธิบายของหน้าแรกในหน้าคู่มือ ย้ายไปตรวจที่หน้าแรก
 - ผล: `gofmt -l .` ว่าง, `go vet ./...` ไม่มีข้อความ, `go test -count=1 ./...` ผ่าน 19 แพ็กเกจ E2E ผ่าน 26/26 (ข้อ 78 ของ `../trackbatch/docs/WORK_LOG.md`) ดูภาพหน้าแรกที่ 390 px และหน้าเติมเครดิตที่ 390 กับ 1280 px แล้ว
-- ยังไม่ได้ขึ้นเว็บจริง หลังขึ้นแล้ว: ลองแชร์ลิงก์ใน LINE และ Facebook และส่ง `sitemap.xml` ใน Google Search Console (ต้องใช้บัญชี Google ของเจ้าของเว็บ)
+- ขึ้นเว็บจริงแล้ว 2026-12-28 เวอร์ชัน `2026.12.28-1044` (commit `ea7acdc`) สำรองฐานข้อมูลก่อนที่ `trackbatch-20261228-1044.db.gz` (`gzip -t` ผ่าน) หลังขึ้น: 8 หน้ารวม `/healthz` กับ `robots.txt` และ `sitemap.xml` ตอบ 200, รูปแชร์โหลดได้ด้วย user agent ของ Facebook และ LINE, เปิดหน้าแรก บัญชี และ `/track/` ด้วยเบราว์เซอร์จริงที่ 390 และ 1280 px ไม่ล้นจอ ไม่มีข้อผิดพลาด, journal ไม่มี ERROR/WARN
+- เจ้าของเว็บตั้งขั้นต่ำแพ็กกำหนดเองเป็น 10 แล้ว หน้าแรกจึงขึ้น 20 บาท 10 เลข และขึ้น "มีคนสมัครใช้บริการแล้ว 2 คน"
+- ค้าง: ลองแชร์ลิงก์ใน LINE และ Facebook จริง ส่ง `sitemap.xml` ใน Google Search Console (ต้องใช้บัญชี Google ของเจ้าของเว็บ) และตัดสินใจขั้นต่ำของจำนวนคนสมัครที่จะแสดง
+
+## 82. เอาปุ่มลบบัญชีออกจากหน้าลูกค้า (2026-12-28)
+
+- ที่มา: เจ้าของเว็บกลัวลูกค้ากดโดน ลบแล้วเครดิตหายและกู้คืนไม่ได้
+- ทำ: เอาการ์ดลบบัญชีและ `POST /account/delete` ออก หน้าความเป็นส่วนตัวและข้อตกลงเปลี่ยนเป็นให้แจ้งทีมงานทางแชทขณะเข้าสู่ระบบอยู่ หรือติดต่อ support พร้อมรหัสสมาชิก เพราะลูกค้ายังต้องมีทางขอลบข้อมูล
+- หลังบ้าน: หน้าสมาชิกมีหัวข้อ "ลบบัญชีสมาชิก" เฉพาะ owner (`POST /members/{code}/delete`) ต้องพิมพ์รหัสสมาชิกให้ตรงและยืนยันอีกครั้ง ลบผ่าน `storage.DeleteMember` ตัวเดิม ยอดขายยังอยู่ log ไม่มีรหัสสมาชิก
+- ไฟล์: `internal/web/{account.go,members_test.go}`, `templates/account.html`, `static/site.css`, `internal/members/{members.go,members_test.go}`, `internal/backoffice/{backoffice.go,members.go,members_test.go}`, `internal/backoffice/templates/member.html`, `locales/*.json`, `CLAUDE.md`, `README.md`, `docs/ARCHITECTURE.md`
+- เทสต์ใหม่: `TestMembersSignOutButCannotDeleteTheAccountByAccident`, `TestOnlyOwnersDeleteAMemberAfterTypingTheCode`
+- ปัญหา: ข้อความผลการลบไม่ขึ้นเพราะไม่ได้เพิ่มใน `flashKeys` E2E จับได้ แก้แล้วและเพิ่มการตรวจในเทสต์ Go
+- ผล: `gofmt -l .` ว่าง, `go vet ./...` ไม่มีข้อความ, `go test -count=1 ./...` ผ่าน 19 แพ็กเกจ E2E ผ่าน 26/26 (ข้อ 79 ของ `../trackbatch/docs/WORK_LOG.md`)
+- ยังไม่ได้ขึ้นเว็บจริง
+
+## 83. ไอคอนในป้ายสถานะของหน้าแรก (2026-12-29)
+
+- ที่มา: เจ้าของเว็บอยากให้สถานะมีไอคอน ทำให้ตัวอย่างในหน้าแรกตรงกับแอป (ข้อ 80 ของ `../trackbatch/docs/WORK_LOG.md`)
+- ป้ายสถานะในการ์ดตัวอย่างของหน้าแรกเปลี่ยนจากจุดสีเป็น SVG ในหน้า (`status-icon` ใน `home.html`): ถูกในวงกลม, รถส่งของ, ! ในวงกลม
+- สร้าง `static/share.png` ใหม่ด้วย `node e2e/make_share_image.mjs` ใน `../trackbatch`
+- ไฟล์: `internal/web/templates/home.html`, `internal/web/static/{site.css,share.png}`
+- ผล: `gofmt -l .` ว่าง, `go vet ./...` ไม่มีข้อความ, `go test -count=1 ./...` ผ่าน 19 แพ็กเกจ, E2E ผ่าน 26/26 (ข้อ real bill ข้าม) การ์ดตัวอย่างไม่ล้นที่ 320, 390 และ 1280 px ทั้งสามภาษา
+- ยังไม่ได้ขึ้นเว็บจริง
 
 ## ผลการทดสอบล่าสุด (2026-12-20)
 

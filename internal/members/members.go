@@ -151,12 +151,15 @@ func (s *Service) SignOut(w http.ResponseWriter, r *http.Request) {
 	s.clearCookie(w, SessionCookie, "/")
 }
 
-func (s *Service) DeleteAccount(w http.ResponseWriter, r *http.Request, member storage.Member) error {
-	if err := s.store.DeleteMember(r.Context(), member.ID, s.now()); err != nil {
+func (s *Service) DeleteAccount(ctx context.Context, code string) error {
+	member, ok, err := s.store.MemberByCode(ctx, code)
+	if err != nil {
 		return err
 	}
-	s.clearCookie(w, SessionCookie, "/")
-	return nil
+	if !ok {
+		return ErrUnknownMember
+	}
+	return s.store.DeleteMember(ctx, member.ID, s.now())
 }
 
 func (s *Service) Purge(ctx context.Context) error {

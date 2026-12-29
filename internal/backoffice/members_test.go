@@ -13,6 +13,57 @@ import (
 	"github.com/naskung/api-trackbatch/internal/web"
 )
 
+func TestOnlyOwnersDeleteAMemberAfterTypingTheCode(t *testing.T) {
+	env := newOffice(t)
+	ctx := context.Background()
+	env.addUser("owner", "owner password", RoleOwner)
+	env.addUser("admin", "admin password", RoleAdmin)
+	owner, admin := env.mustLogin("owner", "owner password"), env.mustLogin("admin", "admin password")
+	alice, _ := env.store.CreateMember(ctx, "a", "ALICE234", env.now)
+	env.store.CreateMember(ctx, "b", "BOBB5678", env.now)
+	if _, err := env.store.GrantCredits(ctx, storage.NewLot{MemberID: alice.ID, Credits: 40, Source: "transfer", AmountSatang: 9900, CreatedAt: env.now, ExpiresAt: env.now.AddDate(1, 0, 0)}); err != nil {
+		t.Fatal(err)
+	}
+	exists := func(code string) bool {
+		_, ok, err := env.store.MemberByCode(ctx, code)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return ok
+	}
+
+	if page := env.do(http.MethodGet, base+"/members/ALICE234", nil, owner).Body.String(); !strings.Contains(page, "data-delete-member") || !strings.Contains(page, "เครดิตที่เหลือ 40 เครดิต") {
+		t.Fatal("owners should see the delete form with the credits that would be lost")
+	}
+	if page := env.do(http.MethodGet, base+"/members/ALICE234", nil, admin).Body.String(); strings.Contains(page, "data-delete-member") {
+		t.Fatal("admins should not see the delete form")
+	}
+	if rec := env.do(http.MethodPost, base+"/members/ALICE234/delete", url.Values{"confirm": {"ALICE234"}}, admin); rec.Code != http.StatusForbidden || !exists("ALICE234") {
+		t.Fatalf("admin delete = %d", rec.Code)
+	}
+	for _, typed := range []string{"", "BOBB5678", "ALICE23"} {
+		rec := env.do(http.MethodPost, base+"/members/ALICE234/delete", url.Values{"confirm": {typed}}, owner)
+		if !strings.Contains(location(rec), "err=confirm_code") || !exists("ALICE234") {
+			t.Fatalf("typing %q = %q", typed, location(rec))
+		}
+	}
+	rec := env.do(http.MethodPost, base+"/members/ALICE234/delete", url.Values{"confirm": {" alice-234 "}}, owner)
+	if !strings.Contains(location(rec), "ok=member_deleted") || exists("ALICE234") || !exists("BOBB5678") {
+		t.Fatalf("delete = %q", location(rec))
+	}
+	if rec := env.do(http.MethodPost, base+"/members/ALICE234/delete", url.Values{"confirm": {"ALICE234"}}, owner); !strings.Contains(location(rec), "err=unknown_member") {
+		t.Fatalf("deleting twice = %q", location(rec))
+	}
+	for query, want := range map[string]string{"?ok=member_deleted": "ลบบัญชีสมาชิกแล้ว", "?err=confirm_code": "รหัสที่พิมพ์ไม่ตรงกับบัญชีนี้ ยังไม่ได้ลบ"} {
+		if page := env.do(http.MethodGet, base+"/members"+query, nil, owner).Body.String(); !strings.Contains(page, want) {
+			t.Errorf("%s should show %q", query, want)
+		}
+	}
+	if sales := env.do(http.MethodGet, base+"/sales", nil, owner).Body.String(); !strings.Contains(sales, "99 บาท") {
+		t.Fatal("the sale should stay in the books")
+	}
+}
+
 func TestStaffSeeEachMembersCreditsAndReturnThem(t *testing.T) {
 	env := newOffice(t)
 	ctx := context.Background()

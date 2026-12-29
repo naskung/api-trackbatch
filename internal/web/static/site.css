@@ -224,8 +224,8 @@ code, pre { font-family: var(--mono); }
 .mock-rows li { display: grid; grid-template-columns: 48px minmax(0, 1fr) auto; align-items: center; gap: 10px; padding: 9px 10px; border: 1px solid var(--border); border-radius: 12px; background: var(--surface); }
 .mock-carrier { padding: 3px 0; border-radius: 6px; background: #f1f5f9; color: #334155; font-size: 0.72rem; font-weight: 700; text-align: center; }
 .mock-rows code { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 0.88rem; color: var(--ink); }
-.mock-status { display: inline-flex; align-items: center; gap: 6px; padding: 3px 10px; border-radius: 999px; font-size: 0.76rem; font-weight: 600; white-space: nowrap; }
-.mock-status::before { content: ""; width: 6px; height: 6px; border-radius: 50%; background: currentColor; }
+.mock-status { display: inline-flex; align-items: center; gap: 5px; padding: 3px 10px 3px 7px; border-radius: 999px; font-size: 0.76rem; font-weight: 600; white-space: nowrap; }
+.mock-status svg { flex: none; }
 .status-delivered { background: #dcfce7; color: var(--delivered); }
 .status-transit { background: #dbeafe; color: var(--transit); }
 .status-attention { background: #ffedd5; color: var(--attention); }
@@ -616,16 +616,6 @@ code, pre { font-family: var(--mono); }
 .how-list p { margin: 0; color: #334155; font-size: 0.93rem; line-height: 1.6; }
 .how-icon { flex: none; display: grid; place-items: center; width: 34px; height: 34px; border-radius: 10px; background: var(--background); color: var(--brand); }
 .how-icon .acc-icon { width: 18px; height: 18px; }
-
-.danger-card { padding: 16px 20px; box-shadow: none; }
-.danger-zone summary { display: inline-flex; align-items: center; gap: 8px; cursor: pointer; list-style: none; color: #b42318; font-weight: 600; }
-.danger-zone summary::-webkit-details-marker { display: none; }
-.danger-zone summary .acc-icon { width: 18px; height: 18px; }
-.danger-zone p { margin: 12px 0; color: var(--muted); font-size: 0.9rem; }
-.confirm-line { display: flex; align-items: flex-start; gap: 8px; margin-bottom: 12px; font-size: 0.92rem; }
-.confirm-line input { margin-top: 6px; }
-.button-danger { background: #b42318; color: #fff; }
-.button-danger:hover { background: #912018; color: #fff; }
 
 .acc-guest { padding: 52px 0 8px; }
 .acc-guest-grid { display: grid; grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr); gap: 28px; align-items: start; }

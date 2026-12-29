@@ -185,6 +185,7 @@ func (o *Office) routes(staticRoot fs.FS) {
 	o.mux.Handle("GET "+b+"/members", o.require(staff, o.membersList))
 	o.mux.Handle("GET "+b+"/members/{code}", o.require(staff, o.member))
 	post("/members/{code}/compensate", staff, o.compensate)
+	post("/members/{code}/delete", owner, o.deleteMember)
 	o.mux.Handle("GET "+b+"/log", o.require(staff, o.creditLog))
 	o.mux.Handle("GET "+b+"/sales", o.require(staff, o.sales))
 	o.mux.Handle("GET "+b+"/sales/{id}", o.require(staff, o.receipt))
@@ -401,6 +402,7 @@ var flashKeys = map[string]bool{
 	"wrong_password": true, "mismatch": true, "bad_ad": true, "bad_image": true, "empty": true, "too_long": true,
 	"unavailable": true, "transfer_approved": true, "transfer_rejected": true, "transfer_resolved": true, "unknown_transfer": true,
 	"compensated": true, "bad_reason": true, "note_required": true, "note_too_long": true, "note_numbers": true, "check_settled": true,
+	"member_deleted": true, "confirm_code": true,
 }
 
 func (o *Office) redirect(w http.ResponseWriter, r *http.Request, path, kind, key string) {

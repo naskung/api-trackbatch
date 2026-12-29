@@ -217,6 +217,26 @@ func (o *Office) compensate(w http.ResponseWriter, r *http.Request) {
 	o.redirect(w, r, page+"#log", "ok", "compensated")
 }
 
+func (o *Office) deleteMember(w http.ResponseWriter, r *http.Request) {
+	code := config.NormalizeMemberCode(r.PathValue("code"))
+	if parseForm(w, r) != nil || config.NormalizeMemberCode(r.PostForm.Get("confirm")) != code {
+		o.redirect(w, r, "/members/"+code+"#delete", "err", "confirm_code")
+		return
+	}
+	err := o.options.Members.DeleteAccount(r.Context(), code)
+	if errors.Is(err, members.ErrUnknownMember) {
+		o.redirect(w, r, "/members", "err", "unknown_member")
+		return
+	}
+	if err != nil {
+		o.logger.Error("delete account failed", "error", err)
+		o.redirect(w, r, "/members/"+code+"#delete", "err", "unavailable")
+		return
+	}
+	o.logger.Info("member deleted by admin", "admin", userFrom(r.Context()).ID)
+	o.redirect(w, r, "/members", "ok", "member_deleted")
+}
+
 func (o *Office) creditLog(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
 	q := r.URL.Query()
