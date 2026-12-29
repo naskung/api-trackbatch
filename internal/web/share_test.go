@@ -41,7 +41,7 @@ func tagValue(t *testing.T, page, pattern string) string {
 func TestEveryPageCanBeSharedWithItsOwnTitleAndPicture(t *testing.T) {
 	site := newShareSite(t, shareBase)
 	descriptions := map[string]string{}
-	for _, path := range []string{"/", "/guide", "/nearby", "/privacy", "/terms", "/track/"} {
+	for _, path := range []string{"/", "/guide", "/nearby", "/articles", "/articles/delivery-failed", "/articles/cod-follow-up", "/articles/tracking-number-formats", "/privacy", "/terms", "/track/"} {
 		page := get(site, path).Body.String()
 		if got := tagValue(t, page, `<link rel="canonical" href="([^"]*)">`); got != shareBase+path {
 			t.Errorf("%s canonical = %q", path, got)
@@ -125,12 +125,12 @@ func TestSearchEnginesGetRobotsAndSitemap(t *testing.T) {
 		}
 		return strings.Join(paths, " ")
 	}
-	if got := addresses(site); got != "/ /guide /nearby /privacy /terms /track/" {
+	if got := addresses(site); got != "/ /articles /articles/cod-follow-up /articles/delivery-failed /articles/tracking-number-formats /guide /nearby /privacy /terms /track/" {
 		t.Errorf("sitemap = %s", got)
 	}
 	members := newMemberSite(t)
 	members.site.options.BaseURL = shareBase
-	if got := addresses(members.site); got != "/ /account /guide /nearby /privacy /terms /track/" {
+	if got := addresses(members.site); got != "/ /account /articles /articles/cod-follow-up /articles/delivery-failed /articles/tracking-number-formats /guide /nearby /privacy /terms /track/" {
 		t.Errorf("sitemap with members = %s", got)
 	}
 

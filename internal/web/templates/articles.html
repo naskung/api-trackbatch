@@ -1,0 +1,26 @@
+{{define "title"}}{{.T "meta.articles.title"}}{{end}}
+
+{{define "content"}}
+<section class="page-head">
+  <div class="container narrow">
+    <h1>{{.T "articles.title"}}</h1>
+    <p class="lead">{{.T "articles.lead"}}</p>
+  </div>
+</section>
+
+<section class="section article-list-section">
+  <div class="container narrow">
+    <ul class="article-list">
+      {{- range .Articles}}
+      <li>
+        <a class="article-card" href="{{.Path}}">
+          <h2>{{.Title}}</h2>
+          <p>{{.Summary}}</p>
+          <span class="article-card-foot"><time datetime="{{.UpdatedISO}}">{{$.T "articles.updated" "date" .Updated}}</time><span class="article-card-more">{{$.T "articles.read"}} →</span></span>
+        </a>
+      </li>
+      {{- end}}
+    </ul>
+  </div>
+</section>
+{{end}}

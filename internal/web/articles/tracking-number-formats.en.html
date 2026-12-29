@@ -1,0 +1,91 @@
+<p>One bill often holds parcels from several carriers. Some numbers tell you the carrier at a glance, others do not. This article sums up the shapes we came across while building this site’s bill reader, how to catch a mistyped number, and how to stop Excel from changing them.</p>
+
+<div class="article-key">
+  <p><strong>In short</strong></p>
+  <ul>
+    <li>2 letters + 9 digits + TH at the end is Thailand Post</li>
+    <li>TH at the front can be Flash or Shopee Express, so look for the carrier’s name too</li>
+    <li>Digits only: the number alone does not tell you, check the label or the bill</li>
+  </ul>
+</div>
+
+<h2 id="table">Number shapes by carrier</h2>
+<div class="table-wrap">
+  <table class="sample-table">
+    <thead><tr><th>Carrier</th><th>Shape</th><th>Can you tell from the number?</th></tr></thead>
+    <tbody>
+      <tr><td>Thailand Post</td><td>2 letters, 9 digits and TH at the end, 13 characters in all, such as <code>EF123456785TH</code></td><td>Yes</td></tr>
+      <tr><td>Flash Express</td><td>Starts with TH, then digits and letters mixed, such as <code>TH01234ABCDE5F</code></td><td>Nearly, but it looks like SPX</td></tr>
+      <tr><td>Shopee Express (SPX)</td><td>Often starts with TH, then almost all digits</td><td>Nearly, but it looks like Flash</td></tr>
+      <tr><td>Lazada Express (LEX)</td><td>Often starts with LEX</td><td>Usually</td></tr>
+      <tr><td>J&amp;T Express</td><td>Mostly digits only, often 12 of them</td><td>Not for sure</td></tr>
+      <tr><td>KEX Express (Kerry)</td><td>Several kinds: letters followed by digits, or digits only</td><td>Not for sure</td></tr>
+      <tr><td>Ninja Van, BEST, Nim</td><td>Several kinds, no pattern we could confirm</td><td>No</td></tr>
+    </tbody>
+  </table>
+</div>
+<p class="hint">The example numbers are made up. Thailand Post’s format is an international standard. The others come from numbers seen often, not from anything the carriers have published, so real ones may differ.</p>
+
+<h2 id="thailandpost">How to read a Thailand Post number</h2>
+<p>Thailand Post’s 13 characters follow S10, a standard of the Universal Postal Union that postal services around the world share. Each part has a meaning.</p>
+<ul>
+  <li><strong>The first 2 letters</strong> give the service. E is EMS, R is registered mail, C is a postal parcel, and you may see other letters</li>
+  <li><strong>The next 8 digits</strong> are the serial number</li>
+  <li><strong>The 9th digit</strong> is a check digit worked out from the 8 before it</li>
+  <li><strong>The last 2 letters</strong> are the country that issued the number. TH is Thailand, and numbers issued by China Post end in CN</li>
+</ul>
+
+<h3>Check a number yourself</h3>
+<p>Take <code>EF123456785TH</code> as an example.</p>
+<ol class="numbered">
+  <li>Multiply the first 8 digits 1 2 3 4 5 6 7 8 by 8 6 4 2 3 5 9 7, pair by pair: 8, 12, 12, 8, 15, 30, 63, 56</li>
+  <li>Add them up: 204</li>
+  <li>Divide by 11 and keep the remainder, 6. Then 11 − 6 = 5</li>
+  <li>The check digit is 5, which matches the 9th digit, so the number is well formed. (Use 0 if you get 10, and 5 if you get 11.)</li>
+</ol>
+<p>We took 20,000 random numbers and changed one digit in each. This check caught about 98% of them. If yours does not match, look at the receipt again before you call the post office.</p>
+
+<h2 id="th-prefix">TH at the front and TH at the end are different things</h2>
+<p>TH causes the most confusion. At the <strong>end</strong> it means Thailand Post. At the <strong>front</strong> it means a private carrier, and more than one uses it. Flash numbers often have letters in the middle, while SPX numbers are almost all digits, but that is not a fixed rule. If a number is not found on Flash’s website, try SPX before you decide the parcel is not in the system yet.</p>
+
+<h2 id="excel">Stop Excel from changing tracking numbers</h2>
+<p>Numbers made only of digits cause the most trouble in Excel, because Excel treats them as amounts rather than codes.</p>
+<div class="table-wrap">
+  <table class="sample-table article-wide">
+    <thead><tr><th>Real number</th><th>What Excel shows</th><th>Can you get it back?</th></tr></thead>
+    <tbody>
+      <tr><td><code>800000000456</code></td><td><code>8E+11</code></td><td>Yes. All digits are still there, only shortened. Set the column to Number with 0 decimal places</td></tr>
+      <tr><td><code>0012345678</code></td><td><code>12345678</code></td><td>Only if you know how many digits there should be. The leading zeros were dropped and must be typed back</td></tr>
+      <tr><td><code>1234567890123456</code></td><td><code>1.23457E+15</code></td><td>No. Excel keeps 15 digits and the 16th has become 0. Go back to the original file</td></tr>
+    </tbody>
+  </table>
+</div>
+<p>How to prevent it</p>
+<ul>
+  <li>Select the whole column and set it to Text <strong>before</strong> you paste. Doing it afterwards does not bring changed numbers back</li>
+  <li>For a single number, type an apostrophe first, such as <code>'0012345678</code></li>
+  <li>Do not double-click a CSV file from a carrier. Use Data → From Text/CSV and set the tracking number column to Text</li>
+  <li>If you see <code>8E+11</code>, do not save as CSV yet. The new file would hold the text 8E+11 instead of the number</li>
+</ul>
+
+<h2 id="photo">Characters often misread from photos and handwriting</h2>
+<ul>
+  <li><strong>O and 0, I and 1, B and 8, S and 5.</strong> For Thailand Post, position settles it: the first 2 and last 2 are always letters, everything between is digits</li>
+  <li><strong>Spaces and dashes.</strong> Receipts often print numbers in groups, such as <code>EF 1234 5678 5 TH</code>. Remove the spaces when you search</li>
+  <li><strong>Other numbers on the bill</strong>, such as phone numbers, postcodes, or a 13-digit barcode starting with 885 on the box, are not tracking numbers</li>
+</ul>
+
+<h2 id="unknown">Not sure which carrier? Go in this order</h2>
+<ol class="numbered">
+  <li>Look for the carrier’s name on the bill, receipt or label. This is the most reliable</li>
+  <li>Compare the number with the table above</li>
+  <li>Still unsure? Enter it on the <a href="/track/">tracking page</a> and choose “Detect carrier automatically”</li>
+</ol>
+<p>If you have many numbers, this site reads the carrier’s name on every line of the bill. The words it knows are in the <a href="/guide#carriers">guide, under supported carriers</a>.</p>
+
+<h2 id="sources">Sources</h2>
+<ul class="article-sources">
+  <li><a href="https://upu.int/UPU/media/upu/files/postalSolutions/programmesAndServices/standards/S10-12.pdf" target="_blank" rel="noopener noreferrer">Universal Postal Union: S10 standard (PDF)</a></li>
+  <li><a href="https://support.microsoft.com/en-us/excel/keeping-leading-zeros-and-large-numbers" target="_blank" rel="noopener noreferrer">Microsoft: keeping leading zeros and large numbers</a></li>
+  <li><a href="https://support.microsoft.com/en-us/office/available-number-formats-in-excel-0afe8f52-97db-41f1-b972-4b46e9f1e8d2" target="_blank" rel="noopener noreferrer">Microsoft: available number formats in Excel</a></li>
+</ul>

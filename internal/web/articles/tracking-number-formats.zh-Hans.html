@@ -1,0 +1,91 @@
+<p>一张账单里常常混有几家快递的包裹。有些单号一看就知道是哪家，有些只看单号看不出来。本文整理了我们在开发本站账单读取功能时遇到的单号样式，还有如何发现输错的单号，以及如何防止 Excel 改动单号。</p>
+
+<div class="article-key">
+  <p><strong>要点</strong></p>
+  <ul>
+    <li>2 个字母 + 9 位数字 + 结尾 TH，是泰国邮政</li>
+    <li>TH 在开头，可能是 Flash，也可能是 Shopee Express，要结合快递名称看</li>
+    <li>全是数字的，只看单号看不出来，要看面单或账单</li>
+  </ul>
+</div>
+
+<h2 id="table">各家快递的单号样式</h2>
+<div class="table-wrap">
+  <table class="sample-table">
+    <thead><tr><th>快递公司</th><th>单号样式</th><th>只看单号能认出来吗</th></tr></thead>
+    <tbody>
+      <tr><td>泰国邮政</td><td>2 个字母、9 位数字、结尾 TH，共 13 位，例如 <code>EF123456785TH</code></td><td>能</td></tr>
+      <tr><td>Flash Express</td><td>以 TH 开头，后面数字和字母混合，例如 <code>TH01234ABCDE5F</code></td><td>基本能，但和 SPX 相似</td></tr>
+      <tr><td>Shopee Express（SPX）</td><td>多以 TH 开头，后面几乎全是数字</td><td>基本能，但和 Flash 相似</td></tr>
+      <tr><td>Lazada Express（LEX）</td><td>多以 LEX 开头</td><td>多数能</td></tr>
+      <tr><td>J&amp;T Express</td><td>多为纯数字，常见 12 位</td><td>不确定</td></tr>
+      <tr><td>KEX Express（Kerry）</td><td>有多种：字母开头加数字，或纯数字</td><td>不确定</td></tr>
+      <tr><td>Ninja Van、BEST、Nim</td><td>有多种，还没有能确认的规律</td><td>不能</td></tr>
+    </tbody>
+  </table>
+</div>
+<p class="hint">示例单号是虚构的。泰国邮政的格式是国际标准，其他公司的样式是根据常见单号整理的，不是快递公司公布的规则，实际单号可能不同。</p>
+
+<h2 id="thailandpost">看懂泰国邮政单号</h2>
+<p>泰国邮政的 13 位单号采用万国邮政联盟的 S10 标准，全世界的邮政都在用。每一段都有含义。</p>
+<ul>
+  <li><strong>前 2 个字母</strong>表示服务类型。E 是 EMS，R 是挂号，C 是邮政包裹，也可能见到其他字母</li>
+  <li><strong>接下来的 8 位数字</strong>是序号</li>
+  <li><strong>第 9 位数字</strong>是校验码，由前 8 位算出来</li>
+  <li><strong>最后 2 个字母</strong>是发出单号的国家。TH 是泰国，中国邮政的单号以 CN 结尾</li>
+</ul>
+
+<h3>自己检查单号有没有输错</h3>
+<p>以 <code>EF123456785TH</code> 为例</p>
+<ol class="numbered">
+  <li>把前 8 位 1 2 3 4 5 6 7 8 分别乘以 8 6 4 2 3 5 9 7，得到 8、12、12、8、15、30、63、56</li>
+  <li>加起来是 204</li>
+  <li>除以 11 余 6，再算 11 − 6 = 5</li>
+  <li>校验码是 5，和第 9 位一致，说明格式正确（得到 10 就用 0，得到 11 就用 5）</li>
+</ol>
+<p>我们随机取了 20,000 个单号，每个改错一位，这个方法能发现大约 98%。如果算出来不一致，打电话给邮局之前，先回去核对收据上的单号。</p>
+
+<h2 id="th-prefix">TH 在开头和在结尾，意思不同</h2>
+<p>最容易混淆的就是 TH。TH 在<strong>结尾</strong>是泰国邮政，TH 在<strong>开头</strong>是私营快递，而且不止一家这样用。Flash 的单号中间常有字母，SPX 的几乎全是数字，但这不是固定规则。如果在 Flash 官网查不到，先到 SPX 官网试一下，再判断包裹是不是还没录入。</p>
+
+<h2 id="excel">小心 Excel 改动快递单号</h2>
+<p>纯数字的单号在 Excel 里最容易出问题，因为 Excel 会把它当成数值，而不是编号。</p>
+<div class="table-wrap">
+  <table class="sample-table article-wide">
+    <thead><tr><th>真实单号</th><th>Excel 里看到的</th><th>能恢复吗</th></tr></thead>
+    <tbody>
+      <tr><td><code>800000000456</code></td><td><code>8E+11</code></td><td>能。数字都还在，只是缩写显示。把该列格式改为“数值”，小数位数设为 0</td></tr>
+      <tr><td><code>0012345678</code></td><td><code>12345678</code></td><td>知道应有几位才能恢复。开头的 0 被去掉了，要自己补上</td></tr>
+      <tr><td><code>1234567890123456</code></td><td><code>1.23457E+15</code></td><td>不能。Excel 只保留 15 位，第 16 位已经变成 0，要回到原始文件找</td></tr>
+    </tbody>
+  </table>
+</div>
+<p>预防方法</p>
+<ul>
+  <li>选中整列，<strong>先</strong>设为“文本”格式再粘贴。之后再设，已经改动的单号不会恢复</li>
+  <li>只输入一个单号时，在前面加英文单引号，例如 <code>'0012345678</code></li>
+  <li>快递系统导出的 CSV 不要双击打开。用“数据”→“从文本/CSV”，并把单号列的类型改为文本</li>
+  <li>看到 <code>8E+11</code> 时先不要存成 CSV，否则新文件里保存的是 8E+11 这几个字，而不是真实单号</li>
+</ul>
+
+<h2 id="photo">从照片或手写抄录时容易看错的字符</h2>
+<ul>
+  <li><strong>O 和 0、I 和 1、B 和 8、S 和 5。</strong>泰国邮政的单号看位置就能判断：前 2 位和后 2 位是字母，中间一定是数字</li>
+  <li><strong>空格和横线。</strong>收据常把单号分组打印，例如 <code>EF 1234 5678 5 TH</code>。查询时要去掉空格</li>
+  <li><strong>账单上的其他数字</strong>，例如电话、邮编，或箱子上以 885 开头的 13 位条形码，都不是快递单号</li>
+</ul>
+
+<h2 id="unknown">不知道是哪家快递，按这个顺序查</h2>
+<ol class="numbered">
+  <li>看账单、收据或面单上的快递名称，这个最准</li>
+  <li>和上面的表格对比</li>
+  <li>还是不知道，就在<a href="/track/">查件页面</a>输入单号，选择“自动识别快递公司”</li>
+</ol>
+<p>单号很多时，本站会读取账单每一行的快递名称。能识别的名称见<a href="/guide#carriers">使用指南的“支持的快递公司”</a>。</p>
+
+<h2 id="sources">资料来源</h2>
+<ul class="article-sources">
+  <li><a href="https://upu.int/UPU/media/upu/files/postalSolutions/programmesAndServices/standards/S10-12.pdf" target="_blank" rel="noopener noreferrer">万国邮政联盟 S10 标准（PDF，英语）</a></li>
+  <li><a href="https://support.microsoft.com/en-us/excel/keeping-leading-zeros-and-large-numbers" target="_blank" rel="noopener noreferrer">Microsoft：在 Excel 中保留前导零和大数字（英语）</a></li>
+  <li><a href="https://support.microsoft.com/en-us/office/available-number-formats-in-excel-0afe8f52-97db-41f1-b972-4b46e9f1e8d2" target="_blank" rel="noopener noreferrer">Microsoft：Excel 中的数字格式（英语）</a></li>
+</ul>

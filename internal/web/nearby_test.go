@@ -91,7 +91,7 @@ func TestOnlyTheNearbyPageMayUseTheLocationAndGoogleFrames(t *testing.T) {
 	if got := rec.Header().Get("Referrer-Policy"); got != "strict-origin-when-cross-origin" {
 		t.Errorf("OpenStreetMap needs the site address as the referer, Referrer-Policy = %q", got)
 	}
-	for _, path := range []string{"/", "/guide", "/privacy", "/terms", "/missing"} {
+	for _, path := range []string{"/", "/guide", "/articles", "/articles/cod-follow-up", "/privacy", "/terms", "/missing"} {
 		other := get(site, path)
 		if other.Header().Get("Permissions-Policy") != "" || strings.Contains(other.Header().Get("Content-Security-Policy"), "google.com") || strings.Contains(other.Header().Get("Content-Security-Policy"), "openstreetmap") {
 			t.Errorf("%s must not get the nearby permissions", path)

@@ -18,7 +18,7 @@ const (
 var shareLocales = map[string]string{"th": "th_TH", "en": "en_US", "zh-Hans": "zh_CN"}
 
 var sharePages = map[string]string{
-	"home": "/", "guide": "/guide", "nearby": "/nearby", "account": "/account", "privacy": "/privacy", "terms": "/terms",
+	"home": "/", "guide": "/guide", "nearby": "/nearby", "articles": articlesPath, "account": "/account", "privacy": "/privacy", "terms": "/terms",
 }
 
 type shareView struct {
@@ -77,7 +77,7 @@ func (s *Site) appShareTags() ([]byte, error) {
 
 func (d pageData) Description() string {
 	switch d.Page {
-	case "guide", "privacy", "terms":
+	case "guide", "privacy", "terms", "articles":
 		return d.T(d.Page + ".lead")
 	case "nearby":
 		if d.Nearby != nil && d.Nearby.MapKey != "" {
@@ -86,6 +86,11 @@ func (d pageData) Description() string {
 		return d.T("nearby.lead_links")
 	case "account":
 		return d.Priced("account.lead")
+	case "article":
+		if d.Article != nil {
+			return d.Article.Summary
+		}
+		return d.T("articles.lead")
 	default:
 		return d.Priced("meta.home.description")
 	}
@@ -104,6 +109,7 @@ func (s *Site) serveRobots(w http.ResponseWriter, r *http.Request) {
 
 type sitemapURL struct {
 	Location string `xml:"loc"`
+	Modified string `xml:"lastmod,omitempty"`
 }
 
 func (s *Site) serveSitemap(w http.ResponseWriter, r *http.Request) {
@@ -117,13 +123,18 @@ func (s *Site) serveSitemap(w http.ResponseWriter, r *http.Request) {
 			paths = append(paths, path)
 		}
 	}
+	modified := map[string]string{}
+	for _, info := range articleInfos {
+		paths = append(paths, info.path())
+		modified[info.path()] = info.Updated
+	}
 	slices.Sort(paths)
 	set := struct {
 		XMLName xml.Name     `xml:"http://www.sitemaps.org/schemas/sitemap/0.9 urlset"`
 		URLs    []sitemapURL `xml:"url"`
 	}{}
 	for _, path := range paths {
-		set.URLs = append(set.URLs, sitemapURL{Location: s.options.BaseURL + path})
+		set.URLs = append(set.URLs, sitemapURL{Location: s.options.BaseURL + path, Modified: modified[path]})
 	}
 	body, err := xml.MarshalIndent(set, "", "  ")
 	if err != nil {

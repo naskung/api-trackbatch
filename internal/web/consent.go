@@ -33,7 +33,7 @@ func ConsentFromRequest(r *http.Request) string {
 }
 
 func consentReturnPath(path string) string {
-	if consentReturnPaths[path] {
+	if consentReturnPaths[path] || isArticlePath(path) {
 		return path
 	}
 	return "/"

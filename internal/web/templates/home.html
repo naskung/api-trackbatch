@@ -100,6 +100,23 @@
   </div>
 </section>
 
+<section class="section section-muted">
+  <div class="container">
+    <h2>{{.T "home.articles.title"}}</h2>
+    <ul class="article-list article-list-row">
+      {{- range .Articles}}
+      <li>
+        <a class="article-card" href="{{.Path}}">
+          <h3>{{.Title}}</h3>
+          <p>{{.Summary}}</p>
+        </a>
+      </li>
+      {{- end}}
+    </ul>
+    <p class="article-all"><a href="/articles">{{.T "home.articles.more"}} →</a></p>
+  </div>
+</section>
+
 <section class="section cta-band">
   <div class="container cta-row">
     <h2>{{.T "home.hero.title"}}</h2>

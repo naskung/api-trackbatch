@@ -63,6 +63,7 @@ type PresenceStats interface {
 type Site struct {
 	adsTxt     []byte
 	assets     string
+	articles   []article
 	carriers   []guideCarrier
 	catalog    Catalog
 	pages      map[string]*template.Template
@@ -72,7 +73,7 @@ type Site struct {
 	mux        *http.ServeMux
 }
 
-var pageNames = []string{"home", "guide", "privacy", "terms", "notfound", "appmissing", "account", "nearby"}
+var pageNames = []string{"home", "guide", "privacy", "terms", "notfound", "appmissing", "account", "nearby", "articles", "article"}
 
 const xlsxMIME = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
 
@@ -92,6 +93,10 @@ func NewSite(options Options) (*Site, error) {
 		}
 		pages[name] = tmpl
 	}
+	articles, err := loadArticles()
+	if err != nil {
+		return nil, err
+	}
 	logger := options.Logger
 	if logger == nil {
 		logger = slog.Default()
@@ -106,7 +111,7 @@ func NewSite(options Options) (*Site, error) {
 	if accountLog == nil {
 		accountLog = logger
 	}
-	site := &Site{catalog: catalog, pages: pages, options: options, logger: logger, accountLog: accountLog, carriers: guideCarriers()}
+	site := &Site{catalog: catalog, pages: pages, options: options, logger: logger, accountLog: accountLog, articles: articles, carriers: guideCarriers()}
 	if options.Ads.TxtPath != "" {
 		content, err := os.ReadFile(options.Ads.TxtPath)
 		if err != nil {
@@ -132,6 +137,8 @@ func NewSite(options Options) (*Site, error) {
 	mux.HandleFunc("GET /{$}", site.page("home", http.StatusOK))
 	mux.HandleFunc("GET /guide", site.page("guide", http.StatusOK))
 	mux.HandleFunc("GET /nearby", site.serveNearby)
+	mux.HandleFunc("GET /articles", site.serveArticles)
+	mux.HandleFunc("GET /articles/{slug}", site.serveArticle)
 	mux.HandleFunc("GET /privacy", site.page("privacy", http.StatusOK))
 	mux.HandleFunc("GET /terms", site.page("terms", http.StatusOK))
 	mux.HandleFunc("GET /ads.txt", site.serveAdsTxt)
@@ -216,6 +223,8 @@ type pageData struct {
 	ChatActive     bool
 	Account        *accountView
 	Nearby         *nearbyView
+	Articles       []articleView
+	Article        *articleView
 	formAction     string
 	catalog        Catalog
 }
@@ -300,6 +309,9 @@ func (s *Site) renderWith(w http.ResponseWriter, r *http.Request, name string, s
 	}
 	if name == "home" || name == "guide" {
 		data.Carriers = s.carriers
+	}
+	if name == "home" {
+		data.Articles = s.articleViews(lang, homeArticleCount, "")
 	}
 	if name == "guide" {
 		data.PhotoExamples = guidePhotos

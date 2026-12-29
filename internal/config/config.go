@@ -229,7 +229,7 @@ var mapsEmbedKey = regexp.MustCompile(`^[0-9A-Za-z_.-]{20,120}$`)
 
 var adSenseClient = regexp.MustCompile(`^ca-pub-[0-9]{10,20}$`)
 
-var reservedPaths = []string{"/api", "/track", "/static", "/account", "/guide", "/nearby", "/privacy", "/consent", "/chat", "/media", "/webhooks", "/healthz", "/ads.txt"}
+var reservedPaths = []string{"/api", "/track", "/static", "/account", "/guide", "/nearby", "/articles", "/privacy", "/consent", "/chat", "/media", "/webhooks", "/healthz", "/ads.txt"}
 
 func validAdminPath(path string) bool {
 	name := strings.TrimPrefix(path, "/")

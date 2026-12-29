@@ -1,0 +1,48 @@
+{{define "title"}}{{.Article.Title}} — {{.T "site.name"}}{{end}}
+
+{{define "content"}}
+<article class="article">
+  <header class="page-head">
+    <div class="container narrow">
+      <p class="article-back"><a href="/articles">← {{.T "articles.back"}}</a></p>
+      <h1>{{.Article.Title}}</h1>
+      <p class="article-meta">{{.T "articles.by"}} · <time datetime="{{.Article.UpdatedISO}}">{{.T "articles.updated" "date" .Article.Updated}}</time></p>
+      <p class="lead">{{.Article.Summary}}</p>
+      <nav class="article-toc" aria-labelledby="article-toc-title">
+        <p id="article-toc-title">{{.T "articles.toc"}}</p>
+        <ol>
+          {{- range .Article.Sections}}
+          <li><a href="#{{.ID}}">{{.Title}}</a></li>
+          {{- end}}
+        </ol>
+      </nav>
+    </div>
+  </header>
+  <div class="container narrow article-body">
+{{.Article.Body}}
+  </div>
+</article>
+
+<section class="section section-muted article-end">
+  <div class="container narrow">
+    <div class="article-cta">
+      <div>
+        <h2>{{.T "articles.cta.title"}}</h2>
+        <p>{{.T "articles.cta.body"}}</p>
+      </div>
+      <a class="button button-primary" href="/track/">{{.T "nav.start"}}</a>
+    </div>
+    <h2>{{.T "articles.related"}}</h2>
+    <ul class="article-list">
+      {{- range .Articles}}
+      <li>
+        <a class="article-card" href="{{.Path}}">
+          <h3>{{.Title}}</h3>
+          <p>{{.Summary}}</p>
+        </a>
+      </li>
+      {{- end}}
+    </ul>
+  </div>
+</section>
+{{end}}

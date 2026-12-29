@@ -7,7 +7,13 @@
   <meta name="description" content="{{.Description}}">
   {{- with .Share}}
   <link rel="canonical" href="{{.URL}}">
+  {{- if $.Article}}
+  <meta property="og:type" content="article">
+  <meta property="article:published_time" content="{{$.Article.PublishedISO}}">
+  <meta property="article:modified_time" content="{{$.Article.UpdatedISO}}">
+  {{- else}}
   <meta property="og:type" content="website">
+  {{- end}}
   <meta property="og:site_name" content="{{$.T "site.name"}}">
   <meta property="og:locale" content="{{.Locale}}">
   <meta property="og:title" content="{{template "title" $}}">
@@ -42,6 +48,7 @@
         <a href="/"{{if eq .Page "home"}} aria-current="page"{{end}}>{{.T "nav.home"}}</a>
         <a href="/nearby"{{if eq .Page "nearby"}} aria-current="page"{{end}}>{{.T "nav.nearby"}}</a>
         <a href="/guide"{{if eq .Page "guide"}} aria-current="page"{{end}}>{{.T "nav.guide"}}</a>
+        <a href="/articles"{{if eq .Page "articles"}} aria-current="page"{{else if eq .Page "article"}} aria-current="true"{{end}}>{{.T "nav.articles"}}</a>
         <a href="/privacy"{{if eq .Page "privacy"}} aria-current="page"{{end}}>{{.T "nav.privacy"}}</a>
       </nav>
       <details class="lang-menu" data-lang-menu>
@@ -121,6 +128,7 @@
         <a href="/track/">{{.T "nav.start"}}</a>
         <a href="/nearby">{{.T "nav.nearby"}}</a>
         <a href="/guide">{{.T "nav.guide"}}</a>
+        <a href="/articles">{{.T "nav.articles"}}</a>
         <a href="/privacy">{{.T "nav.privacy"}}</a>
         <a href="/terms"{{if eq .Page "terms"}} aria-current="page"{{end}}>{{.T "nav.terms"}}</a>
         <a href="/privacy#cookies">{{.T "footer.cookies"}}</a>
