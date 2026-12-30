@@ -1074,7 +1074,8 @@
 - ไฟล์: `internal/web/{articles,site,share,consent}.go`, `internal/web/articles/*.html` (9 ไฟล์), `internal/web/templates/{articles,article,home,layout}.html`, `internal/web/locales/*.json`, `internal/web/static/site.css`, `internal/config/config.go`, `internal/web/{articles,share,site,nearby,terms}_test.go`
 - ปัญหาที่เจอ: เทสต์ `TestOnlyTheNearbyPageMayUseTheLocationAndGoogleFrames` ตกเพราะเนื้อหาของ `delivery-failed` มีลิงก์ไป `/nearby` จึงเปลี่ยนไปตรวจกับ `cod-follow-up`, หัวข้อภาษาจีนตัดคำแปลกบนมือถือ แก้ด้วย `text-wrap: wrap` เฉพาะภาษาจีน, ตาราง Excel ใน `tracking-number-formats` ช่องสุดท้ายแคบมากบนมือถือ (แถวสูง 464 px ในภาษาจีน) จึงกำหนดกว้างอย่างน้อย 560 px (`article-wide`) ให้เลื่อนแนวนอน แถวสูงสุดเหลือ 116 px
 - ผล: `gofmt -l .` ว่าง, `go vet ./...` ไม่มีข้อความ, `go test -count=1 ./...` ผ่าน 19 แพ็กเกจ, หน้าบทความและหน้าแรกที่ 390 และ 1280 px สามภาษาตอบ 200 ไม่ล้นจอ ไม่มีข้อผิดพลาดใน console, หัวเว็บที่ 320–1400 px (ไม่มีบัญชี มีปุ่มเข้าสู่ระบบ และสมาชิก) ไม่ล้น, E2E ผ่าน 26/26 (ข้อ real bill ข้าม)
-- ค้าง: เจ้าของเว็บเติมประสบการณ์จริงของร้านในบทความ, ยังไม่ได้ขึ้นเว็บจริง
+- ขึ้นเว็บจริงแล้ว 2026-12-29 เวอร์ชัน `2026.12.29-2230` (commit `1bc1d95`) ก่อนขึ้น: `.env.production` ตรงกับเครื่องจริงทั้ง 41 ค่า, `gofmt`, `go vet` และ `go test -count=1 ./...` ผ่าน 19 แพ็กเกจ, สำรองฐานข้อมูลที่ `trackbatch-20261229-2230.db.gz` (`gzip -t` ผ่าน) หลังขึ้น: 15 ที่อยู่ตอบ 200, `/articles/nope` ตอบ 404, sitemap มี 11 หน้าและไม่มี path หลังบ้าน, เปิด 7 หน้าด้วยเบราว์เซอร์ (ไทย 390 และ 1280 px, อังกฤษ 1280 px) ไม่ล้นจอ ไม่มีข้อผิดพลาดใน console, log ไม่มี ERROR
+- ค้าง: เจ้าของเว็บเติมประสบการณ์จริงของร้านในบทความ, เขียนเพิ่มให้ครบ 8–10 เรื่องก่อนขอตรวจ AdSense ใหม่
 
 ## ผลการทดสอบล่าสุด (2026-12-20)
 
