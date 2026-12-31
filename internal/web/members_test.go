@@ -180,6 +180,12 @@ func accountMenu(body string) string {
 	return body[start : start+end+len("</details>")]
 }
 
+func memberPanel(body string) string {
+	_, rest, _ := strings.Cut(body, `<div class="member-panel">`)
+	panel, _, _ := strings.Cut(rest, "</dl>")
+	return panel
+}
+
 func (e *memberSite) member(t *testing.T, session *http.Cookie) storage.Member {
 	t.Helper()
 	r := httptest.NewRequest(http.MethodGet, "/", nil)

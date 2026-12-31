@@ -307,6 +307,11 @@ func TestHomeShowsTheBillStoryAndStepPictures(t *testing.T) {
 		if strings.Count(body, `aria-hidden="true" data-story>`) != 1 || strings.Count(body, `class="mock-wait"`) != 5 || strings.Count(body, `class="sheet-row"`) != 5 || strings.Count(body, `class="mock-press"`) != 1 {
 			t.Errorf("%s home should tell the bill story once, hidden from screen readers, with five numbers", lang)
 		}
+		for _, key := range []string{"home.mock.edit", "home.mock.remove"} {
+			if !strings.Contains(body, "</svg>"+catalog[lang][key]+"</span>") {
+				t.Errorf("%s: the review step should show %s where the app has it, in an opened row", lang, key)
+			}
+		}
 		if got := strings.Count(body, `class="step-shot`); got != 4 {
 			t.Errorf("%s home has %d step pictures, want 4", lang, got)
 		}

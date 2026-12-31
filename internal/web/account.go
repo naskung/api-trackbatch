@@ -17,6 +17,8 @@ import (
 
 type accountView struct {
 	SignedIn        bool
+	Name            string
+	Picture         string
 	Code            string
 	Credits         string
 	NextExpiry      string
@@ -247,6 +249,7 @@ func (s *Site) accountView(lang string, member storage.Member, signedIn bool, o 
 	if view.AutoTopUp {
 		view.ConfirmExpires = FormatDate(lang, now.In(loc).AddDate(0, o.Settings.CreditExpiryMonths, 0))
 	}
+	view.Name, view.Picture = member.Name, pictureURL(member)
 	view.Code = members.FormatCode(member.Code)
 	view.Credits = groupDigits(int64(o.Balance.Credits))
 	view.Checkable = groupDigits(int64(o.Balance.Credits))

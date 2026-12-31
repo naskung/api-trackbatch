@@ -92,6 +92,16 @@ func TestHeaderShowsTheGoogleNameAndPictureOfTheSignedInMember(t *testing.T) {
 		}
 	}
 
+	panel := memberPanel(e.do(http.MethodGet, "/account", "", session).Body.String())
+	for _, want := range []string{`data-panel-name>Shop &lt;b&gt;Owner&lt;/b&gt; Test</p>`, `<img src="/account/picture?v=`, "data-member-code>", `data-copy="`} {
+		if !strings.Contains(panel, want) {
+			t.Errorf("the member card should contain %q:\n%s", want, panel)
+		}
+	}
+	if strings.Index(panel, "data-panel-name") > strings.Index(panel, "data-member-code") {
+		t.Errorf("the name should come before the member code:\n%s", panel)
+	}
+
 	req := httptest.NewRequest(http.MethodGet, "/api/meta", nil)
 	req.AddCookie(session)
 	info := e.site.AppInfo(req)
@@ -122,9 +132,14 @@ func TestHeaderShowsTheGoogleNameAndPictureOfTheSignedInMember(t *testing.T) {
 	}
 
 	e.name, e.picture = "", ""
-	menu = accountMenu(e.do(http.MethodGet, "/", "", e.signIn(t)).Body.String())
+	session = e.signIn(t)
+	menu = accountMenu(e.do(http.MethodGet, "/", "", session).Body.String())
 	if !strings.Contains(menu, `data-member-name>บัญชีของฉัน</span>`) || strings.Contains(menu, "/account/picture") || strings.Contains(menu, "data-menu-name") {
 		t.Errorf("without a name the button keeps its old label and icon:\n%s", menu)
+	}
+	panel = memberPanel(e.do(http.MethodGet, "/account", "", session).Body.String())
+	if !strings.Contains(panel, `data-panel-name>บัญชีของฉัน</p>`) || strings.Contains(panel, "/account/picture") || !strings.Contains(panel, "data-member-code>") {
+		t.Errorf("without a name the member card says \"my account\" with the plain icon:\n%s", panel)
 	}
 }
 

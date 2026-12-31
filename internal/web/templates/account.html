@@ -175,15 +175,18 @@
         </div>
       </div>
       <div class="member-panel">
+        <div class="member-who">
+          <span class="member-avatar" aria-hidden="true">{{if .Picture}}<img src="{{.Picture}}" alt="" width="56" height="56" decoding="async" data-panel-picture>{{else}}{{template "acc-icon" "user"}}{{end}}</span>
+          <p class="member-name" data-panel-name>{{if .Name}}{{.Name}}{{else}}{{$.T "nav.account"}}{{end}}</p>
+        </div>
         <div class="member-id">
-          <span class="member-avatar">{{template "acc-icon" "user"}}</span>
           <div class="member-code">
             <span class="member-label">{{$.T "account.code"}}</span>
             <code data-member-code>{{.Code}}</code>
           </div>
           <button class="copy-button" type="button" data-copy="{{.Code}}" data-copied="{{$.T "account.copied"}}" hidden>{{template "acc-icon" "copy"}}<span data-copy-label>{{$.T "account.copy"}}</span></button>
+          <p class="member-hint">{{$.T "account.code_hint"}}</p>
         </div>
-        <p class="member-hint">{{$.T "account.code_hint"}}</p>
         <dl class="member-stats">
           <div><dt>{{$.T "account.stat_used"}}</dt><dd data-stat="used">{{$.T "account.credits" "n" .Used}}</dd></div>
           <div><dt>{{$.T "account.stat_pending"}}</dt><dd data-stat="pending">{{.Pending}}</dd></div>
