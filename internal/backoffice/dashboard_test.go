@@ -24,7 +24,10 @@ func TestDashboardDrawsChartsForTheChosenPeriod(t *testing.T) {
 	for range 3 {
 		env.store.AddDailyVisitor(ctx, "2026-12-08")
 	}
+	env.store.AddVisitorKind(ctx, "2026-12-08", false)
+	env.store.AddVisitorKind(ctx, "2026-12-08", true)
 	env.store.AddDailyVisitor(ctx, "2026-12-02")
+	env.store.AddVisitorKind(ctx, "2026-12-02", false)
 	env.store.AddDailyVisitor(ctx, "2026-11-20")
 	env.store.ReserveQuota(ctx, "2026-12-08", 8, []storage.QuotaRequest{{Scope: storage.QuotaScopeGlobal, Limit: 100}})
 	env.store.ReserveQuota(ctx, "2026-12-08", 2, []storage.QuotaRequest{{Scope: storage.QuotaScopeMetered, Limit: 100}})
@@ -52,10 +55,16 @@ func TestDashboardDrawsChartsForTheChosenPeriod(t *testing.T) {
 		"8 ธ.ค. 2569: 3 คน", "2 ธ.ค. 2569: 1 คน",
 		"ขนส่งที่เช็กฟรี: 6 เลข (75%)", "ขนส่งเอกชน (ใช้เครดิต): 2 เลข (25%)",
 		"แจ้งโอน: 100 เครดิต (83%)", "ทีมงานเติมให้: 20 เครดิต (17%)",
+		`data-chart="newcomers"`, "คนใหม่และคนเดิมต่อวัน 7 วันล่าสุด รวม 4 คน สูงสุดต่อวัน 3 คน, คนใหม่ 2 คน, คนเดิม 1 คน, ไม่ทราบ 1 คน",
+		"8 ธ.ค. 2569: คนใหม่ 1 คน, คนเดิม 1 คน, ไม่ทราบ 1 คน", "2 ธ.ค. 2569: คนใหม่ 1 คน, คนเดิม 0 คน, ไม่ทราบ 0 คน",
+		`<div data-today="s1"><dt>คนใหม่วันนี้</dt><dd>1 คน</dd></div>`, `<div data-today="s2"><dt>คนเดิมวันนี้</dt><dd>1 คน</dd></div>`, `<li class="legend-label">รวม 7 วัน</li>`,
 		"ยอดเติมเงิน 7 วัน", "ใหม่ 1 คนใน 7 วัน", `data-kpi="visitors"`,
 	)
 	if n := strings.Count(week, `class="bar-day"`); n != 21 {
 		t.Fatalf("three bar charts of 7 days should draw 21 days, got %d", n)
+	}
+	if n := strings.Count(week, `class="bar-day stack-day"`); n != 7 {
+		t.Fatalf("the new and returning chart should draw 7 days, got %d", n)
 	}
 	if strings.Contains(week, "20 พ.ย. 2569: 1 คน") {
 		t.Fatal("a day outside the period must not be drawn")
@@ -72,7 +81,7 @@ func TestDashboardDrawsChartsForTheChosenPeriod(t *testing.T) {
 
 	staffOnly := []string{`data-chart="revenue"`, `data-chart="pool"`, `data-chart="sources"`, `data-kpi="revenue"`, `data-kpi="members"`}
 	limited := env.do(http.MethodGet, base+"/", nil, support).Body.String()
-	expect(limited, `data-chart="visitors"`, `data-chart="checks"`, `data-chart="split"`, "chart-full")
+	expect(limited, `data-chart="visitors"`, `data-chart="newcomers"`, `data-chart="checks"`, `data-chart="split"`, "chart-full")
 	for _, hidden := range staffOnly {
 		if strings.Contains(limited, hidden) {
 			t.Fatalf("support should not see %s", hidden)

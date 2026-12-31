@@ -28,6 +28,9 @@ type memberSite struct {
 	members  *members.Service
 	nonces   sync.Map
 	subject  string
+	google   string
+	name     string
+	picture  string
 }
 
 func newMemberSite(t *testing.T) *memberSite {
@@ -41,6 +44,10 @@ func newMemberSite(t *testing.T) *memberSite {
 	env := &memberSite{store: store, settings: sitesettings.New(store), subject: "42"}
 
 	google := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/picture" {
+			w.Write([]byte("\x89PNG\r\n\x1a\nsynthetic"))
+			return
+		}
 		r.ParseForm()
 		nonce, ok := env.nonces.Load(r.PostForm.Get("code"))
 		if !ok {
@@ -48,10 +55,11 @@ func newMemberSite(t *testing.T) *memberSite {
 			return
 		}
 		claims, _ := json.Marshal(map[string]any{"iss": "accounts.google.com", "aud": "cid", "sub": env.subject,
-			"exp": time.Now().Add(time.Hour).Unix(), "nonce": nonce})
+			"exp": time.Now().Add(time.Hour).Unix(), "nonce": nonce, "name": env.name, "picture": env.picture})
 		json.NewEncoder(w).Encode(map[string]string{"id_token": "e30." + base64.RawURLEncoding.EncodeToString(claims) + ".x"})
 	}))
 	t.Cleanup(google.Close)
+	env.google = google.URL
 	stripe := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		r.ParseForm()
 		ref := r.PostForm.Get("client_reference_id")
@@ -61,7 +69,7 @@ func newMemberSite(t *testing.T) *memberSite {
 
 	env.members = members.New(members.Options{
 		Store: store, Settings: env.settings, BaseURL: "https://example.com",
-		Google:   members.GoogleConfig{ClientID: "cid", ClientSecret: "secret", AuthURL: "https://accounts.test/auth", TokenURL: google.URL},
+		Google:   members.GoogleConfig{ClientID: "cid", ClientSecret: "secret", AuthURL: "https://accounts.test/auth", TokenURL: google.URL, PictureOrigin: google.URL},
 		Stripe:   members.StripeConfig{SecretKey: "sk", WebhookSecret: "whsec", BaseURL: stripe.URL},
 		Location: time.FixedZone("ICT", 7*3600),
 	})

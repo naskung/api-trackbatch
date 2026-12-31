@@ -47,6 +47,7 @@ type MembersConfig struct {
 	GoogleClientSecret   string
 	GoogleAuthURL        string
 	GoogleTokenURL       string
+	GooglePictureOrigin  string
 	StripeSecretKey      string
 	StripeWebhookSecret  string
 	StripeBaseURL        string
@@ -127,6 +128,7 @@ func Load(lookup Lookup) (Config, error) {
 			GoogleClientSecret:   r.str("GOOGLE_CLIENT_SECRET", ""),
 			GoogleAuthURL:        r.str("GOOGLE_AUTH_URL", "https://accounts.google.com/o/oauth2/v2/auth"),
 			GoogleTokenURL:       r.str("GOOGLE_TOKEN_URL", "https://oauth2.googleapis.com/token"),
+			GooglePictureOrigin:  strings.TrimRight(r.str("GOOGLE_PICTURE_ORIGIN", ""), "/"),
 			StripeSecretKey:      r.str("STRIPE_SECRET_KEY", ""),
 			StripeWebhookSecret:  r.str("STRIPE_WEBHOOK_SECRET", ""),
 			StripeBaseURL:        strings.TrimRight(r.str("STRIPE_BASE_URL", "https://api.stripe.com"), "/"),

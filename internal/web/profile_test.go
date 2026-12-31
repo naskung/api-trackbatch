@@ -78,6 +78,66 @@ func TestHeaderMenuShowsBalanceWarningsAndShortcuts(t *testing.T) {
 	}
 }
 
+func TestHeaderShowsTheGoogleNameAndPictureOfTheSignedInMember(t *testing.T) {
+	e := newMemberSite(t)
+	e.name, e.picture = "Shop <b>Owner</b> Test", e.google+"/picture"
+	session := e.signIn(t)
+	menu := accountMenu(e.do(http.MethodGet, "/", "", session).Body.String())
+	for _, want := range []string{
+		`>Shop<span class="header-member-rest"> &lt;b&gt;Owner&lt;/b&gt; Test</span></span>`, `<p class="account-menu-name" data-menu-name>Shop &lt;b&gt;Owner&lt;/b&gt; Test</p>`,
+		`<span class="visually-hidden">บัญชีของฉัน: </span>`, `<img src="/account/picture?v=`, "data-header-credits",
+	} {
+		if !strings.Contains(menu, want) {
+			t.Errorf("the header should contain %q:\n%s", want, menu)
+		}
+	}
+
+	req := httptest.NewRequest(http.MethodGet, "/api/meta", nil)
+	req.AddCookie(session)
+	info := e.site.AppInfo(req)
+	if info.Member == nil || info.Member.Name != e.name || !strings.HasPrefix(info.Member.Picture, "/account/picture?v=") {
+		t.Fatalf("app member = %+v", info.Member)
+	}
+
+	picture := e.do(http.MethodGet, info.Member.Picture, "", session)
+	h := picture.Header()
+	if picture.Code != http.StatusOK || h.Get("Content-Type") != "image/png" || h.Get("Cache-Control") != "private, no-cache" ||
+		h.Get("X-Content-Type-Options") != "nosniff" || h.Get("Content-Security-Policy") != "default-src 'none'" || picture.Body.Len() == 0 {
+		t.Fatalf("picture = %d %v", picture.Code, h)
+	}
+	again := httptest.NewRequest(http.MethodGet, info.Member.Picture, nil)
+	again.AddCookie(session)
+	again.Header.Set("If-None-Match", h.Get("ETag"))
+	rec := httptest.NewRecorder()
+	e.site.ServeHTTP(rec, again)
+	if rec.Code != http.StatusNotModified {
+		t.Errorf("an unchanged picture should answer 304, got %d", rec.Code)
+	}
+	if got := e.do(http.MethodGet, info.Member.Picture, "").Code; got != http.StatusNotFound {
+		t.Errorf("a visitor without the session must not get the picture, got %d", got)
+	}
+	e.do(http.MethodPost, "/account/logout", "", session)
+	if got := e.do(http.MethodGet, info.Member.Picture, "", session).Code; got != http.StatusNotFound {
+		t.Errorf("the picture should be gone after signing out, got %d", got)
+	}
+
+	e.name, e.picture = "", ""
+	menu = accountMenu(e.do(http.MethodGet, "/", "", e.signIn(t)).Body.String())
+	if !strings.Contains(menu, `data-member-name>บัญชีของฉัน</span>`) || strings.Contains(menu, "/account/picture") || strings.Contains(menu, "data-menu-name") {
+		t.Errorf("without a name the button keeps its old label and icon:\n%s", menu)
+	}
+}
+
+func TestSignInPagesSayWhatGoogleShares(t *testing.T) {
+	e := newMemberSite(t)
+	for path, want := range map[string]string{"/account": "ชื่อกับรูปลบเมื่อคุณออกจากระบบ", "/privacy": "เราขอจาก Google แค่รหัสบัญชี ชื่อ และรูปโปรไฟล์"} {
+		body := e.do(http.MethodGet, path, "").Body.String()
+		if !strings.Contains(body, want) || strings.Contains(body, "ไม่ได้รับชื่อ") {
+			t.Errorf("%s should say that the name and picture come from Google", path)
+		}
+	}
+}
+
 func TestMembersReportTransfersAndSeeTheirStatus(t *testing.T) {
 	e := newMemberSite(t)
 	ctx := context.Background()
@@ -231,7 +291,7 @@ func TestAppGetsTheMemberSummaryForItsHeaderMenu(t *testing.T) {
 	if on, _ := m["expiresOn"].(string); len(on) != len("2006-01-02") {
 		t.Fatalf("expiresOn should be a plain date: %v", m["expiresOn"])
 	}
-	for _, key := range []string{"code", "email", "name", "id"} {
+	for _, key := range []string{"code", "email", "name", "picture", "id"} {
 		if _, ok := m[key]; ok {
 			t.Fatalf("the member block must not carry %q: %s", key, raw)
 		}

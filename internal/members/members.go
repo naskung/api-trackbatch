@@ -42,10 +42,11 @@ const (
 var CompensationReasons = []string{"system_error", "double_charge", "goodwill", ReasonOther}
 
 type GoogleConfig struct {
-	ClientID     string
-	ClientSecret string
-	AuthURL      string
-	TokenURL     string
+	ClientID      string
+	ClientSecret  string
+	AuthURL       string
+	TokenURL      string
+	PictureOrigin string
 }
 
 type StripeConfig struct {
@@ -410,8 +411,8 @@ func (s *Service) expiry(now time.Time, settings sitesettings.Values) time.Time 
 	return now.In(s.options.Location).AddDate(0, settings.CreditExpiryMonths, 0).UTC()
 }
 
-func (s *Service) signIn(ctx context.Context, w http.ResponseWriter, subject string) error {
-	sum := sha256.Sum256([]byte("google|" + subject))
+func (s *Service) signIn(ctx context.Context, w http.ResponseWriter, who identity) error {
+	sum := sha256.Sum256([]byte("google|" + who.Subject))
 	key := hex.EncodeToString(sum[:])
 	member, found, err := s.store.MemberByGoogleKey(ctx, key)
 	if err != nil {
@@ -431,7 +432,7 @@ func (s *Service) signIn(ctx context.Context, w http.ResponseWriter, subject str
 		return errors.New("could not allocate a member code")
 	}
 	token := randomToken()
-	if err := s.store.CreateSession(ctx, hashToken(token), member.ID, s.now().Add(sessionTTL)); err != nil {
+	if err := s.store.CreateSession(ctx, hashToken(token), member.ID, s.profileOf(ctx, who), s.now().Add(sessionTTL)); err != nil {
 		return err
 	}
 	http.SetCookie(w, &http.Cookie{

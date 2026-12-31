@@ -27,11 +27,20 @@ func TestMembersAndSessions(t *testing.T) {
 		t.Fatalf("member by code = %+v, %v", found, ok)
 	}
 
-	if err := store.CreateSession(ctx, "hash-1", member.ID, now.Add(time.Hour)); err != nil {
+	if err := store.CreateSession(ctx, "hash-1", member.ID, SessionProfile{Name: "Shop Owner", PictureKey: "k1", PictureType: "image/png", Picture: []byte("png")}, now.Add(time.Hour)); err != nil {
 		t.Fatalf("create session: %v", err)
 	}
-	if found, ok, _ := store.SessionMember(ctx, "hash-1", now); !ok || found.ID != member.ID {
+	if found, ok, _ := store.SessionMember(ctx, "hash-1", now); !ok || found.ID != member.ID || found.Name != "Shop Owner" || found.PictureKey != "k1" {
 		t.Fatalf("session member = %+v, %v", found, ok)
+	}
+	if p, ok, err := store.SessionPicture(ctx, "hash-1", now); err != nil || !ok || p.PictureType != "image/png" || string(p.Picture) != "png" {
+		t.Fatalf("session picture = %+v, %v, %v", p, ok, err)
+	}
+	if _, ok, _ := store.SessionPicture(ctx, "hash-1", now.Add(2*time.Hour)); ok {
+		t.Fatal("an expired session must not hand out a picture")
+	}
+	if found, _, _ := store.MemberByCode(ctx, "AAAA1111"); found.Name != "" || found.PictureKey != "" {
+		t.Fatalf("the name and picture belong to the session only, staff lookups must not carry them: %+v", found)
 	}
 	if _, ok, _ := store.SessionMember(ctx, "hash-1", now.Add(2*time.Hour)); ok {
 		t.Fatal("expired session must not sign in")
@@ -167,7 +176,7 @@ func TestDeletingAMemberKeepsSalesButDropsEverythingPersonal(t *testing.T) {
 	store := openTestStore(t)
 	now := time.Date(2026, 12, 8, 3, 0, 0, 0, time.UTC)
 	member, _ := store.CreateMember(ctx, "key", "CODE0001", now)
-	store.CreateSession(ctx, "hash", member.ID, now.Add(time.Hour))
+	store.CreateSession(ctx, "hash", member.ID, SessionProfile{}, now.Add(time.Hour))
 	store.GrantCredits(ctx, NewLot{MemberID: member.ID, Credits: 5, Source: "manual", AmountSatang: 500, CreatedAt: now, ExpiresAt: now.AddDate(1, 0, 0)})
 	store.ReserveCredits(ctx, member.ID, 2, 1, now, "2026-12-08")
 	store.CreatePayment(ctx, Payment{ID: "pay", MemberID: member.ID, Provider: "stripe", Credits: 10, CreatedAt: now})

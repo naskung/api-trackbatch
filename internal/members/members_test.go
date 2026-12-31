@@ -9,6 +9,7 @@ import (
 	"net/http/httptest"
 	"net/url"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -25,7 +26,11 @@ type fakeGoogle struct {
 	nonces  map[string]string
 	subject string
 	aud     string
+	name    string
+	picture string
 }
+
+var pngPicture = []byte("\x89PNG\r\n\x1a\nsynthetic")
 
 func newFakeGoogle(t *testing.T) *fakeGoogle {
 	g := &fakeGoogle{nonces: map[string]string{}, subject: "1001", aud: "client-id"}
@@ -41,10 +46,21 @@ func newFakeGoogle(t *testing.T) *fakeGoogle {
 		}
 		claims, _ := json.Marshal(map[string]any{
 			"iss": "https://accounts.google.com", "aud": g.aud, "sub": g.subject,
-			"exp": time.Now().Add(time.Hour).Unix(), "nonce": nonce,
+			"exp": time.Now().Add(time.Hour).Unix(), "nonce": nonce, "name": g.name, "picture": g.picture,
 		})
 		token := "e30." + base64.RawURLEncoding.EncodeToString(claims) + ".sig"
 		json.NewEncoder(w).Encode(map[string]string{"id_token": token})
+	})
+	mux.HandleFunc("GET /picture/ok", func(w http.ResponseWriter, _ *http.Request) { w.Write(pngPicture) })
+	mux.HandleFunc("GET /picture/html", func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Type", "image/png")
+		w.Write([]byte("<html><script>alert(1)</script></html>"))
+	})
+	mux.HandleFunc("GET /picture/huge", func(w http.ResponseWriter, _ *http.Request) {
+		w.Write(append(slices.Clone(pngPicture), make([]byte, maxPictureSize)...))
+	})
+	mux.HandleFunc("GET /picture/moved", func(w http.ResponseWriter, r *http.Request) {
+		http.Redirect(w, r, "/picture/ok", http.StatusFound)
 	})
 	g.server = httptest.NewServer(mux)
 	t.Cleanup(g.server.Close)
@@ -112,7 +128,7 @@ func newEnv(t *testing.T) *env {
 		now: time.Date(2026, 12, 8, 3, 0, 0, 0, time.UTC)}
 	e.svc = New(Options{
 		Store: store, Settings: e.settings, BaseURL: "https://example.com/",
-		Google:        GoogleConfig{ClientID: "client-id", ClientSecret: "client-secret", AuthURL: "https://accounts.example/auth", TokenURL: e.google.server.URL + "/token"},
+		Google:        GoogleConfig{ClientID: "client-id", ClientSecret: "client-secret", AuthURL: "https://accounts.example/auth", TokenURL: e.google.server.URL + "/token", PictureOrigin: e.google.server.URL},
 		Stripe:        StripeConfig{SecretKey: "sk_test", WebhookSecret: "whsec_test", BaseURL: e.stripe.server.URL},
 		SecureCookies: true, Location: time.FixedZone("ICT", 7*3600),
 	})
@@ -163,11 +179,11 @@ func (e *env) signIn(t *testing.T) (storage.Member, *http.Cookie) {
 	return member, session
 }
 
-func TestGoogleSignInAsksOnlyForTheAccountID(t *testing.T) {
+func TestGoogleSignInAsksForTheAccountIDNameAndPictureOnly(t *testing.T) {
 	e := newEnv(t)
 	authURL, _ := url.Parse(e.svc.SignInURL(httptest.NewRecorder()))
 	q := authURL.Query()
-	if q.Get("scope") != "openid" || q.Get("redirect_uri") != "https://example.com/account/callback" ||
+	if q.Get("scope") != "openid profile" || q.Get("redirect_uri") != "https://example.com/account/callback" ||
 		q.Get("code_challenge_method") != "S256" || q.Get("state") == "" || q.Get("nonce") == "" {
 		t.Fatalf("auth url = %s", authURL)
 	}

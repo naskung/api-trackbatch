@@ -66,6 +66,7 @@ type barChart struct {
 	ZeroY      int
 	AxisWidth  int
 	AxisLabelX int
+	top        int64
 }
 
 type barTick struct {
@@ -150,17 +151,12 @@ func (v view) barChart(key, title, note string, days []time.Time, values map[str
 		return c
 	}
 	top := niceCeil(ceilDiv(peak, unit)) * unit
+	c.top = top
 	for _, part := range []int64{top / 2, top} {
 		y := barBaseline - int(part*barTallest/top)
 		c.Ticks = append(c.Ticks, barTick{Y: y, LabelY: y + 4, Label: web.GroupDigits(part / unit)})
 	}
-	share := 0.62
-	switch {
-	case len(days) <= 7:
-		share = 0.36
-	case len(days) <= 14:
-		share = 0.5
-	}
+	share := barShare(len(days))
 	slot := 100.0 / float64(len(days))
 	for i, d := range days {
 		n := values[d.Format(time.DateOnly)]
@@ -231,6 +227,16 @@ func (v view) donutChart(key, title, note, centerLabel string, parts []donutInpu
 	}
 	c.Summary = title + ": " + summary
 	return c
+}
+
+func barShare(days int) float64 {
+	switch {
+	case days <= 7:
+		return 0.36
+	case days <= 14:
+		return 0.5
+	}
+	return 0.62
 }
 
 func niceCeil(n int64) int64 {

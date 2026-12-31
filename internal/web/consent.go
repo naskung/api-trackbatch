@@ -57,6 +57,9 @@ func (s *Site) saveConsent(w http.ResponseWriter, r *http.Request) {
 		MaxAge:   consentMaxAge,
 		SameSite: http.SameSiteLaxMode,
 	})
+	if choice == ConsentDeclined {
+		s.forgetSeen(w, r)
+	}
 	if cookie, err := r.Cookie(LanguageCookie); err == nil {
 		if lang, ok := NormalizeLanguage(cookie.Value); ok {
 			setLanguageCookie(w, lang, choice == ConsentAccepted)

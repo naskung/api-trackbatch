@@ -22,6 +22,7 @@ type Options struct {
 	TrustProxyHeaders  bool
 	ClientHashSalt     string
 	Presence           Presence
+	VisitorKind        func(http.ResponseWriter, *http.Request) visitors.Kind
 	Accounts           Accounts
 	Site               func(*http.Request) any
 }
@@ -31,7 +32,7 @@ type Accounts interface {
 }
 
 type Presence interface {
-	Seen(ctx context.Context, client string) visitors.Stats
+	Seen(ctx context.Context, client string, kind visitors.Kind) visitors.Stats
 }
 
 type Server struct {
@@ -71,7 +72,11 @@ func (s *Server) Routes(site http.Handler) http.Handler {
 }
 
 func (s *Server) handlePresence(w http.ResponseWriter, r *http.Request) {
-	writeJSON(w, http.StatusOK, s.options.Presence.Seen(r.Context(), s.clientIP(r)))
+	kind := visitors.KindUnknown
+	if s.options.VisitorKind != nil {
+		kind = s.options.VisitorKind(w, r)
+	}
+	writeJSON(w, http.StatusOK, s.options.Presence.Seen(r.Context(), s.clientIP(r), kind))
 }
 
 func (s *Server) ClientID(r *http.Request) string {

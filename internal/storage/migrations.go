@@ -276,6 +276,24 @@ var migrations = []migration{
 			)`,
 		},
 	},
+	{
+		version: 11,
+		name:    "new and returning visitors per day",
+		statements: []string{
+			`ALTER TABLE daily_visitors ADD COLUMN new_visitors INTEGER NOT NULL DEFAULT 0`,
+			`ALTER TABLE daily_visitors ADD COLUMN returning_visitors INTEGER NOT NULL DEFAULT 0`,
+		},
+	},
+	{
+		version: 12,
+		name:    "name and picture on member sessions",
+		statements: []string{
+			`ALTER TABLE member_sessions ADD COLUMN name TEXT NOT NULL DEFAULT ''`,
+			`ALTER TABLE member_sessions ADD COLUMN picture_key TEXT NOT NULL DEFAULT ''`,
+			`ALTER TABLE member_sessions ADD COLUMN picture_type TEXT NOT NULL DEFAULT ''`,
+			`ALTER TABLE member_sessions ADD COLUMN picture BLOB`,
+		},
+	},
 }
 
 func (s *Store) Migrate(ctx context.Context) error {

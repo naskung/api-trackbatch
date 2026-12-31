@@ -296,6 +296,34 @@ func TestHomeListsEveryCarrier(t *testing.T) {
 	}
 }
 
+func TestHomeShowsTheBillStoryAndStepPictures(t *testing.T) {
+	site := newTestSite(t, config.AdsConfig{}, t.TempDir())
+	catalog, err := LoadCatalog()
+	if err != nil {
+		t.Fatalf("load catalog: %v", err)
+	}
+	for _, lang := range SupportedLanguages {
+		body := get(site, "/", &http.Cookie{Name: LanguageCookie, Value: lang}).Body.String()
+		if strings.Count(body, `aria-hidden="true" data-story>`) != 1 || strings.Count(body, `class="mock-wait"`) != 5 || strings.Count(body, `class="sheet-row"`) != 5 || strings.Count(body, `class="mock-press"`) != 1 {
+			t.Errorf("%s home should tell the bill story once, hidden from screen readers, with five numbers", lang)
+		}
+		if got := strings.Count(body, `class="step-shot`); got != 4 {
+			t.Errorf("%s home has %d step pictures, want 4", lang, got)
+		}
+		for _, key := range []string{
+			"home.mock.drop", "home.mock.pick", "home.mock.photo", "home.mock.check", "home.mock.progress", "home.mock.excel", "home.mock.number", "home.mock.status",
+			"home.privacy.item_name", "home.privacy.item_cod", "home.privacy.item_file", "home.privacy.item_number", "home.privacy.stays", "home.privacy.sent", "guide.carriers.logo_note",
+		} {
+			if !strings.Contains(body, template.HTMLEscapeString(catalog[lang][key])) {
+				t.Errorf("%s home should show %s", lang, key)
+			}
+		}
+		if strings.Contains(body, "style=") {
+			t.Errorf("%s home must not use inline styles", lang)
+		}
+	}
+}
+
 func TestGuideShowsPhotoTipsWithExampleImages(t *testing.T) {
 	site := newTestSite(t, config.AdsConfig{}, t.TempDir())
 	catalog, err := LoadCatalog()

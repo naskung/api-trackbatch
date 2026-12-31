@@ -28,7 +28,7 @@
       </p>
       {{- end}}
     </div>
-    <div class="hero-visual" aria-hidden="true">
+    <div class="hero-visual" aria-hidden="true" data-story>
       <div class="mock-paper"><span></span><span></span><span></span><span></span><span></span><span></span><span></span></div>
       <div class="mock-card">
         <div class="mock-head">
@@ -42,12 +42,24 @@
         </div>
         <div class="mock-bar"><span class="bar-delivered"></span><span class="bar-transit"></span><span class="bar-attention"></span></div>
         <ul class="mock-rows">
-          <li><span class="mock-carrier">Flash</span><code>TH01234ABCDE5F</code><span class="mock-status status-delivered">{{template "status-icon" "delivered"}}{{.T "home.mock.delivered"}}</span></li>
-          <li><span class="mock-carrier">EMS</span><code>EF123456785TH</code><span class="mock-status status-delivered">{{template "status-icon" "delivered"}}{{.T "home.mock.delivered"}}</span></li>
-          <li><span class="mock-carrier">KEX</span><code>5000000000123</code><span class="mock-status status-transit">{{template "status-icon" "transit"}}{{.T "home.mock.transit"}}</span></li>
-          <li><span class="mock-carrier">J&amp;T</span><code>800000000456</code><span class="mock-status status-transit">{{template "status-icon" "transit"}}{{.T "home.mock.transit"}}</span></li>
-          <li><span class="mock-carrier">SPX</span><code>TH0000000789A</code><span class="mock-status status-attention">{{template "status-icon" "attention"}}{{.T "home.mock.attention"}}</span></li>
+          <li><span class="mock-carrier">Flash</span><code>TH01234ABCDE5F</code><span class="mock-wait"></span><span class="mock-status status-delivered">{{template "status-icon" "delivered"}}{{.T "home.mock.delivered"}}</span></li>
+          <li><span class="mock-carrier">EMS</span><code>EF123456785TH</code><span class="mock-wait"></span><span class="mock-status status-delivered">{{template "status-icon" "delivered"}}{{.T "home.mock.delivered"}}</span></li>
+          <li><span class="mock-carrier">KEX</span><code>5000000000123</code><span class="mock-wait"></span><span class="mock-status status-transit">{{template "status-icon" "transit"}}{{.T "home.mock.transit"}}</span></li>
+          <li><span class="mock-carrier">J&amp;T</span><code>800000000456</code><span class="mock-wait"></span><span class="mock-status status-transit">{{template "status-icon" "transit"}}{{.T "home.mock.transit"}}</span></li>
+          <li><span class="mock-carrier">SPX</span><code>TH0000000789A</code><span class="mock-wait"></span><span class="mock-status status-attention">{{template "status-icon" "attention"}}{{.T "home.mock.attention"}}</span></li>
         </ul>
+        <span class="mock-press">{{.Priced "home.mock.check"}}<svg viewBox="0 0 24 24" width="30" height="30"><path d="M9 11.5V5a1.75 1.75 0 0 1 3.5 0v5l5.2 1.1a2.4 2.4 0 0 1 1.9 2.7l-.7 4.2a3.6 3.6 0 0 1-3.5 3H12a4 4 0 0 1-3.1-1.5L5 14.7a1.6 1.6 0 0 1 2.3-2.2z" fill="#ffffff" stroke="#0f172a" stroke-width="1.6" stroke-linejoin="round"/></svg></span>
+      </div>
+      <div class="mock-sheet">
+        <span class="sheet-title"></span>
+        <span class="sheet-line"></span>
+        <span class="sheet-row"><i></i><code>TH01234ABCDE5F</code><i></i></span>
+        <span class="sheet-row"><i></i><code>EF123456785TH</code><i></i></span>
+        <span class="sheet-row"><i></i><code>5000000000123</code><i></i></span>
+        <span class="sheet-row"><i></i><code>800000000456</code><i></i></span>
+        <span class="sheet-row"><i></i><code>TH0000000789A</code><i></i></span>
+        <span class="sheet-line sheet-total"></span>
+        <span class="sheet-scan"></span>
       </div>
       <span class="mock-toast"><svg viewBox="0 0 24 24" width="16" height="16"><path d="M12 3 5 6v5c0 4.4 3 8.4 7 10 4-1.6 7-5.6 7-10V6z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/><path d="m9 12 2 2 4-4" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>{{.T "home.mock.local"}}</span>
     </div>
@@ -58,10 +70,45 @@
   <div class="container">
     <h2>{{.T "home.steps.title"}}</h2>
     <ol class="steps">
-      <li><span class="step-number">1</span><h3>{{.T "home.step1.title"}}</h3><p>{{.T "home.step1.body"}}</p></li>
-      <li><span class="step-number">2</span><h3>{{.T "home.step2.title"}}</h3><p>{{.T "home.step2.body"}}</p></li>
-      <li><span class="step-number">3</span><h3>{{.T "home.step3.title"}}</h3><p>{{.Priced "home.step3.body"}}</p></li>
-      <li><span class="step-number">4</span><h3>{{.T "home.step4.title"}}</h3><p>{{.T "home.step4.body"}}</p></li>
+      <li>
+        <div class="step-shot shot-drop" aria-hidden="true">
+          <span class="shot-files"><span class="shot-file file-pdf">PDF</span><span class="shot-file file-xlsx">XLSX</span><span class="shot-file file-jpg">JPG</span></span>
+          <b>{{.T "home.mock.drop"}}</b>
+          <span class="shot-buttons"><span class="shot-button shot-button-main">{{.T "home.mock.pick"}}</span><span class="shot-button">{{.T "home.mock.photo"}}</span></span>
+        </div>
+        <span class="step-number">1</span><h3>{{.T "home.step1.title"}}</h3><p>{{.T "home.step1.body"}}</p>
+      </li>
+      <li>
+        <div class="step-shot" aria-hidden="true">
+          <span class="shot-meta">{{.T "home.mock.meta"}}</span>
+          <span class="shot-row"><img src="/static/carriers/flash.png?v={{.Assets}}" alt="" width="24" height="24" loading="lazy" decoding="async"><code>TH01234ABCDE5F</code><span class="shot-tools"><svg viewBox="0 0 24 24" width="15" height="15"><path d="M4 20h4L19 9l-4-4L4 16zM13.5 6.5l4 4" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg><svg viewBox="0 0 24 24" width="15" height="15"><path d="M6 6l12 12M18 6 6 18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg></span></span>
+          <span class="shot-row"><img src="/static/carriers/thailandpost.png?v={{.Assets}}" alt="" width="24" height="24" loading="lazy" decoding="async"><code>EF123456785TH</code><span class="shot-tools"><svg viewBox="0 0 24 24" width="15" height="15"><path d="M4 20h4L19 9l-4-4L4 16zM13.5 6.5l4 4" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg><svg viewBox="0 0 24 24" width="15" height="15"><path d="M6 6l12 12M18 6 6 18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg></span></span>
+          <span class="shot-row"><img src="/static/carriers/kex.png?v={{.Assets}}" alt="" width="24" height="24" loading="lazy" decoding="async"><code>5000000000123</code><span class="shot-tools"><svg viewBox="0 0 24 24" width="15" height="15"><path d="M4 20h4L19 9l-4-4L4 16zM13.5 6.5l4 4" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg><svg viewBox="0 0 24 24" width="15" height="15"><path d="M6 6l12 12M18 6 6 18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg></span></span>
+        </div>
+        <span class="step-number">2</span><h3>{{.T "home.step2.title"}}</h3><p>{{.T "home.step2.body"}}</p>
+      </li>
+      <li>
+        <div class="step-shot" aria-hidden="true">
+          <span class="shot-button shot-button-main shot-button-wide">{{.Priced "home.mock.check"}}</span>
+          <span class="shot-meta">{{.T "home.mock.progress"}}</span>
+          <span class="shot-progress"><span></span></span>
+          <span class="shot-row"><img src="/static/carriers/flash.png?v={{.Assets}}" alt="" width="24" height="24" loading="lazy" decoding="async"><code>TH01234ABCDE5F</code>{{template "status-icon" "delivered"}}</span>
+          <span class="shot-row"><img src="/static/carriers/jt.png?v={{.Assets}}" alt="" width="24" height="24" loading="lazy" decoding="async"><code>800000000456</code><span class="shot-ring"></span></span>
+        </div>
+        <span class="step-number">3</span><h3>{{.T "home.step3.title"}}</h3><p>{{.Priced "home.step3.body"}}</p>
+      </li>
+      <li>
+        <div class="step-shot" aria-hidden="true">
+          <span class="shot-button shot-button-excel"><svg viewBox="0 0 24 24" width="15" height="15"><path d="M12 4v11M7.5 11 12 15.5 16.5 11M5 20h14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>{{.T "home.mock.excel"}}</span>
+          <span class="shot-sheet">
+            <span class="shot-cells shot-cells-head"><b>{{.T "home.mock.number"}}</b><b>{{.T "home.mock.status"}}</b></span>
+            <span class="shot-cells"><code>TH01234ABCDE5F</code><span class="mock-status status-delivered">{{template "status-icon" "delivered"}}{{.T "home.mock.delivered"}}</span></span>
+            <span class="shot-cells"><code>EF123456785TH</code><span class="mock-status status-delivered">{{template "status-icon" "delivered"}}{{.T "home.mock.delivered"}}</span></span>
+            <span class="shot-cells"><code>5000000000123</code><span class="mock-status status-transit">{{template "status-icon" "transit"}}{{.T "home.mock.transit"}}</span></span>
+          </span>
+        </div>
+        <span class="step-number">4</span><h3>{{.T "home.step4.title"}}</h3><p>{{.T "home.step4.body"}}</p>
+      </li>
     </ol>
   </div>
 </section>
@@ -72,10 +119,22 @@
   <div class="container">
     <h2>{{.T "home.features.title"}}</h2>
     <div class="feature-grid">
-      <article class="feature"><h3>{{.T "home.feature1.title"}}</h3><p>{{.T "home.feature1.body"}}</p></article>
-      <article class="feature"><h3>{{.T "home.feature2.title"}}</h3><p>{{.T "home.feature2.body"}}</p></article>
-      <article class="feature"><h3>{{.T "home.feature3.title"}}</h3><p>{{.T "home.feature3.body"}}</p></article>
-      <article class="feature"><h3>{{.T "home.feature4.title"}}</h3><p>{{.T "home.feature4.body"}}</p></article>
+      <article class="feature">
+        <span class="feature-icon" aria-hidden="true"><svg viewBox="0 0 24 24" width="26" height="26" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M8 3.5h7l4 4V17a1 1 0 0 1-1 1H8a1 1 0 0 1-1-1V4.5a1 1 0 0 1 1-1zM15 3.5V8h4M4 7.5V20a1 1 0 0 0 1 1h10"/></svg></span>
+        <div><h3>{{.T "home.feature1.title"}}</h3><p>{{.T "home.feature1.body"}}</p></div>
+      </article>
+      <article class="feature">
+        <span class="feature-icon" aria-hidden="true"><svg viewBox="0 0 24 24" width="26" height="26" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 6h7M4 12h4M4 18h7M11 6c4 0 3 6 6 6M11 18c4 0 3-6 6-6M17 12h3.5M18 9.5l2.5 2.5-2.5 2.5"/></svg></span>
+        <div><h3>{{.T "home.feature2.title"}}</h3><p>{{.T "home.feature2.body"}}</p></div>
+      </article>
+      <article class="feature">
+        <span class="feature-icon" aria-hidden="true"><svg viewBox="0 0 24 24" width="26" height="26" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M18 13.5V19a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h5.5M14 4h6v6M20 4l-9 9"/></svg></span>
+        <div><h3>{{.T "home.feature3.title"}}</h3><p>{{.T "home.feature3.body"}}</p></div>
+      </article>
+      <article class="feature">
+        <span class="feature-icon" aria-hidden="true"><svg viewBox="0 0 24 24" width="26" height="26" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M5 4h14a1 1 0 0 1 1 1v14a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V5a1 1 0 0 1 1-1zM4 9.5h16M4 15h16M14 4v16"/></svg></span>
+        <div><h3>{{.T "home.feature4.title"}}</h3><p>{{.T "home.feature4.body"}}</p></div>
+      </article>
     </div>
   </div>
 </section>
@@ -85,15 +144,22 @@
     <div class="panel">
       <h2>{{.T "home.carriers.title"}}</h2>
       <p>{{.T "home.carriers.body"}}</p>
-      <div class="carrier-chips">
+      <div class="carrier-tiles">
         {{- range .Carriers}}{{if ne .Code "other"}}
-        <span class="chip chip-carrier" data-carrier="{{.Code}}"><img src="/static/carriers/{{.Code}}.png?v={{$.Assets}}" alt="" width="22" height="22" loading="lazy" decoding="async">{{$.T (printf "carrier.%s" .Code)}}</span>
+        <span class="carrier-tile" data-carrier="{{.Code}}"><img src="/static/carriers/{{.Code}}.png?v={{$.Assets}}" alt="" width="52" height="52" loading="lazy" decoding="async">{{$.T (printf "carrier.%s" .Code)}}</span>
         {{- end}}{{end}}
-        <a class="chip chip-link" href="/guide#carriers">{{.T "home.carriers.more"}}</a>
       </div>
+      <p class="carrier-legal">{{.T "guide.carriers.logo_note"}}</p>
+      <a href="/guide#carriers">{{.T "home.carriers.more"}} →</a>
     </div>
     <div class="panel panel-accent">
       <h2>{{.T "home.privacy.title"}}</h2>
+      <ul class="privacy-list">
+        <li><span>{{.T "home.privacy.item_name"}}</span><b><svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><path d="M7 10.5V8a5 5 0 0 1 10 0v2.5M6 10.5h12a1 1 0 0 1 1 1V19a1 1 0 0 1-1 1H6a1 1 0 0 1-1-1v-7.5a1 1 0 0 1 1-1z" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"/></svg>{{.T "home.privacy.stays"}}</b></li>
+        <li><span>{{.T "home.privacy.item_cod"}}</span><b><svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><path d="M7 10.5V8a5 5 0 0 1 10 0v2.5M6 10.5h12a1 1 0 0 1 1 1V19a1 1 0 0 1-1 1H6a1 1 0 0 1-1-1v-7.5a1 1 0 0 1 1-1z" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"/></svg>{{.T "home.privacy.stays"}}</b></li>
+        <li><span>{{.T "home.privacy.item_file"}}</span><b><svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><path d="M7 10.5V8a5 5 0 0 1 10 0v2.5M6 10.5h12a1 1 0 0 1 1 1V19a1 1 0 0 1-1 1H6a1 1 0 0 1-1-1v-7.5a1 1 0 0 1 1-1z" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"/></svg>{{.T "home.privacy.stays"}}</b></li>
+        <li class="privacy-sent"><span>{{.T "home.privacy.item_number"}}</span><b><svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><path d="M4 12h15M13 6l6 6-6 6" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>{{.T "home.privacy.sent"}}</b></li>
+      </ul>
       <p>{{.T "home.privacy.body"}}</p>
       <a href="/privacy">{{.T "home.privacy.link"}} →</a>
     </div>

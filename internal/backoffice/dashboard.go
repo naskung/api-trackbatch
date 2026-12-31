@@ -38,6 +38,7 @@ type dashboardData struct {
 	ShowTransfers    bool
 	Server           *serverData
 	VisitorChart     barChart
+	NewcomerChart    stackChart
 	CheckChart       barChart
 	RevenueChart     barChart
 	SplitChart       donutChart
@@ -76,6 +77,8 @@ func (o *Office) dashboard(w http.ResponseWriter, r *http.Request) {
 	credits := func(n int64) string { return v.T("admin.dash.n_credits", "n", web.GroupDigits(n)) }
 
 	visitors := o.dayCounts(o.store.VisitorsByDay(ctx, fromDay, toDay))
+	fresh := o.dayCounts(o.store.NewVisitorsByDay(ctx, fromDay, toDay))
+	returning := o.dayCounts(o.store.ReturningVisitorsByDay(ctx, fromDay, toDay))
 	global := o.dayCounts(o.store.QuotaByDay(ctx, storage.QuotaScopeGlobal, fromDay, toDay))
 	metered := o.dayCounts(o.store.QuotaByDay(ctx, storage.QuotaScopeMetered, fromDay, toDay))
 	visitorTotal, checkTotal, meteredTotal := sum(visitors), sum(global), sum(metered)
@@ -84,6 +87,7 @@ func (o *Office) dashboard(w http.ResponseWriter, r *http.Request) {
 	data.Checks = web.GroupDigits(checkTotal)
 	data.Metered = web.GroupDigits(meteredTotal)
 	data.VisitorChart = v.barChart("visitors", v.T("admin.dash.chart_visitors"), v.T("admin.dash.chart_visitors_note"), span, visitors, 1, people)
+	data.NewcomerChart = o.visitorKindChart(v, span, visitors, fresh, returning)
 	data.CheckChart = v.barChart("checks", v.T("admin.dash.chart_checks"), v.T("admin.dash.chart_checks_note"), span, global, 1, numbers)
 	data.SplitChart = v.donutChart("split", v.T("admin.dash.chart_split"), v.T("admin.dash.range_days", "n", strconv.Itoa(days)), v.T("admin.dash.unit_numbers"), []donutInput{
 		{name: v.T("admin.dash.split_free"), value: max(checkTotal-meteredTotal, 0), label: numbers(max(checkTotal-meteredTotal, 0))},

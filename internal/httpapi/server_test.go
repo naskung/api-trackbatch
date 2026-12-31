@@ -289,10 +289,12 @@ func TestWrongMethodAndUnknownAPI(t *testing.T) {
 
 type recordingPresence struct {
 	clients []string
+	kinds   []visitors.Kind
 }
 
-func (p *recordingPresence) Seen(ctx context.Context, client string) visitors.Stats {
+func (p *recordingPresence) Seen(ctx context.Context, client string, kind visitors.Kind) visitors.Stats {
 	p.clients = append(p.clients, client)
+	p.kinds = append(p.kinds, kind)
 	return visitors.Stats{Online: len(p.clients), Visitors: 99}
 }
 
@@ -320,8 +322,25 @@ func TestPresenceCountsTheClientAndReturnsStats(t *testing.T) {
 	if err := json.Unmarshal(rec.Body.Bytes(), &stats); err != nil || stats != (visitors.Stats{Online: 1, Visitors: 99}) {
 		t.Fatalf("body = %s (%v)", rec.Body, err)
 	}
-	if len(presence.clients) != 1 || presence.clients[0] != "203.0.113.7" {
-		t.Fatalf("clients = %v", presence.clients)
+	if len(presence.clients) != 1 || presence.clients[0] != "203.0.113.7" || presence.kinds[0] != visitors.KindUnknown {
+		t.Fatalf("clients = %v, kinds = %v", presence.clients, presence.kinds)
+	}
+}
+
+func TestPresencePassesTheVisitorKindOn(t *testing.T) {
+	presence := &recordingPresence{}
+	options := Options{MaxRequestBytes: 4096, MaxItemsPerRequest: 5, Presence: presence, VisitorKind: func(w http.ResponseWriter, r *http.Request) visitors.Kind {
+		http.SetCookie(w, &http.Cookie{Name: "seen", Value: "1"})
+		return visitors.KindReturning
+	}}
+	handler := NewServer(nil, ratelimit.NewPerMinute(600, 100), options, slog.New(slog.NewTextHandler(io.Discard, nil))).Routes(nil)
+	rec := httptest.NewRecorder()
+	handler.ServeHTTP(rec, httptest.NewRequest(http.MethodPost, "/api/presence", nil))
+	if rec.Code != http.StatusOK || rec.Header().Get("Set-Cookie") != "seen=1" {
+		t.Fatalf("status %d, cookie %q", rec.Code, rec.Header().Get("Set-Cookie"))
+	}
+	if len(presence.kinds) != 1 || presence.kinds[0] != visitors.KindReturning {
+		t.Fatalf("kinds = %v", presence.kinds)
 	}
 }
 

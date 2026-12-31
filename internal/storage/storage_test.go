@@ -204,3 +204,34 @@ func TestDailyVisitorsAddUpAndSurvivePurge(t *testing.T) {
 		t.Fatalf("total = %d, %v; want 3", total, err)
 	}
 }
+
+func TestVisitorKindsAreCountedPerDay(t *testing.T) {
+	ctx := context.Background()
+	store := openTestStore(t)
+	for _, day := range []string{"2026-12-06", "2026-12-07", "2026-12-07", "2026-12-07"} {
+		if err := store.AddDailyVisitor(ctx, day); err != nil {
+			t.Fatalf("add visitor: %v", err)
+		}
+	}
+	for _, returning := range []bool{false, true} {
+		if err := store.AddVisitorKind(ctx, "2026-12-07", returning); err != nil {
+			t.Fatalf("add kind: %v", err)
+		}
+	}
+	if err := store.AddVisitorKind(ctx, "2026-12-08", false); err != nil {
+		t.Fatalf("a kind may arrive before its visitor: %v", err)
+	}
+
+	total, err := store.VisitorsByDay(ctx, "2026-12-06", "2026-12-08")
+	if err != nil || total["2026-12-06"] != 1 || total["2026-12-07"] != 3 || total["2026-12-08"] != 0 {
+		t.Fatalf("visitors = %v, %v", total, err)
+	}
+	fresh, err := store.NewVisitorsByDay(ctx, "2026-12-06", "2026-12-08")
+	if err != nil || fresh["2026-12-06"] != 0 || fresh["2026-12-07"] != 1 || fresh["2026-12-08"] != 1 {
+		t.Fatalf("new = %v, %v", fresh, err)
+	}
+	returning, err := store.ReturningVisitorsByDay(ctx, "2026-12-07", "2026-12-07")
+	if err != nil || len(returning) != 1 || returning["2026-12-07"] != 1 {
+		t.Fatalf("returning = %v, %v", returning, err)
+	}
+}

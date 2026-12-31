@@ -83,6 +83,72 @@
 </section>
 {{end}}{{end}}
 
+{{define "stack-chart"}}{{$v := .V}}{{with .C}}
+<section class="card chart-card" data-chart="{{.Key}}">
+  <header class="chart-head">
+    <div class="chart-titles">
+      <h2>{{.Title}}</h2>
+      <p>{{.Note}}</p>
+    </div>
+    {{- if not .Empty}}
+    <dl class="chart-figures">
+      {{- range .TodayFigures}}
+      <div data-today="{{.Slot}}"><dt>{{.Name}}</dt><dd>{{.Value}}</dd></div>
+      {{- end}}
+    </dl>
+    {{- end}}
+  </header>
+  {{- if .Empty}}
+  <p class="chart-empty">{{$v.T "admin.dash.no_data"}}</p>
+  {{- else}}
+  <ul class="legend legend-row">
+    <li class="legend-label">{{.LegendLabel}}</li>
+    {{- range .Legend}}
+    <li><span class="swatch {{.Slot}}" aria-hidden="true"></span><span class="legend-name">{{.Name}}</span><span class="legend-value">{{.Value}}</span></li>
+    {{- end}}
+  </ul>
+  <p class="chart-readout" data-chart-readout aria-live="polite" data-hint="{{$v.T "admin.dash.hover_hint"}}">{{$v.T "admin.dash.hover_hint"}}</p>
+  <div class="bar-plot">
+    <svg class="bar-axis" width="{{.AxisWidth}}" height="{{.Height}}" aria-hidden="true">
+      {{- range .Ticks}}
+      <text x="{{$.C.AxisLabelX}}" y="{{.LabelY}}">{{.Label}}</text>
+      {{- end}}
+      <text x="{{.AxisLabelX}}" y="{{.ZeroY}}">0</text>
+    </svg>
+    <svg class="bar-svg" width="100%" height="{{.Height}}" role="img" aria-label="{{.Summary}}">
+      {{- range .Ticks}}
+      <line class="bar-grid" x1="0" x2="100%" y1="{{.Y}}" y2="{{.Y}}"/>
+      {{- end}}
+      {{- range $day := .Stacks}}
+      <g class="bar-day stack-day" data-point>
+        <title>{{.Title}}</title>
+        <rect class="bar-hit" x="{{.SlotX}}" y="0" width="{{.SlotW}}" height="{{$.C.Baseline}}"/>
+        {{- range .Marks}}
+        <rect class="stack-mark {{.Slot}}" x="{{$day.BarX}}" y="{{.Y}}" width="{{$day.BarW}}" height="{{.H}}"{{if .Radius}} rx="{{.Radius}}"{{end}}/>
+        {{- end}}
+      </g>
+      {{- end}}
+      <line class="bar-base" x1="0" x2="100%" y1="{{.Baseline}}" y2="{{.Baseline}}"/>
+    </svg>
+  </div>
+  <div class="bar-dates"><span>{{.First}}</span><span>{{.Middle}}</span><span>{{.Last}}</span></div>
+  <details class="chart-table">
+    <summary>{{$v.T "admin.dash.table"}}</summary>
+    <div class="table-wrap">
+      <table>
+        <thead><tr><th>{{$v.T "admin.dash.col_day"}}</th>{{range .Legend}}<th class="num">{{.Name}}</th>{{end}}</tr></thead>
+        <tbody>
+          {{- range .StackRows}}
+          <tr><td>{{.Date}}</td>{{range .Parts}}<td class="num">{{.Value}}</td>{{end}}</tr>
+          {{- end}}
+        </tbody>
+      </table>
+    </div>
+  </details>
+  {{- end}}
+</section>
+{{end}}{{end}}
+
 {{define "provider-quota"}}{{$v := .V}}{{with .C}}
   <div class="stat tone-blue{{if .Short}} needs-action{{end}}" data-provider-quota="{{if .Known}}{{.Remaining}}{{end}}">
     <span class="stat-icon">{{template "icon" "checks"}}</span>

@@ -46,6 +46,7 @@
   --series-2: #f47230;
   --series-3: #00b894;
   --series-4: #8e6be8;
+  --series-rest: #b3bdcc;
   --radius: 16px;
   --radius-small: 10px;
   --shadow-sm: 0 1px 2px rgba(15, 23, 42, 0.05);
@@ -915,6 +916,18 @@ summary:focus-visible {
   fill: var(--series-1-dark);
 }
 
+.stack-mark.s1 {
+  fill: var(--series-1);
+}
+
+.stack-mark.s2 {
+  fill: var(--series-2);
+}
+
+.stack-mark.rest {
+  fill: var(--series-rest);
+}
+
 .bar-cover {
   fill: var(--surface);
 }
@@ -1072,6 +1085,26 @@ summary:focus-visible {
 
 .swatch.s4 {
   background: var(--series-4);
+}
+
+.swatch.rest {
+  background: var(--series-rest);
+}
+
+.legend-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 22px;
+  margin-top: 14px;
+}
+
+.legend-row li {
+  grid-template-columns: 12px auto auto;
+}
+
+.legend-row .legend-label {
+  display: block;
+  color: var(--muted);
 }
 
 .legend-name {

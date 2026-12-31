@@ -1,6 +1,7 @@
 package web
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"io"
@@ -146,6 +147,7 @@ func (s *Site) accountRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("GET /account", s.serveAccount)
 	mux.HandleFunc("GET /account/login", s.startSignIn)
 	mux.HandleFunc("GET /account/callback", s.finishSignIn)
+	mux.HandleFunc("GET "+picturePath, s.servePicture)
 	mux.Handle("POST /account/logout", protect.Handler(http.HandlerFunc(s.signOut)))
 	mux.Handle("POST /account/buy", protect.Handler(http.HandlerFunc(s.buyCredits)))
 	mux.Handle("POST /account/transfer", protect.Handler(http.HandlerFunc(s.reportTransfer)))
@@ -529,7 +531,37 @@ func parseSmallForm(w http.ResponseWriter, r *http.Request) error {
 	return r.ParseForm()
 }
 
+const picturePath = "/account/picture"
+
+func pictureURL(member storage.Member) string {
+	if member.PictureKey == "" {
+		return ""
+	}
+	return picturePath + "?v=" + member.PictureKey
+}
+
+func (s *Site) servePicture(w http.ResponseWriter, r *http.Request) {
+	h := w.Header()
+	picture, ok := s.options.Members.Picture(r)
+	if !ok {
+		h.Set("Cache-Control", "no-store")
+		http.NotFound(w, r)
+		return
+	}
+	h.Set("Cache-Control", "private, no-cache")
+	h.Set("ETag", `"`+picture.PictureKey+`"`)
+	h.Set("Content-Type", picture.PictureType)
+	h.Set("Content-Security-Policy", "default-src 'none'")
+	h.Set("Cross-Origin-Resource-Policy", "same-origin")
+	h.Set("X-Content-Type-Options", "nosniff")
+	http.ServeContent(w, r, "", time.Time{}, bytes.NewReader(picture.Picture))
+}
+
 type headerMember struct {
+	Name         string
+	FirstName    string
+	RestOfName   string
+	Picture      string
 	Credits      string
 	HasCredits   bool
 	Warning      *accountWarning
@@ -538,13 +570,16 @@ type headerMember struct {
 }
 
 func (s *Site) headerMember(ctx context.Context, lang string, member storage.Member) *headerMember {
+	out := &headerMember{Name: member.Name, Picture: pictureURL(member)}
+	out.FirstName, out.RestOfName, _ = strings.Cut(member.Name, " ")
 	m := s.options.Members
 	summary, err := m.Summary(ctx, member.ID)
 	if err != nil {
 		s.accountLog.Error("read member summary failed", "error", err)
-		return &headerMember{Credits: "–"}
+		out.Credits = "–"
+		return out
 	}
-	out := &headerMember{Credits: groupDigits(int64(summary.Balance.Credits)), HasCredits: summary.Balance.Credits > 0, TransferOpen: summary.TransferOpen}
+	out.Credits, out.HasCredits, out.TransferOpen = groupDigits(int64(summary.Balance.Credits)), summary.Balance.Credits > 0, summary.TransferOpen
 	if warnings := s.creditWarnings(lang, summary.Balance, m.Now()); len(warnings) > 0 {
 		out.Warning = &warnings[0]
 	}

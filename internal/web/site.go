@@ -54,6 +54,8 @@ type Options struct {
 	Version       string
 	MapsEmbedKey  string
 	BaseURL       string
+	SecureCookies bool
+	Now           func() time.Time
 }
 
 type PresenceStats interface {
@@ -103,6 +105,9 @@ func NewSite(options Options) (*Site, error) {
 	}
 	if options.Location == nil {
 		options.Location = time.UTC
+	}
+	if options.Now == nil {
+		options.Now = time.Now
 	}
 	if options.ClientKey == nil {
 		options.ClientKey = func(r *http.Request) string { return r.RemoteAddr }

@@ -25,6 +25,8 @@ type AppSite struct {
 }
 
 type AppMember struct {
+	Name             string `json:"name,omitempty"`
+	Picture          string `json:"picture,omitempty"`
 	Credits          int    `json:"credits"`
 	LowCredits       int    `json:"lowCredits"`
 	ExpiringCredits  int    `json:"expiringCredits"`
@@ -97,6 +99,7 @@ func (s *Site) appMember(ctx context.Context, member storage.Member) *AppMember 
 	}
 	b := summary.Balance
 	out := &AppMember{
+		Name: member.Name, Picture: pictureURL(member),
 		Credits: b.Credits, LowCredits: members.LowCredits, ExpiringCredits: b.ExpiringCredits,
 		PendingTransfers: summary.PendingTransfers, TransferOpen: summary.TransferOpen,
 		CreditsOnly: s.options.CreditsOnly,

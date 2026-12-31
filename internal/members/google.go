@@ -40,7 +40,7 @@ func (s *Service) SignInURL(w http.ResponseWriter) string {
 		"response_type":         {"code"},
 		"client_id":             {s.options.Google.ClientID},
 		"redirect_uri":          {s.callbackURL()},
-		"scope":                 {"openid"},
+		"scope":                 {"openid profile"},
 		"state":                 {state},
 		"nonce":                 {nonce},
 		"code_challenge":        {base64.RawURLEncoding.EncodeToString(challenge[:])},
@@ -68,14 +68,14 @@ func (s *Service) CompleteSignIn(w http.ResponseWriter, r *http.Request) error {
 	if code == "" {
 		return fmt.Errorf("%w: missing code", ErrSignInFailed)
 	}
-	subject, err := s.exchange(r, code, parts[1], parts[2])
+	who, err := s.exchange(r, code, parts[1], parts[2])
 	if err != nil {
 		return fmt.Errorf("%w: %v", ErrSignInFailed, err)
 	}
-	return s.signIn(r.Context(), w, subject)
+	return s.signIn(r.Context(), w, who)
 }
 
-func (s *Service) exchange(r *http.Request, code, verifier, nonce string) (string, error) {
+func (s *Service) exchange(r *http.Request, code, verifier, nonce string) (identity, error) {
 	form := url.Values{
 		"grant_type":    {"authorization_code"},
 		"code":          {code},
@@ -86,26 +86,26 @@ func (s *Service) exchange(r *http.Request, code, verifier, nonce string) (strin
 	}
 	req, err := http.NewRequestWithContext(r.Context(), http.MethodPost, s.options.Google.TokenURL, strings.NewReader(form.Encode()))
 	if err != nil {
-		return "", err
+		return identity{}, err
 	}
 	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 	req.Header.Set("Accept", "application/json")
 	resp, err := s.http.Do(req)
 	if err != nil {
-		return "", errors.New("token endpoint unreachable")
+		return identity{}, errors.New("token endpoint unreachable")
 	}
 	defer resp.Body.Close()
 	body, err := io.ReadAll(io.LimitReader(resp.Body, 64*1024))
 	if err != nil || resp.StatusCode != http.StatusOK {
-		return "", fmt.Errorf("token endpoint answered %d", resp.StatusCode)
+		return identity{}, fmt.Errorf("token endpoint answered %d", resp.StatusCode)
 	}
 	var token struct {
 		IDToken string `json:"id_token"`
 	}
 	if err := json.Unmarshal(body, &token); err != nil || token.IDToken == "" {
-		return "", errors.New("no id_token in token response")
+		return identity{}, errors.New("no id_token in token response")
 	}
-	return s.subjectFrom(token.IDToken, nonce)
+	return s.identityFrom(token.IDToken, nonce)
 }
 
 type idClaims struct {
@@ -114,37 +114,39 @@ type idClaims struct {
 	Subject  string          `json:"sub"`
 	Expires  int64           `json:"exp"`
 	Nonce    string          `json:"nonce"`
+	Name     string          `json:"name"`
+	Picture  string          `json:"picture"`
 }
 
-func (s *Service) subjectFrom(idToken, nonce string) (string, error) {
+func (s *Service) identityFrom(idToken, nonce string) (identity, error) {
 	parts := strings.Split(idToken, ".")
 	if len(parts) != 3 {
-		return "", errors.New("malformed id_token")
+		return identity{}, errors.New("malformed id_token")
 	}
 	payload, err := base64.RawURLEncoding.DecodeString(strings.TrimRight(parts[1], "="))
 	if err != nil {
-		return "", errors.New("malformed id_token payload")
+		return identity{}, errors.New("malformed id_token payload")
 	}
 	var claims idClaims
 	if err := json.Unmarshal(payload, &claims); err != nil {
-		return "", errors.New("malformed id_token claims")
+		return identity{}, errors.New("malformed id_token claims")
 	}
 	if claims.Issuer != "https://accounts.google.com" && claims.Issuer != "accounts.google.com" {
-		return "", errors.New("id_token has the wrong issuer")
+		return identity{}, errors.New("id_token has the wrong issuer")
 	}
 	if !audienceIncludes(claims.Audience, s.options.Google.ClientID) {
-		return "", errors.New("id_token is for another client")
+		return identity{}, errors.New("id_token is for another client")
 	}
 	if claims.Expires <= s.now().Unix() {
-		return "", errors.New("id_token expired")
+		return identity{}, errors.New("id_token expired")
 	}
 	if subtle.ConstantTimeCompare([]byte(claims.Nonce), []byte(nonce)) != 1 {
-		return "", errors.New("id_token nonce mismatch")
+		return identity{}, errors.New("id_token nonce mismatch")
 	}
 	if claims.Subject == "" {
-		return "", errors.New("id_token has no subject")
+		return identity{}, errors.New("id_token has no subject")
 	}
-	return claims.Subject, nil
+	return identity{Subject: claims.Subject, Name: claims.Name, Picture: claims.Picture}, nil
 }
 
 func audienceIncludes(raw json.RawMessage, clientID string) bool {

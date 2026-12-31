@@ -23,6 +23,16 @@ func (s *Store) VisitorsByDay(ctx context.Context, fromDay, toDay string) (map[s
 		`SELECT day, visitors FROM daily_visitors WHERE day >= ? AND day <= ?`, fromDay, toDay)
 }
 
+func (s *Store) NewVisitorsByDay(ctx context.Context, fromDay, toDay string) (map[string]int, error) {
+	return s.countsByDay(ctx, "read new visitors by day",
+		`SELECT day, new_visitors FROM daily_visitors WHERE day >= ? AND day <= ?`, fromDay, toDay)
+}
+
+func (s *Store) ReturningVisitorsByDay(ctx context.Context, fromDay, toDay string) (map[string]int, error) {
+	return s.countsByDay(ctx, "read returning visitors by day",
+		`SELECT day, returning_visitors FROM daily_visitors WHERE day >= ? AND day <= ?`, fromDay, toDay)
+}
+
 func (s *Store) QuotaByDay(ctx context.Context, scope, fromDay, toDay string) (map[string]int, error) {
 	return s.countsByDay(ctx, "read quota by day",
 		`SELECT day, used FROM quota_usage WHERE scope = ? AND day >= ? AND day <= ?`, scope, fromDay, toDay)

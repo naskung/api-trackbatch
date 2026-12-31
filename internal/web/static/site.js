@@ -578,4 +578,20 @@
       }
     });
   }
+
+  var story = document.querySelector("[data-story]");
+  if (story && "IntersectionObserver" in window) {
+    story.classList.add("story-wait");
+    var storyWatcher = new IntersectionObserver(function (entries) {
+      var seen = entries.some(function (entry) {
+        var room = entry.rootBounds ? entry.rootBounds.height : window.innerHeight;
+        return entry.intersectionRatio >= 0.6 || entry.intersectionRect.height >= room * 0.5;
+      });
+      if (seen) {
+        story.classList.remove("story-wait");
+        storyWatcher.disconnect();
+      }
+    }, { threshold: [0, 0.2, 0.3, 0.4, 0.5, 0.6, 0.8, 1] });
+    storyWatcher.observe(story);
+  }
 })();

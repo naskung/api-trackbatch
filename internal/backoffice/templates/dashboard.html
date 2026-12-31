@@ -97,6 +97,7 @@
 <div class="chart-grid">
   <div class="chart-wide">{{template "bar-chart" ($.Part .VisitorChart)}}</div>
   <div class="chart-side">{{template "donut-chart" ($.Part .SplitChart)}}</div>
+  <div class="chart-full">{{template "stack-chart" ($.Part .NewcomerChart)}}</div>
   <div class="chart-wide{{if not .Staff}} chart-full{{end}}">{{template "bar-chart" ($.Part .CheckChart)}}</div>
   {{- if .Staff}}
   <div class="chart-side">{{template "donut-chart" ($.Part .PoolChart)}}</div>

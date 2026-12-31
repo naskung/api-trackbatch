@@ -20,8 +20,17 @@ const (
 	idBytes             = 16
 )
 
+type Kind uint8
+
+const (
+	KindUnknown Kind = iota
+	KindNew
+	KindReturning
+)
+
 type Store interface {
 	AddDailyVisitor(ctx context.Context, day string) error
+	AddVisitorKind(ctx context.Context, day string, returning bool) error
 	TotalVisitors(ctx context.Context) (int64, error)
 }
 
@@ -45,7 +54,7 @@ type Counter struct {
 	mu     sync.Mutex
 	day    string
 	salt   []byte
-	seen   map[string]struct{}
+	seen   map[string]Kind
 	online map[string]time.Time
 	total  int64
 	pruned time.Time
@@ -74,16 +83,22 @@ func New(ctx context.Context, store Store, options Options) (*Counter, error) {
 	return &Counter{store: store, options: options, total: total}, nil
 }
 
-func (c *Counter) Seen(ctx context.Context, client string) Stats {
+func (c *Counter) Seen(ctx context.Context, client string, kind Kind) Stats {
 	now := c.options.Now()
 	c.mu.Lock()
 	c.rotate(now)
 	id := c.identify(client)
-	added := false
-	if _, known := c.seen[id]; !known && len(c.seen) < c.options.MaxTracked {
-		c.seen[id] = struct{}{}
-		c.total++
-		added = true
+	added, sorted := false, false
+	before, known := c.seen[id]
+	if known || len(c.seen) < c.options.MaxTracked {
+		added = !known
+		sorted = before == KindUnknown && kind != KindUnknown
+		if added {
+			c.total++
+		}
+		if added || sorted {
+			c.seen[id] = kind
+		}
 	}
 	if _, known := c.online[id]; known || len(c.online) < c.options.MaxTracked {
 		c.online[id] = now
@@ -93,8 +108,14 @@ func (c *Counter) Seen(ctx context.Context, client string) Stats {
 	day := c.day
 	c.mu.Unlock()
 
+	ctx = context.WithoutCancel(ctx)
 	if added {
-		if err := c.store.AddDailyVisitor(context.WithoutCancel(ctx), day); err != nil {
+		if err := c.store.AddDailyVisitor(ctx, day); err != nil {
+			c.options.Logger.Error("record visitor failed", "error", err)
+		}
+	}
+	if sorted {
+		if err := c.store.AddVisitorKind(ctx, day, kind == KindReturning); err != nil {
 			c.options.Logger.Error("record visitor failed", "error", err)
 		}
 	}
@@ -118,7 +139,7 @@ func (c *Counter) rotate(now time.Time) {
 	c.day = day
 	c.salt = make([]byte, saltBytes)
 	rand.Read(c.salt)
-	c.seen = make(map[string]struct{})
+	c.seen = make(map[string]Kind)
 	c.online = make(map[string]time.Time)
 	c.pruned = now
 }

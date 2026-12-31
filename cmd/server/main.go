@@ -107,6 +107,7 @@ func run(base slog.Handler) error {
 		BaseURL:  m.PublicBaseURL,
 		Google: members.GoogleConfig{
 			ClientID: m.GoogleClientID, ClientSecret: m.GoogleClientSecret, AuthURL: m.GoogleAuthURL, TokenURL: m.GoogleTokenURL,
+			PictureOrigin: m.GooglePictureOrigin,
 		},
 		Stripe:        members.StripeConfig{SecretKey: m.StripeSecretKey, WebhookSecret: m.StripeWebhookSecret, BaseURL: m.StripeBaseURL},
 		HTTPClient:    &http.Client{Timeout: 20 * time.Second},
@@ -130,6 +131,7 @@ func run(base slog.Handler) error {
 	}
 	var site *web.Site
 	apiOptions.Site = func(r *http.Request) any { return site.AppInfo(r) }
+	apiOptions.VisitorKind = func(w http.ResponseWriter, r *http.Request) visitors.Kind { return site.VisitorKind(w, r) }
 	api := httpapi.NewServer(service, ratelimit.NewPerMinute(cfg.RateLimitPerMinute, cfg.RateLimitBurst), apiOptions, area(oplog.AreaTracking))
 
 	site, err = web.NewSite(web.Options{
@@ -155,6 +157,7 @@ func run(base slog.Handler) error {
 		Version:       version,
 		MapsEmbedKey:  cfg.MapsEmbedKey,
 		BaseURL:       m.PublicBaseURL,
+		SecureCookies: m.SecureCookies(),
 	})
 	if err != nil {
 		return err

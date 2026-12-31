@@ -21,9 +21,18 @@ const (
 )
 
 type Member struct {
-	ID        int64
-	Code      string
-	CreatedAt time.Time
+	ID         int64
+	Code       string
+	CreatedAt  time.Time
+	Name       string
+	PictureKey string
+}
+
+type SessionProfile struct {
+	Name        string
+	PictureKey  string
+	PictureType string
+	Picture     []byte
 }
 
 type NewLot struct {
@@ -144,10 +153,10 @@ func (s *Store) DeleteMember(ctx context.Context, memberID int64, now time.Time)
 	return tx.Commit()
 }
 
-func (s *Store) CreateSession(ctx context.Context, tokenHash string, memberID int64, expiresAt time.Time) error {
+func (s *Store) CreateSession(ctx context.Context, tokenHash string, memberID int64, profile SessionProfile, expiresAt time.Time) error {
 	if _, err := s.db.ExecContext(ctx,
-		`INSERT INTO member_sessions (token_hash, member_id, expires_at) VALUES (?, ?, ?)`,
-		tokenHash, memberID, expiresAt.Unix(),
+		`INSERT INTO member_sessions (token_hash, member_id, expires_at, name, picture_key, picture_type, picture) VALUES (?, ?, ?, ?, ?, ?, ?)`,
+		tokenHash, memberID, expiresAt.Unix(), profile.Name, profile.PictureKey, profile.PictureType, profile.Picture,
 	); err != nil {
 		return fmt.Errorf("create session: %w", err)
 	}
@@ -155,11 +164,37 @@ func (s *Store) CreateSession(ctx context.Context, tokenHash string, memberID in
 }
 
 func (s *Store) SessionMember(ctx context.Context, tokenHash string, now time.Time) (Member, bool, error) {
-	return scanMember(s.db.QueryRowContext(ctx,
-		`SELECT m.id, m.code, m.created_at FROM member_sessions s JOIN members m ON m.id = s.member_id
+	var m Member
+	var created int64
+	err := s.db.QueryRowContext(ctx,
+		`SELECT m.id, m.code, m.created_at, s.name, s.picture_key FROM member_sessions s JOIN members m ON m.id = s.member_id
 		 WHERE s.token_hash = ? AND s.expires_at > ?`,
 		tokenHash, now.Unix(),
-	))
+	).Scan(&m.ID, &m.Code, &created, &m.Name, &m.PictureKey)
+	if errors.Is(err, sql.ErrNoRows) {
+		return Member{}, false, nil
+	}
+	if err != nil {
+		return Member{}, false, fmt.Errorf("read session member: %w", err)
+	}
+	m.CreatedAt = time.Unix(created, 0).UTC()
+	return m, true, nil
+}
+
+func (s *Store) SessionPicture(ctx context.Context, tokenHash string, now time.Time) (SessionProfile, bool, error) {
+	var p SessionProfile
+	err := s.db.QueryRowContext(ctx,
+		`SELECT name, picture_key, picture_type, picture FROM member_sessions
+		 WHERE token_hash = ? AND expires_at > ? AND picture_key != ''`,
+		tokenHash, now.Unix(),
+	).Scan(&p.Name, &p.PictureKey, &p.PictureType, &p.Picture)
+	if errors.Is(err, sql.ErrNoRows) {
+		return SessionProfile{}, false, nil
+	}
+	if err != nil {
+		return SessionProfile{}, false, fmt.Errorf("read session picture: %w", err)
+	}
+	return p, true, nil
 }
 
 func (s *Store) DeleteSession(ctx context.Context, tokenHash string) error {
